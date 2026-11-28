@@ -60,6 +60,7 @@ function readScript(base, relativePath) {
         'parseVisibleUserIdLabel',
         'identitySourceLabel',
         'identitiesEqual',
+        'isIdentitySessionRejected',
         'parseIdentityResponse',
         'findIdentityMatch',
         'findIdentityOwner',

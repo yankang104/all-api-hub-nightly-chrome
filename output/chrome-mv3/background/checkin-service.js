@@ -5373,12 +5373,17 @@
   function identitiesEqual(first, second) {
     return typeof first === "string" && typeof second === "string" && !!first.trim() && first.trim().toLowerCase() === second.trim().toLowerCase();
   }
+  function isIdentitySessionRejected(response) {
+    const rejectionCode = /^(?:401|403)$/;
+    const rejectionMessage = /unauthori[sz]ed|forbidden|login required/i;
+    return rejectionCode.test(String(response?.code ?? "").trim()) || rejectionCode.test(String(response?.status ?? "").trim()) || /^(?:unauthori[sz]ed|forbidden)$/i.test(String(response?.status ?? "").trim()) || rejectionMessage.test(String(response?.message ?? "")) || rejectionMessage.test(String(response?.error ?? ""));
+  }
   function parseIdentityResponse(response, fieldPaths) {
     const record = (value) => !!value && typeof value === "object" && !Array.isArray(value);
     const successful = (value) => {
       if (value.success === false || value.ok === false || value.status === false) return false;
       if (Array.isArray(value.errors) && value.errors.length) return false;
-      if (/^(?:error|failed|failure|unauthorized|forbidden)$/i.test(String(value.status ?? "")))
+      if (isIdentitySessionRejected(value) || /^(?:error|failed|failure)$/i.test(String(value.status ?? "")))
         return false;
       return value.code == null || /^(?:0|200|success|ok)$/i.test(String(value.code).trim());
     };

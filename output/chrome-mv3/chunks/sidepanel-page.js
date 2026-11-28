@@ -1,8 +1,8 @@
 import {
   ManagementApp
-} from "./shared-OU5SWWA3.js";
+} from "./shared-4WPAYKWW.js";
 import "./shared-CR5LZACA.js";
-import "./shared-CFF54VTW.js";
+import "./shared-H24MTGK6.js";
 import {
   g,
   v

@@ -1561,6 +1561,29 @@ test('Orevx login: expired tokens and stale auth-user storage cannot confirm a s
   );
 });
 
+test('Orevx login: an explicit account Token uses the saved cross-subdomain identity endpoint', async () => {
+  const runtime = orevxFixture();
+  const site = {
+    ...runtime.site,
+    tokenConfig: { storageKey: 'auth-token', headerName: 'Authorization' },
+    identitySource: { endpoint: 'https://server.orevx.ai/api/user/me', tokenKey: 'auth-token' },
+  };
+  const identity = await runtime.api.readIdentity(site, 'explicit-test-token');
+  assert.equal(identity.userId, '299');
+  assert.equal(runtime.requests.length, 1);
+  assert.equal(runtime.requests[0].url, site.identitySource.endpoint);
+  assert.equal(runtime.requests[0].headers.Authorization, 'Bearer explicit-test-token');
+  assert.equal(runtime.requests[0].credentials, 'omit');
+});
+
+test('Orevx login: a denied JSON response cannot be confirmed by returned user details', async () => {
+  const runtime = orevxFixture({ responseBody: { status: 403, data: { id: 299 } } });
+  const state = await runtime.api.readLoginState(runtime.site, { timeoutMs: 600 });
+  assert.equal(state.status, 'pending');
+  assert.equal(state.reason, 'session_probe_rejected');
+  assert.equal(state.identity, undefined);
+});
+
 test('Orevx login: failure diagnostics distinguish expired sessions, HTML and absent tokens without logging secrets', async () => {
   for (const [options, expected, reason] of [
     [{ status: 401 }, /HTTP 401/, 'session_probe_rejected'],

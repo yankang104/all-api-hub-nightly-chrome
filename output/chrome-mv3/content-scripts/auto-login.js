@@ -1448,12 +1448,17 @@
   function identitiesEqual(first, second) {
     return typeof first === "string" && typeof second === "string" && !!first.trim() && first.trim().toLowerCase() === second.trim().toLowerCase();
   }
+  function isIdentitySessionRejected(response) {
+    const rejectionCode = /^(?:401|403)$/;
+    const rejectionMessage = /unauthori[sz]ed|forbidden|login required/i;
+    return rejectionCode.test(String(response?.code ?? "").trim()) || rejectionCode.test(String(response?.status ?? "").trim()) || /^(?:unauthori[sz]ed|forbidden)$/i.test(String(response?.status ?? "").trim()) || rejectionMessage.test(String(response?.message ?? "")) || rejectionMessage.test(String(response?.error ?? ""));
+  }
   function parseIdentityResponse(response, fieldPaths) {
     const record = (value) => !!value && typeof value === "object" && !Array.isArray(value);
     const successful = (value) => {
       if (value.success === false || value.ok === false || value.status === false) return false;
       if (Array.isArray(value.errors) && value.errors.length) return false;
-      if (/^(?:error|failed|failure|unauthorized|forbidden)$/i.test(String(value.status ?? "")))
+      if (isIdentitySessionRejected(value) || /^(?:error|failed|failure)$/i.test(String(value.status ?? "")))
         return false;
       return value.code == null || /^(?:0|200|success|ok)$/i.test(String(value.code).trim());
     };
@@ -1836,9 +1841,10 @@
         }
       };
       const hint = (source?.storageKey && stored(source.storageKey, source.storageType)?.userId) ?? stored("user")?.userId ?? (family === "sub2api" ? stored("auth_user")?.userId : void 0);
+      const externalSource = source?.endpoint && !sameOrigin(source.endpoint) ? source : null;
       const endpoints = [
         ...new Set(
-          site.tokenConfig?.identityEndpoint ? [site.tokenConfig.identityEndpoint] : source?.endpoint && !sameOrigin(source.endpoint) ? [] : source?.endpoint ? [source.endpoint] : observedEndpoint ? [observedEndpoint] : savedTransport ? [savedTransport.endpoint] : []
+          site.tokenConfig?.identityEndpoint ? [site.tokenConfig.identityEndpoint] : externalSource ? [] : source?.endpoint ? [source.endpoint] : observedEndpoint ? [observedEndpoint] : savedTransport ? [savedTransport.endpoint] : []
         )
       ];
       const endpointSource = site.tokenConfig?.identityEndpoint || source?.endpoint ? "本站保存的读取地址" : observedEndpoint ? "网页本轮观察到的候选地址，扩展独立重读" : "本扩展已独立读取过的地址，每次重新请求";
@@ -1846,7 +1852,7 @@
         options.diagnostics?.push(
           "尚未收到网站返回的当前用户资料，本站也未保存读取地址；不会猜测接口地址"
         );
-      if (explicitToken && !endpoints.length)
+      if (explicitToken && !endpoints.length && !externalSource)
         throw Error(
           "未取得本站当前用户接口地址，尚未验证 Token。请在站点编辑中填写身份接口，或先打开本站个人资料页后重试。"
         );
@@ -1928,12 +1934,11 @@
               continue;
             }
             const body = await response.json().catch(() => null);
-            const responseCode = Number(body?.code ?? body?.status);
-            if (responseCode === 401 || responseCode === 403 || /unauthori[sz]ed|forbidden|login required/i.test(
-              String(body?.message ?? body?.error ?? "")
-            )) {
+            if (isIdentitySessionRejected(body)) {
               sessionRejected = true;
               if (!url.search && !url.hash) this.transportHints.set(key, { endpoint, mode });
+              trace(url.pathname, modes[mode], "响应明确拒绝当前会话");
+              continue;
             }
             const discovered = options.discover === true ? discoverIdentityResponse(body, observedFields) : null;
             const identity = discovered?.identity ?? parseIdentityResponse(body, observedFields);
@@ -2037,10 +2042,11 @@
         );
         if (identity) return reconcilePage(identity);
       }
-      if (source?.endpoint && !sameOrigin(source.endpoint) && Date.now() < deadline) {
-        const identity = await this.readExternal(site, source, explicitToken);
+      if (externalSource && Date.now() < deadline) {
+        const identity = await this.readExternal(site, externalSource, explicitToken);
         if (identity?.userId || identity?.identityConflict) return reconcilePage(identity);
-        partial ??= identity;
+        if (identity?.sessionRejected) sessionRejected = true;
+        else partial ??= identity;
       }
       if (!explicitToken && site.authBootstrap && Date.now() < deadline) {
         const headers = await this.bootstrapHeaders(site);
@@ -6922,14 +6928,20 @@
           redirect: `error`,
           signal: a.signal
         });
-        if (!e2.ok) return trace(`HTTP ${e2.status}`), null;
+        let n2 = e2.headers.get(`content-type`)?.toLowerCase() ?? ``;
+        const structuredResponse = n2.includes(`json`) || n2.includes(`cbor`);
+        if (!e2.ok) {
+          trace(`HTTP ${e2.status}`);
+          return e2.status === 401 || e2.status === 403 && structuredResponse ? { sessionRejected: true } : null;
+        }
         if (e2.redirected || e2.url && new URL(e2.url).href !== url.href)
           return trace(`响应发生跳转，未采用身份`), null;
-        let n2 = e2.headers.get(`content-type`)?.toLowerCase() ?? ``;
-        if (n2.includes(`cbor`) || n2.includes(`json`)) {
+        if (structuredResponse) {
           const body = n2.includes(`cbor`) ? (0, __contentScope._i)(new Uint8Array(await e2.arrayBuffer())) : await e2.json().catch(() => null);
-          if (body == null) trace(`JSON / CBOR 用户资料解析失败`);
-          return body;
+          if (body == null) return trace(`JSON / CBOR 用户资料解析失败`), null;
+          if (isIdentitySessionRejected(body))
+            return trace(`响应明确拒绝当前会话`), { sessionRejected: true };
+          return { body };
         }
         trace(
           n2.includes(`html`) ? `返回 HTML 页面，可能是访问验证或登录页` : `响应不是 JSON / CBOR 用户资料`
@@ -6944,8 +6956,8 @@
     }
     async function Oi(e, t, n, options = {}) {
       let r = await (0, __contentScope.Di)(e, t, n, options);
-      if (r == null) return null;
-      let i = (0, __contentScope.Si)(r, t.responseFields);
+      if (!r || r.sessionRejected) return r;
+      let i = (0, __contentScope.Si)(r.body, t.responseFields);
       const url = new URL(t.endpoint), endpoint = `${url.origin}${url.pathname}`;
       if (!i)
         options.diagnostics?.push(`身份接口 ${endpoint}（本站 Token）：未返回有效的当前用户字段`);
@@ -7453,8 +7465,7 @@
     }
     async function Ba(e, t) {
       let n = await (0, __contentScope.Di)(e, t);
-      if (n == null) return null;
-      let r = (0, __contentScope.La)(n);
+      let r = (0, __contentScope.La)(n?.body);
       return r ? {
         quota: r.quota,
         usedQuota: r.usedQuota,

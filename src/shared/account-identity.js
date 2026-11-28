@@ -306,13 +306,29 @@ export function identitiesEqual(first, second) {
   );
 }
 
+/** 有些站点用 HTTP 200 返回应用层的会话拒绝。 */
+export function isIdentitySessionRejected(response) {
+  const rejectionCode = /^(?:401|403)$/;
+  const rejectionMessage = /unauthori[sz]ed|forbidden|login required/i;
+  return (
+    rejectionCode.test(String(response?.code ?? '').trim()) ||
+    rejectionCode.test(String(response?.status ?? '').trim()) ||
+    /^(?:unauthori[sz]ed|forbidden)$/i.test(String(response?.status ?? '').trim()) ||
+    rejectionMessage.test(String(response?.message ?? '')) ||
+    rejectionMessage.test(String(response?.error ?? ''))
+  );
+}
+
 /** 只解析当前用户对象及明确的响应容器，不扫描用户列表、令牌或邀请对象。 */
 export function parseIdentityResponse(response, fieldPaths) {
   const record = (value) => !!value && typeof value === 'object' && !Array.isArray(value);
   const successful = (value) => {
     if (value.success === false || value.ok === false || value.status === false) return false;
     if (Array.isArray(value.errors) && value.errors.length) return false;
-    if (/^(?:error|failed|failure|unauthorized|forbidden)$/i.test(String(value.status ?? '')))
+    if (
+      isIdentitySessionRejected(value) ||
+      /^(?:error|failed|failure)$/i.test(String(value.status ?? ''))
+    )
       return false;
     return value.code == null || /^(?:0|200|success|ok)$/i.test(String(value.code).trim());
   };
@@ -766,11 +782,12 @@ export class SiteIdentityResolver {
       (source?.storageKey && stored(source.storageKey, source.storageType)?.userId) ??
       stored('user')?.userId ??
       (family === 'sub2api' ? stored('auth_user')?.userId : undefined);
+    const externalSource = source?.endpoint && !sameOrigin(source.endpoint) ? source : null;
     const endpoints = [
       ...new Set(
         site.tokenConfig?.identityEndpoint
           ? [site.tokenConfig.identityEndpoint]
-          : source?.endpoint && !sameOrigin(source.endpoint)
+          : externalSource
             ? []
             : source?.endpoint
               ? [source.endpoint]
@@ -791,7 +808,7 @@ export class SiteIdentityResolver {
       options.diagnostics?.push(
         '尚未收到网站返回的当前用户资料，本站也未保存读取地址；不会猜测接口地址',
       );
-    if (explicitToken && !endpoints.length)
+    if (explicitToken && !endpoints.length && !externalSource)
       throw Error(
         '未取得本站当前用户接口地址，尚未验证 Token。请在站点编辑中填写身份接口，或先打开本站个人资料页后重试。',
       );
@@ -879,16 +896,11 @@ export class SiteIdentityResolver {
             continue;
           }
           const body = await response.json().catch(() => null);
-          const responseCode = Number(body?.code ?? body?.status);
-          if (
-            responseCode === 401 ||
-            responseCode === 403 ||
-            /unauthori[sz]ed|forbidden|login required/i.test(
-              String(body?.message ?? body?.error ?? ''),
-            )
-          ) {
+          if (isIdentitySessionRejected(body)) {
             sessionRejected = true;
             if (!url.search && !url.hash) this.transportHints.set(key, { endpoint, mode });
+            trace(url.pathname, modes[mode], '响应明确拒绝当前会话');
+            continue;
           }
           const discovered =
             options.discover === true ? discoverIdentityResponse(body, observedFields) : null;
@@ -1009,10 +1021,11 @@ export class SiteIdentityResolver {
       );
       if (identity) return reconcilePage(identity);
     }
-    if (source?.endpoint && !sameOrigin(source.endpoint) && Date.now() < deadline) {
-      const identity = await this.readExternal(site, source, explicitToken);
+    if (externalSource && Date.now() < deadline) {
+      const identity = await this.readExternal(site, externalSource, explicitToken);
       if (identity?.userId || identity?.identityConflict) return reconcilePage(identity);
-      partial ??= identity;
+      if (identity?.sessionRejected) sessionRejected = true;
+      else partial ??= identity;
     }
     if (!explicitToken && site.authBootstrap && Date.now() < deadline) {
       const headers = await this.bootstrapHeaders(site);

@@ -514,8 +514,9 @@ test('session identity: an independently read API identity is corroborated by vi
   assert.equal(state.reason, 'network_page_identity');
 });
 
-test('session identity: an application-level JSON 403 cannot be replaced by a stale page identity', async () => {
+test('session identity: a JSON login rejection cannot confirm the user returned alongside it', async () => {
   const { SiteIdentityResolver } = await identities;
+  let body;
   const resolver = new SiteIdentityResolver({
     getOrigin: () => origin,
     readPage: () => ({ userId: '123', source: 'visible' }),
@@ -523,11 +524,19 @@ test('session identity: an application-level JSON 403 cannot be replaced by a st
       source: 'observed-candidate',
       identitySource: { endpoint: '/api/me' },
     }),
-    fetch: async () => Response.json({ code: 403, message: 'forbidden' }),
+    fetch: async () => Response.json(body),
   });
-  const identity = await resolver.read(site);
-  assert.ok(identity.identityPending);
-  assert.equal(identity.userId, undefined);
+  for (const rejection of [
+    { code: 403 },
+    { status: 401 },
+    { code: 200, status: '403' },
+    { message: 'unauthorized' },
+  ]) {
+    body = { ...rejection, data: { id: 123, username: 'previous-account' } };
+    const identity = await resolver.read(site);
+    assert.equal(identity.sessionRejected, true, JSON.stringify(rejection));
+    assert.equal(identity.userId, undefined);
+  }
 });
 
 test('session identity: an API rejection cannot be replaced by a visible page identity', async () => {

@@ -6,6 +6,7 @@ import {
   identitiesEqual,
   identitySourceLabel,
   identitySampleKey,
+  isIdentitySessionRejected,
   parseIdentityResponse,
   readIdentitySource,
   readVisibleAccountIdentity,
@@ -2885,16 +2886,24 @@ export function createCheckinAutoContent(__contentScope, sessionEvidence) {
         redirect: `error`,
         signal: a.signal,
       });
-      if (!e.ok) return (trace(`HTTP ${e.status}`), null);
+      let n = e.headers.get(`content-type`)?.toLowerCase() ?? ``;
+      const structuredResponse = n.includes(`json`) || n.includes(`cbor`);
+      if (!e.ok) {
+        trace(`HTTP ${e.status}`);
+        return e.status === 401 || (e.status === 403 && structuredResponse)
+          ? { sessionRejected: !0 }
+          : null;
+      }
       if (e.redirected || (e.url && new URL(e.url).href !== url.href))
         return (trace(`响应发生跳转，未采用身份`), null);
-      let n = e.headers.get(`content-type`)?.toLowerCase() ?? ``;
-      if (n.includes(`cbor`) || n.includes(`json`)) {
+      if (structuredResponse) {
         const body = n.includes(`cbor`)
           ? (0, __contentScope._i)(new Uint8Array(await e.arrayBuffer()))
           : await e.json().catch(() => null);
-        if (body == null) trace(`JSON / CBOR 用户资料解析失败`);
-        return body;
+        if (body == null) return (trace(`JSON / CBOR 用户资料解析失败`), null);
+        if (isIdentitySessionRejected(body))
+          return (trace(`响应明确拒绝当前会话`), { sessionRejected: !0 });
+        return { body };
       }
       trace(
         n.includes(`html`)
@@ -2912,8 +2921,8 @@ export function createCheckinAutoContent(__contentScope, sessionEvidence) {
 
   async function Oi(e, t, n, options = {}) {
     let r = await (0, __contentScope.Di)(e, t, n, options);
-    if (r == null) return null;
-    let i = (0, __contentScope.Si)(r, t.responseFields);
+    if (!r || r.sessionRejected) return r;
+    let i = (0, __contentScope.Si)(r.body, t.responseFields);
     const url = new URL(t.endpoint),
       endpoint = `${url.origin}${url.pathname}`;
     if (!i)
@@ -3591,8 +3600,7 @@ export function createCheckinAutoContent(__contentScope, sessionEvidence) {
 
   async function Ba(e, t) {
     let n = await (0, __contentScope.Di)(e, t);
-    if (n == null) return null;
-    let r = (0, __contentScope.La)(n);
+    let r = (0, __contentScope.La)(n?.body);
     return r
       ? {
           quota: r.quota,
