@@ -206,7 +206,7 @@ function fixture({
     clearTimeout,
     location,
     document,
-    window: { getComputedStyle: computedStyle, postMessage() {} },
+    window: { location, getComputedStyle: computedStyle, addEventListener() {}, postMessage() {} },
     getComputedStyle: computedStyle,
     HTMLElement: Element,
     HTMLInputElement: Input,

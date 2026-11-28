@@ -375,12 +375,24 @@ function wa(e) {
             ],
           }
         : e.checkin;
+  const identitySource = { ...bgSitesState.f.identitySource, ...e.identitySource };
+  // 只迁移旧版自动预设；自定义地址或已学习的字段映射继续保留。
+  if (
+    e.identitySource?.endpoint === `/api/user/self` &&
+    e.identitySource.storageKey === `user` &&
+    e.identitySource.storageType === `localStorage` &&
+    e.identitySource.pagePath === `/console/personal` &&
+    Object.keys(e.identitySource).every((key) =>
+      [`endpoint`, `storageKey`, `storageType`, `pagePath`].includes(key),
+    )
+  )
+    delete identitySource.endpoint;
   return {
     ...e,
     loginUrl: t,
     pointerMode: e.pointerMode ?? bgSitesState.f.pointerMode,
     successIndicator: n ? bgSitesState.f.successIndicator : e.successIndicator,
-    identitySource: { ...bgSitesState.f.identitySource, ...e.identitySource },
+    identitySource,
     closeModalSelectors: [
       ...new Set([
         `button >> text=今日关闭`,
@@ -1979,7 +1991,6 @@ export function initializeBackgroundSites(step) {
         identitySource: {
           storageKey: `user`,
           storageType: `localStorage`,
-          endpoint: `/api/user/self`,
           pagePath: `/console/personal`,
         },
         checkin: {

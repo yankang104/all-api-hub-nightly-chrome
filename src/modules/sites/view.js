@@ -2916,7 +2916,7 @@ export const appRuntime = createUiModuleRuntime({
                 }),
                 (0, scope.W.jsx)(scope.Q, {
                   label: `身份接口`,
-                  hint: `可选。留空会依次试 /api/user/self、/api/user/info、/api/v1/auth/me`,
+                  hint: `可选。填写本站实际的当前用户接口；留空使用网页已访问或本页已独立读取过的地址。没有地址会提示补充，不猜测接口或判定 Token 过期`,
                   children: (0, scope.W.jsx)(`input`, {
                     className: `w-full rounded-xl bg-ink-50 px-3 py-2 text-sm text-ink-900 outline-none ring-1 ring-black/5 transition-shadow placeholder:text-ink-800/30 focus:ring-2 focus:ring-brand-500/50 dark:bg-ink-900 dark:text-ink-50 dark:ring-white/10 dark:placeholder:text-ink-100/25`,
                     placeholder: `/api/v1/auth/me`,
@@ -3005,7 +3005,7 @@ export const appRuntime = createUiModuleRuntime({
               }),
               (0, scope.W.jsx)(scope.Q, {
                 label: `当前用户接口`,
-                hint: `可选。本站接口填写 /api/user/self 这样的路径，使用当前登录会话读取；父 / 子域接口使用 HTTPS 并配置下方 Token。只读取当前用户，不填写用户列表接口`,
+                hint: `可选。填写本站实际的当前用户接口，或通过学习保存；留空只从页面已访问的请求中查找。父 / 子域接口使用 HTTPS 并配置下方 Token，不填写用户列表接口`,
                 children: (0, scope.W.jsx)(`input`, {
                   className: scope.$,
                   placeholder: `https://server.orevx.ai/api/user/me`,
@@ -3782,11 +3782,6 @@ export const appRuntime = createUiModuleRuntime({
         animate: { opacity: 1, y: 0 },
         className: `flex flex-col items-center justify-center overflow-hidden rounded-lg border border-dashed border-black/10 bg-white px-4 py-10 dark:border-white/10 dark:bg-white/[0.03]`,
         children: [
-          (0, scope.W.jsx)(`img`, {
-            src: `/pelican-bicycle.svg`,
-            alt: `鹈鹕骑自行车`,
-            className: `mb-2 h-auto w-full max-w-[460px]`,
-          }),
           (0, scope.W.jsx)(`h3`, { className: `text-sm font-semibold`, children: `还没有站点` }),
           (0, scope.W.jsx)(`p`, {
             className: `mt-1 mb-4 text-xs text-ink-800/50 dark:text-ink-100/40`,
@@ -3887,7 +3882,6 @@ export const appRuntime = createUiModuleRuntime({
           identitySource: {
             storageKey: `user`,
             storageType: `localStorage`,
-            endpoint: `/api/user/self`,
             pagePath: `/console/personal`,
           },
           checkin: {

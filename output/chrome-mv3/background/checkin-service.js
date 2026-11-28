@@ -5377,6 +5377,7 @@
     const record = (value) => !!value && typeof value === "object" && !Array.isArray(value);
     const successful = (value) => {
       if (value.success === false || value.ok === false || value.status === false) return false;
+      if (Array.isArray(value.errors) && value.errors.length) return false;
       if (/^(?:error|failed|failure|unauthorized|forbidden)$/i.test(String(value.status ?? "")))
         return false;
       return value.code == null || /^(?:0|200|success|ok)$/i.test(String(value.code).trim());
@@ -5394,6 +5395,7 @@
       "user",
       "current_user",
       "currentUser",
+      "viewer",
       "user_info",
       "userInfo",
       "profile",
@@ -5828,7 +5830,7 @@
       let e3 = Hu(f2), p2 = !!e3 && Uu(e3);
       p2 && (u = true), f2.type === `fill` && (f2.fieldRole !== void 0 || p2 && f2.hasValue) && (a = true);
       let m = s || c;
-      if (f2.type === `click` && f2.loginAction === `submit` && (s = true), f2.type === `click` && f2.loginAction === `oauth` && (c = true), f2.type === `fill` && f2.key === `Enter` && (f2.fieldRole === `password` || p2) && (s = true), !ku(t)) {
+      if (f2.loginAction === `submit` && (s = true), f2.type === `click` && f2.loginAction === `oauth` && (c = true), f2.type === `fill` && f2.key === `Enter` && (f2.fieldRole === `password` || p2) && (s = true), !ku(t)) {
         (c || a && s) && (n = `done`, i = false);
         continue;
       }
@@ -6579,6 +6581,7 @@
         path: i,
         hasValue: e2.hasValue === true,
         ...e2.fieldRole === `username` || e2.fieldRole === `password` ? { fieldRole: e2.fieldRole } : {},
+        ...e2.fieldRole === `password` && e2.loginAction === `submit` ? { loginAction: `submit` } : {},
         ...t ? { afterText: t } : {},
         ...n,
         ...o2 ? { fingerprint: o2 } : {},
@@ -10488,7 +10491,7 @@
             return B(async () => {
               let a = await bgPlatformState.n.get(bgCheckinState.i(e2), null);
               if (!a || a.runId !== t || a.effectiveLoginMethod !== `github`) return null;
-              let o = { ...a, githubCredentialsSubmitted: r };
+              let o = { ...a, githubCredentialsSubmitted: r, identityConfirmed: false };
               return await bgPlatformState.n.set(bgCheckinState.i(e2), o), o;
             });
           },
@@ -10496,7 +10499,7 @@
             return B(async () => {
               let a = await bgPlatformState.n.get(bgCheckinState.i(e2), null);
               if (!a || a.runId !== t || a.effectiveLoginMethod !== `form`) return null;
-              let o = { ...a, formCredentialsSubmitted: r };
+              let o = { ...a, formCredentialsSubmitted: r, identityConfirmed: false };
               return await bgPlatformState.n.set(bgCheckinState.i(e2), o), o;
             });
           },
@@ -11341,12 +11344,17 @@
         ])
       ]
     } : e2.checkin;
+    const identitySource = { ...bgSitesState.f.identitySource, ...e2.identitySource };
+    if (e2.identitySource?.endpoint === `/api/user/self` && e2.identitySource.storageKey === `user` && e2.identitySource.storageType === `localStorage` && e2.identitySource.pagePath === `/console/personal` && Object.keys(e2.identitySource).every(
+      (key) => [`endpoint`, `storageKey`, `storageType`, `pagePath`].includes(key)
+    ))
+      delete identitySource.endpoint;
     return {
       ...e2,
       loginUrl: t,
       pointerMode: e2.pointerMode ?? bgSitesState.f.pointerMode,
       successIndicator: n ? bgSitesState.f.successIndicator : e2.successIndicator,
-      identitySource: { ...bgSitesState.f.identitySource, ...e2.identitySource },
+      identitySource,
       closeModalSelectors: [
         .../* @__PURE__ */ new Set([
           `button >> text=今日关闭`,
@@ -12528,7 +12536,6 @@
           identitySource: {
             storageKey: `user`,
             storageType: `localStorage`,
-            endpoint: `/api/user/self`,
             pagePath: `/console/personal`
           },
           checkin: {

@@ -140,11 +140,8 @@ function browserFixture(seed = {}, { checkinControlSeen = true } = {}) {
     TextDecoder,
     AbortController,
     crypto: webcrypto,
-    setTimeout: (...args) => {
-      const timer = setTimeout(...args);
-      timer.unref();
-      return timer;
-    },
+    // Awaited delays (including tab navigation) must keep the test process alive.
+    setTimeout,
     clearTimeout,
     setInterval: (...args) => {
       const timer = setInterval(...args);
@@ -159,6 +156,43 @@ function browserFixture(seed = {}, { checkinControlSeen = true } = {}) {
   vm.runInContext(backgroundBundle.outputFiles[0].text, context, { timeout: 10000 });
   return { services: module.exports, local, session, proxy, tabs, tabUrls };
 }
+
+test('sites: Agent Router never adds an identity endpoint and migrates only its legacy preset', () => {
+  const fixture = browserFixture();
+  const legacySource = {
+    storageKey: 'user',
+    storageType: 'localStorage',
+    endpoint: '/api/user/self',
+    pagePath: '/console/personal',
+  };
+  for (const host of ['agentrouter.org', 'ps.air-outer.com']) {
+    const site = {
+      id: 'router-test',
+      name: 'Agent Router',
+      loginUrl: `https://${host}/login`,
+      selectors: {},
+      checkin: { method: 'none' },
+    };
+    const config = (source) =>
+      fixture.services.siteService.getConfig(site.id, [
+        { ...site, ...(source ? { identitySource: source } : {}) },
+      ]);
+    assert.equal(config().identitySource.endpoint, undefined);
+    const migrated = config(legacySource);
+    assert.equal(migrated.identitySource.endpoint, undefined);
+    assert.equal(migrated.identitySource.pagePath, '/console/personal');
+    assert.equal(legacySource.endpoint, '/api/user/self');
+    const learned = { ...legacySource, responseFields: { userId: 'data.id' } };
+    assert.deepEqual(plain(config(learned).identitySource), learned);
+    assert.equal(config({ endpoint: '/api/user/self' }).identitySource.endpoint, '/api/user/self');
+    const custom = { ...legacySource, endpoint: '/backend/whoami' };
+    assert.deepEqual(plain(config(custom).identitySource), custom);
+    assert.equal(
+      fixture.services.siteService.getConfig(migrated.id, [migrated]).identitySource.endpoint,
+      undefined,
+    );
+  }
+});
 
 test('learning: one workflow per site is updated by either account and isolated from same-origin sites', async () => {
   const site = {
@@ -1145,6 +1179,34 @@ test('manual wait: a pending same-site account cannot replace the active queue o
   assert.deepEqual(plain(fixture.session.checkinQueue.pendingAccountIds), []);
 });
 
+test('check-in: a reported OAuth failure releases its proxy and starts the next queued account', async () => {
+  const fixture = await manualWaitingFixture(['bob']);
+  Object.assign(fixture.session['task:1'], {
+    effectiveLoginMethod: 'github',
+    stage: 'verify-oauth',
+  });
+  const result = await fixture.services.checkinService.handleMessage(
+    {
+      type: 'TASK_RESULT',
+      runId: 'manual-run',
+      result: {
+        accountId: 'alice',
+        ok: false,
+        message: '已达到本轮 GitHub 账号切换次数上限',
+        steps: [],
+      },
+    },
+    fixture.sender,
+  );
+  assert.equal(result.ok, true, result.error);
+  await new Promise(setImmediate);
+  assert.equal(fixture.session['task:1'], undefined);
+  assert.equal(fixture.session.proxyHolderTabId, undefined);
+  assert.equal(fixture.session.checkinQueue.active.accountId, 'bob');
+  assert.deepEqual(plain(fixture.session.checkinQueue.pendingAccountIds), []);
+  assert.equal(fixture.local.results.alice.ok, false);
+});
+
 test('manual wait: an identity conflict uses ordinary handoff and releases the active queue and proxy', async () => {
   const fixture = await manualWaitingFixture();
   assert.equal(
@@ -1477,6 +1539,7 @@ test('accounts: form identity proof survives verification but resets on relogin 
   assert.equal((await fixture.submit()).ok, false);
   fixture.local.accounts[0].password = 'alice-password';
   assert.equal((await fixture.submit()).ok, true);
+  assert.equal(fixture.session['task:1'].identityConfirmed, false);
   for (const stage of ['verify', 'checkin']) {
     assert.equal(
       (
@@ -1501,14 +1564,67 @@ test('accounts: form identity proof survives verification but resets on relogin 
   assert.equal(fixture.session['task:1'].formCredentialsSubmitted, false);
   assert.equal((await fixture.save(identity)).ok, false);
   assert.equal((await fixture.submit()).ok, true);
+  fixture.session['task:1'].identityConfirmed = true;
   const cleared = await fixture.services.accountService.handleMessage(
     { type: 'CLEAR_SITE_COOKIES', runId: 'run-alice' },
     fixture.sender,
   );
   assert.equal(cleared.ok, true, cleared.error);
   assert.equal(fixture.session['task:1'].formCredentialsSubmitted, false);
+  assert.equal(fixture.session['task:1'].identityConfirmed, false);
   assert.equal((await fixture.save(identity)).ok, false);
 });
+
+test('learning: a native form submission keeps its login marker through storage and rule generation', () => {
+  const { bgLearningState } = browserFixture().services,
+    username = {
+      type: 'fill',
+      selector: '#username',
+      label: '',
+      path: '/login',
+      fieldRole: 'username',
+      hasValue: true,
+      at: 1,
+    },
+    password = {
+      type: 'fill',
+      selector: '#password',
+      label: '',
+      path: '/login',
+      fieldRole: 'password',
+      hasValue: true,
+      at: 2,
+    },
+    submitted = bgLearningState.Uf({ ...password, loginAction: 'submit', at: 3 }),
+    events = [username, password, submitted];
+  assert.equal(submitted.loginAction, 'submit');
+  assert.equal(submitted.key, undefined);
+  assert.equal(bgLearningState.$u(events, 'login').login, true);
+  assert.equal(bgLearningState.latestLearningLogin(events).at, 3);
+  const rule = bgLearningState.wf({ loginUrl: 'https://site.test/login' }, events);
+  assert.equal(rule.loginMethod, 'form');
+  assert.deepEqual(plain(rule.selectors), { username: '#username', password: '#password' });
+});
+
+for (const method of ['form', 'github']) {
+  test(`accounts: ${method} submission and cookie clearing both invalidate the previous identity confirmation`, async () => {
+    const fixture = formIdentityFixture(),
+      task = fixture.session['task:1'];
+    task.effectiveLoginMethod = method;
+    task.identityConfirmed = true;
+    const setter =
+      method === 'form' ? 'setFormCredentialsSubmitted' : 'setGithubCredentialsSubmitted';
+    await fixture.services.bgCheckinState.V[setter](1, task.runId, true);
+    assert.equal(fixture.session['task:1'].identityConfirmed, false);
+    fixture.session['task:1'].identityConfirmed = true;
+    const cleared = await fixture.services.accountService.handleMessage(
+      { type: 'CLEAR_SITE_COOKIES', runId: task.runId },
+      fixture.sender,
+    );
+    assert.equal(cleared.ok, true, cleared.error);
+    assert.equal(fixture.session['task:1'].identityConfirmed, false);
+  });
+}
 
 test('learning: ending on a page without a button requires explicit login-as-checkin selection', async () => {
   const site = {

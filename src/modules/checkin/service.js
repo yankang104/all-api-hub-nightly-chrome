@@ -3367,7 +3367,7 @@ export function initializeBackgroundCheckin(step) {
           return B(async () => {
             let a = await bgPlatformState.n.get(bgCheckinState.i(e), null);
             if (!a || a.runId !== t || a.effectiveLoginMethod !== `github`) return null;
-            let o = { ...a, githubCredentialsSubmitted: r };
+            let o = { ...a, githubCredentialsSubmitted: r, identityConfirmed: !1 };
             return (await bgPlatformState.n.set(bgCheckinState.i(e), o), o);
           });
         },
@@ -3375,7 +3375,7 @@ export function initializeBackgroundCheckin(step) {
           return B(async () => {
             let a = await bgPlatformState.n.get(bgCheckinState.i(e), null);
             if (!a || a.runId !== t || a.effectiveLoginMethod !== `form`) return null;
-            let o = { ...a, formCredentialsSubmitted: r };
+            let o = { ...a, formCredentialsSubmitted: r, identityConfirmed: !1 };
             return (await bgPlatformState.n.set(bgCheckinState.i(e), o), o);
           });
         },

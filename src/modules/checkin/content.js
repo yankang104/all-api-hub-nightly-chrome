@@ -16,7 +16,7 @@ import { LoginStateResolver, classifyLoginState, loginStateLog } from '../../sha
 import { readSiteLoginEvidence, withSiteIdentityRecipe } from '../../shared/site-login-recipes.js';
 
 /** 签到执行内容逻辑：登录、身份闸门、工作流回放、签到确认和任务进度。  */
-export function createCheckinAutoContent(__contentScope) {
+export function createCheckinAutoContent(__contentScope, sessionEvidence) {
   let identityResolver;
   const directLoginLabel =
     /^(?:登录|登陆|登入|立即登录|继续登录|前往登录|sign[\s-]?in|log[\s-]?in)[.!。！›»>→]*$/i;
@@ -223,13 +223,11 @@ export function createCheckinAutoContent(__contentScope) {
     'hi',
     'gi',
     '_i',
-    'vi',
     'yi',
     'bi',
     'xi',
     'Si',
     'Ci',
-    'wi',
     'Ti',
     'Ei',
     'Di',
@@ -2746,6 +2744,7 @@ export function createCheckinAutoContent(__contentScope) {
     (__contentScope.ai.clear(),
       __contentScope.oi.clear(),
       __contentScope.identityProbeHints.clear());
+    sessionEvidence?.reset();
   }
 
   async function fi(e, t) {
@@ -2813,13 +2812,6 @@ export function createCheckinAutoContent(__contentScope) {
       if (!e) return;
       return (0, __contentScope.Si)(JSON.parse(e))?.userId;
     } catch {}
-  }
-
-  function wi(e) {
-    return e.adapter?.family === __contentScope.s.UNSUPPORTED &&
-      e.adapter?.siteType === __contentScope.o.UNKNOWN
-      ? []
-      : __contentScope.vi;
   }
 
   function Ti(e, t) {
@@ -3088,6 +3080,7 @@ export function createCheckinAutoContent(__contentScope) {
 
   async function qi(site, token, options = {}) {
     identityResolver ??= new SiteIdentityResolver({
+      readObserved: sessionEvidence ? (selected) => sessionEvidence.read(selected) : undefined,
       getFamily: (selected) => (0, __contentScope.$r)(selected).family,
       readStorage: (key, type) => (0, __contentScope.Ti)(key, type),
       readPage: (selected) => (0, __contentScope.Bi)(selected),
@@ -3098,7 +3091,7 @@ export function createCheckinAutoContent(__contentScope) {
       transportHints: __contentScope.identityProbeHints,
     });
     // Per-read transport options must not leak into the next account's call.
-    // The shared resolver remembers only successful endpoint locations.
+    // The shared resolver remembers read locations, never identities or credentials.
     const deadline = Date.now() + (options.timeoutMs ?? 4000),
       reader = Object.create(identityResolver);
     reader.readExternal = (selected, source, explicitToken) =>
@@ -7637,6 +7630,8 @@ export function createCheckinAutoContent(__contentScope) {
         : { identity: oe(t) };
     }
     function ce(t) {
+      if (t.identity?.identityPending)
+        throw Error(`${t.identity.identityPending}；本轮未确认账号，已停止签到并保留当前登录状态`);
       let n = m || h ? { ...(m ? { username: m } : {}), ...(h ? { email: h } : {}) } : void 0;
       return (0, __contentScope.Zi)(t.identity, e.username, g(), {
         ...s,
@@ -7897,6 +7892,7 @@ export function createCheckinAutoContent(__contentScope) {
       if (t.recordFormCredentialsSubmitted) {
         await t.recordFormCredentialsSubmitted();
         formLoginSubmitted = !0;
+        identityConfirmedThisRun = !1;
       } else if (!g() && (0, __contentScope.rf)(y())) {
         throw Error(`当前运行环境无法确认本账号的登录提交，请重新加载扩展后重试`);
       }
@@ -7998,8 +7994,8 @@ export function createCheckinAutoContent(__contentScope) {
     t = {
       ...t,
       confirmIdentity: async () => {
-        identityConfirmedThisRun = !0;
         await savedConfirmIdentity?.();
+        identityConfirmedThisRun = !0;
       },
     };
     async function readCurrentLoginState(timeoutMs = 6e3) {
@@ -8009,6 +8005,10 @@ export function createCheckinAutoContent(__contentScope) {
         diagnostics: S,
       });
       lastLoginState = state;
+      if (canStartLogin(state)) {
+        identityConfirmedThisRun = !1;
+        formLoginSubmitted = !1;
+      }
       S.push(loginStateLog(state));
       return state;
     }
@@ -8027,8 +8027,7 @@ export function createCheckinAutoContent(__contentScope) {
     async function stopForUnconfirmedLogin(state) {
       if (state.identity?.identityConflict) {
         const observation = { identity: state.identity };
-        await je(observation, ce(observation));
-        return null;
+        return (await je(observation, ce(observation))).result;
       }
       if (state.status === `failed`) return C(`登录状态核验未通过：${state.detail}`);
       await t.needsUser(
@@ -8134,12 +8133,11 @@ export function createCheckinAutoContent(__contentScope) {
     }
     async function O() {
       if ((0, __contentScope.rf)(y()))
-        return (S.push(`OAuth 会话已建立，账号身份交由个人资料页统一核验`), !0);
+        return (S.push(`OAuth 会话已建立，账号身份交由个人资料页统一核验`), { proceed: !0 });
       let i = await se(`OAuth 返回页`),
         a = ce(i);
       if (i.identity?.identityConflict) {
-        await je(i, a);
-        return !1;
+        return je(i, a);
       }
       if (
         await enterIdentityPage(
@@ -8148,16 +8146,18 @@ export function createCheckinAutoContent(__contentScope) {
           e.stage.startsWith(`relogin`) ? `relogin-verify` : `verify-oauth`,
         )
       )
-        return !1;
+        return { proceed: !1, result: null };
       if (r === `github` && !hasBoundIdentity()) {
         const binding = await me(i, `OAuth 返回页`);
         if (binding === `confirmed`) {
           await t.confirmIdentity?.();
-          return !0;
+          return { proceed: !0 };
         }
-        if (binding === `switching`) return !1;
-        await reloginTargetAccount(`GitHub 身份尚未稳定（${a.detail}）`, `OAuth 返回页`);
-        return !1;
+        if (binding === `switching`) return { proceed: !1, result: null };
+        return {
+          proceed: !1,
+          result: await reloginTargetAccount(`GitHub 身份尚未稳定（${a.detail}）`, `OAuth 返回页`),
+        };
       }
       if (
         r === `github` &&
@@ -8179,7 +8179,7 @@ export function createCheckinAutoContent(__contentScope) {
             `本轮已使用账号 ${e.username} 保存的 GitHub 凭据完成登录；站点返回身份 ${n}，已建立账号映射并继续签到`,
           ),
           await t.confirmIdentity?.(),
-          !0
+          { proceed: !0 }
         );
       }
       if (
@@ -8187,11 +8187,11 @@ export function createCheckinAutoContent(__contentScope) {
         a.match !== `confirmed` &&
         !le(i, a)
       )
-        return (S.push(`OAuth 返回页身份字段不完整，将进入本站签到页面后核对`), !0);
+        return (S.push(`OAuth 返回页身份字段不完整，将进入本站签到页面后核对`), { proceed: !0 });
       if (a.match !== `confirmed` && !le(i, a) && i.identity) {
         let e = await me(i, `OAuth 返回页`);
-        if (e === `switching`) return !1;
-        if (e === `confirmed`) return (await t.confirmIdentity?.(), !0);
+        if (e === `switching`) return { proceed: !1, result: null };
+        if (e === `confirmed`) return (await t.confirmIdentity?.(), { proceed: !0 });
       }
       let s = (0, __contentScope.Qp)({
         loginMethod: r,
@@ -8209,22 +8209,35 @@ export function createCheckinAutoContent(__contentScope) {
             : (S.push(`已核对 ${e} 当前页面身份：${a.detail}`),
               S.push(`当前身份证据不是站点接口结果，只用于本轮核对，不更新账号长期映射`));
         } else S.push(`${r} 登录后仍读不到身份，但本站只有该账号，继续执行`);
-        return (await t.confirmIdentity?.(), !0);
+        return (await t.confirmIdentity?.(), { proceed: !0 });
       }
       if (s.action === `defer-to-checkin-page`)
-        return (S.push(`OAuth 返回页读不到可核对身份，将在签到页核对后再执行签到`), !0);
-      if (s.action === `switch-account`) {
-        await reloginTargetAccount(
-          a.match === `mismatch` ? `识别到其他账号（${a.detail}）` : `无法读取当前账号身份（${a.detail}）`,
-          `OAuth 返回页`,
+        return (
+          S.push(`OAuth 返回页读不到可核对身份，将在签到页核对后再执行签到`),
+          { proceed: !0 }
         );
-        return !1;
+      if (s.action === `switch-account`) {
+        return {
+          proceed: !1,
+          result: await reloginTargetAccount(
+            a.match === `mismatch`
+              ? `识别到其他账号（${a.detail}）`
+              : `无法读取当前账号身份（${a.detail}）`,
+            `OAuth 返回页`,
+          ),
+        };
       }
-      await reloginTargetAccount(
-        a.match === `mismatch` ? `识别到其他账号（${a.detail}）` : `无法读取当前账号身份（${a.detail}）`,
-        `OAuth 返回页`,
+      Oe(i, a);
+      await t.needsUser(
+        `OAuth 返回后的账号身份核验未通过：${a.detail}。已停止签到并保留原账号绑定，请核对本站当前登录账号。`,
+        n,
       );
-      return !1;
+      return { proceed: !1, result: null };
+    }
+    async function continueAfterOAuthLogin(reloginDescription) {
+      const verification = await O();
+      if (!verification.proceed) return verification.result;
+      return reloginDescription ? ae(reloginDescription) : M(!0);
     }
     async function k() {
       if (
@@ -8234,6 +8247,7 @@ export function createCheckinAutoContent(__contentScope) {
         return (S.push(`账号身份仍不匹配，已达到自动切换次数上限，不再清除 Cookie`), `exhausted`);
       let i = await (0, __contentScope.$i)(e.site, S, t.clearSiteCookies);
       formLoginSubmitted = !1;
+      identityConfirmedThisRun = !1;
       if (i.cookieMayRemain && t.clearSiteCookies) return `blocked`;
       if (r === `token`)
         return i.cookieMayRemain && !t.clearSiteCookies
@@ -8252,6 +8266,7 @@ export function createCheckinAutoContent(__contentScope) {
       );
     }
     async function A() {
+      identityConfirmedThisRun = !1;
       return !o || !t.startGithubLogout
         ? `blocked`
         : n.some((e) => e.startsWith(__contentScope.Km))
@@ -8277,8 +8292,7 @@ export function createCheckinAutoContent(__contentScope) {
       }
       const result = await k();
       if (result === `reloading`) return null;
-      if (result === `exhausted`)
-        return C(`已达到本轮账号切换次数上限，请重新执行签到`);
+      if (result === `exhausted`) return C(`已达到本轮账号切换次数上限，请重新执行签到`);
       if (result === `blocked`)
         return C(`无法清除当前站点会话，为避免给错账号签到已停止；请检查扩展 Cookie 权限`);
       return C(`无法为账号 ${e.username} 重新打开登录页`);
@@ -8468,7 +8482,8 @@ export function createCheckinAutoContent(__contentScope) {
       }
       if (
         !(y().checkin?.entry || (0, __contentScope.cf)(y()) || y().identitySource?.pagePath) &&
-        !e.identity?.identityConflict
+        !e.identity?.identityConflict &&
+        t.match !== `confirmed`
       )
         return { evidence: e, verdict: t };
       S.push(
@@ -8512,11 +8527,6 @@ export function createCheckinAutoContent(__contentScope) {
       return je(e, t);
     }
     async function je(a, s) {
-      if (r === `form` && formLoginSubmitted) {
-        S.push(`本轮已使用本账号的用户名和密码登录成功，直接继续签到`);
-        await t.confirmIdentity?.();
-        return { proceed: !0 };
-      }
       if (a.identity?.identityConflict) {
         Oe(a, s);
         return {
@@ -8526,11 +8536,6 @@ export function createCheckinAutoContent(__contentScope) {
             `当前页面`,
           ),
         };
-      }
-      if (s.match === `confirmed`) {
-        S.push(`已确认当前登录账号：${s.detail}`);
-        await t.confirmIdentity?.();
-        return { proceed: !0 };
       }
       if (r === `auto` && !hasBoundIdentity()) {
         return {
@@ -8545,6 +8550,33 @@ export function createCheckinAutoContent(__contentScope) {
             result: await reloginTargetAccount(`身份尚未建立（${s.detail}）`, `当前页面`),
           };
         }
+        if (canEstablishFormIdentity(a) && a.managedLoginStable === !0) {
+          try {
+            await ie({ ...a.identity, verifiedByManagedLogin: !0 }, !0);
+          } catch (error) {
+            return {
+              proceed: !1,
+              result: C(
+                `本账号首次身份未能保存，已停止签到：${error instanceof Error ? error.message : String(error)}`,
+              ),
+            };
+          }
+          S.push(`已使用本账号凭据登录并连续核对身份，已保存本账号绑定`);
+          (0, __contentScope.cf)(y()) && S.push(__contentScope.rh);
+          await t.confirmIdentity?.();
+          return { proceed: !0 };
+        }
+        Oe(a, s);
+        await t.needsUser(
+          `本次登录后还不能确认是账号 ${e.username}（${s.detail}）。已停止签到，请确认账号及资料页后重试。`,
+          n,
+        );
+        return { proceed: !1, result: null };
+      }
+      if (s.match === `confirmed`) {
+        S.push(`已确认当前登录账号：${s.detail}`);
+        await t.confirmIdentity?.();
+        return { proceed: !0 };
       }
       if (r === `github` && !hasBoundIdentity()) {
         const binding = await me(a, `个人资料页`);
@@ -8578,13 +8610,14 @@ export function createCheckinAutoContent(__contentScope) {
       return {
         proceed: !1,
         result: await reloginTargetAccount(
-          s.match === `mismatch` ? `识别到其他账号（${s.detail}）` : `无法读取当前账号身份（${s.detail}）`,
+          s.match === `mismatch`
+            ? `识别到其他账号（${s.detail}）`
+            : `无法读取当前账号身份（${s.detail}）`,
           `个人资料页`,
         ),
       };
     }
     async function Me(r) {
-      if (identityConfirmedThisRun) return null;
       let i = y();
       if (!(0, __contentScope.p)(i)) return null;
       if (!(0, __contentScope.W)(i, location.href))
@@ -8665,10 +8698,6 @@ export function createCheckinAutoContent(__contentScope) {
       return null;
     }
     async function M(r = !1) {
-      if (formLoginSubmitted && !identityConfirmedThisRun) {
-        S.push(`本轮已使用本账号的用户名和密码登录成功，直接继续签到`);
-        await t.confirmIdentity?.();
-      }
       let i = y();
       if (
         (0, __contentScope.p)(i) &&
@@ -8695,16 +8724,20 @@ export function createCheckinAutoContent(__contentScope) {
       let u = (0, __contentScope.of)(i, _),
         d = (0, __contentScope.cf)(i),
         f = (0, __contentScope.lh)(n) || identityConfirmedThisRun;
-      if (!c && !identityConfirmedThisRun) {
-        const observation = await se(`签到前的页面`),
-          verdict = ce(observation);
-        if (await enterIdentityPage(observation, verdict, `checkin`)) return null;
+      // 站内入口只负责打开资料页；有入口时，等进入后再核对身份，签到动作仍在核对之后。
+      if (!c && !o && !identityConfirmedThisRun) {
+        const { evidence, verdict } = await ke();
+        if (await enterIdentityPage(evidence, verdict, `checkin`)) return null;
+        const gate = await je(evidence, verdict);
+        if (!gate.proceed) return gate.result;
       }
       if (l && !f && !d && (g() || formLoginSubmitted || e.githubCredentialsSubmitted)) {
         const first = await (0, __contentScope.qi)(v(), void 0, { serverOnly: !0 });
+        if (first?.identityPending) ce({ identity: first });
         if (first?.source === `api` && first.userId && !first.identityConflict) {
           await (0, __contentScope.w)(350);
           const next = await (0, __contentScope.qi)(v(), void 0, { serverOnly: !0 });
+          if (next?.identityPending) ce({ identity: next });
           if (next?.source === `api` && next.userId === first.userId && !next.identityConflict) {
             const observation = { identity: next, managedLoginStable: !0 },
               verdict = de(observation, ce(observation));
@@ -8766,7 +8799,7 @@ export function createCheckinAutoContent(__contentScope) {
             : re;
       return Ee(await (0, __contentScope.Nf)(workflowSite, S, actionOptions), loginHappened);
     }
-    try {
+    async function executeStage() {
       let a = (0, __contentScope.Wp)();
       if (a) {
         let r = n.filter((e) => e.startsWith(__contentScope.Hm)).length;
@@ -8811,39 +8844,20 @@ export function createCheckinAutoContent(__contentScope) {
           if (!(await we(`verify`)))
             return C(loginFailureMessage(`未找到明确的登录成功证据(${location.pathname})`));
           S.push(`登录结果已确认(${location.pathname})`);
-          if (r === `form` && formLoginSubmitted) {
-            S.push(`本轮已使用本账号的用户名和密码登录成功，直接继续签到`);
-            await t.confirmIdentity?.();
-            return M(!0);
-          }
           if (!(0, __contentScope.rf)(y())) {
-            let i = await se(`登录后的页面`),
-              r = i.identity,
-              a = de(i, ce(i));
-            if (r?.identityConflict) {
-              await je(i, a);
-              return null;
-            }
-            if (await enterIdentityPage(i, a, `verify`)) return null;
-            if (r === `form` && !hasBoundIdentity()) return M(!0);
-            if (a.match === `mismatch`)
-              return (
-                S.push(`登录后的账号身份不匹配：${a.detail}`),
-                await t.needsUser(
-                  `登录后的账号不是 ${e.username}（${a.detail}），已停止签到并保留原账号绑定。`,
-                  n,
-                ),
-                null
-              );
-            if (g() && a.match !== `confirmed`) {
-              Oe(i, a);
+            const { evidence, verdict } = await ke();
+            if (evidence.identity?.identityConflict) return (await je(evidence, verdict)).result;
+            if (await enterIdentityPage(evidence, verdict, `verify`)) return null;
+            if (g() && verdict.match === `unknown`) {
+              Oe(evidence, verdict);
               await t.needsUser(
-                `登录身份核验未通过：${a.detail}。本账号已绑定用户 ID ${g()}，本轮尚未确认该 ID，已停止签到。`,
+                `登录身份核验未通过：${verdict.detail}。本账号已绑定用户 ID ${g()}，本轮尚未确认该 ID，已停止签到。`,
                 n,
               );
               return null;
             }
-            (a.match === `confirmed` && r && (await T(r)), await t.confirmIdentity?.());
+            const gate = await je(evidence, verdict);
+            if (!gate.proceed) return gate.result;
           }
           return M(!0);
         case `verify-oauth`:
@@ -8852,7 +8866,7 @@ export function createCheckinAutoContent(__contentScope) {
             location.origin === (0, __contentScope.Dr)(e.site)
               ? (await we(`verify-oauth`))
                 ? (S.push(`OAuth 授权完成，已跳回本站(${location.pathname})`),
-                  (await O()) ? M(!0) : null)
+                  continueAfterOAuthLogin())
                 : C(loginFailureMessage(`OAuth 授权后缺少明确的登录成功证据`))
               : C(`OAuth 尚未返回本站，请在授权页完成操作`)
           );
@@ -8922,11 +8936,9 @@ export function createCheckinAutoContent(__contentScope) {
                       ? (await (0, __contentScope.yr)(e.site, S))
                         ? null
                         : (await we(`relogin-verify`))
-                          ? (await O())
-                            ? ae(
-                                `退出后重新登录（${r === `passkey` ? `Passkey` : r === `github` ? `GitHub OAuth` : `OAuth`}）`,
-                              )
-                            : null
+                          ? continueAfterOAuthLogin(
+                              `退出后重新登录（${r === `passkey` ? `Passkey` : r === `github` ? `GitHub OAuth` : `OAuth`}）`,
+                            )
                           : C(
                               loginFailureMessage(
                                 `第二次${r === `passkey` ? ` Passkey` : ` OAuth`} 登录未确认成功`,
@@ -8964,8 +8976,8 @@ export function createCheckinAutoContent(__contentScope) {
           return (
             await (0, __contentScope.w)(1e3),
             (await we(`relogin-verify`))
-              ? i && !(await O())
-                ? null
+              ? i
+                ? continueAfterOAuthLogin(`退出后重新登录`)
                 : (S.push(`第二次登录结果已确认，继续核验账号身份`), ae(`退出后重新登录`))
               : C(loginFailureMessage(`重新登录后缺少明确的登录成功证据，签到未完成`))
           );
@@ -8996,9 +9008,12 @@ export function createCheckinAutoContent(__contentScope) {
             (0, __contentScope.di)();
           }
           if (i) {
+            if ((r === `auto` || r === `form`) && !hasBoundIdentity() && !formLoginSubmitted)
+              return reloginTargetAccount(
+                `账号尚未建立身份绑定，需要先完成本账号的登录`,
+                `当前页面`,
+              );
             if (r === `form` && formLoginSubmitted) {
-              S.push(`本轮已使用本账号的用户名和密码登录成功，直接继续签到`);
-              await t.confirmIdentity?.();
               return M((0, __contentScope.uh)(n));
             }
             if (r === `manual`) {
@@ -9021,8 +9036,7 @@ export function createCheckinAutoContent(__contentScope) {
               s = ce(i);
             if (await enterIdentityPage(i, s, `checkin`)) return null;
             if (i.identity?.identityConflict) {
-              await je(i, s);
-              return null;
+              return (await je(i, s)).result;
             }
             if (s.match === `confirmed`)
               return (
@@ -9069,8 +9083,6 @@ export function createCheckinAutoContent(__contentScope) {
           if (beforeLoginState.status === `authenticated`) {
             S.push(`准备登录期间已确认当前会话登录，转入账号核验`);
             if (r === `form` && formLoginSubmitted) {
-              S.push(`本轮已使用本账号的用户名和密码登录成功，直接继续签到`);
-              await t.confirmIdentity?.();
               return M(!0);
             }
             if (r === `manual`) {
@@ -9108,9 +9120,7 @@ export function createCheckinAutoContent(__contentScope) {
                       (await (0, __contentScope.yr)(e.site, S))
                         ? null
                         : (await we(`verify-oauth`))
-                          ? (await O())
-                            ? M(!0)
-                            : null
+                          ? continueAfterOAuthLogin()
                           : C(loginFailureMessage(`OAuth 授权后未能确认登录成功`)))
                     : C(
                         e.loginEntry
@@ -9176,15 +9186,15 @@ export function createCheckinAutoContent(__contentScope) {
             c = await we(`verify`);
           }
           return c
-            ? (await t.confirmIdentity?.(),
-              S.push(
-                `本轮账号 ${e.username} 使用自己的用户名和密码登录成功，直接继续签到`,
-              ),
+            ? (S.push(`本轮账号 ${e.username} 登录成功，开始核对当前账号`),
               await (0, __contentScope.U)(e.site, S),
               M(!0))
             : C(loginFailureMessage(`登录结果未确认，请手动查看该标签页`));
         }
       }
+    }
+    try {
+      return await executeStage();
     } catch (e) {
       if (e === loginVerificationNavigation) return null;
       let t = e instanceof Error ? e.message : String(e);
@@ -9310,7 +9320,6 @@ export function createCheckinAutoContent(__contentScope) {
   __contentState.xi = xi;
   __contentState.Si = Si;
   __contentState.Ci = Ci;
-  __contentState.wi = wi;
   __contentState.Ti = Ti;
   __contentState.Ei = Ei;
   __contentState.Di = Di;
@@ -10696,12 +10705,6 @@ export function createCheckinAutoContent(__contentScope) {
         },
       },
       {
-        order: 101,
-        run() {
-          __contentState.vi = [`/api/user/self`, `/api/user/info`, `/api/v1/auth/me`];
-        },
-      },
-      {
         order: 102,
         run() {
           __contentState.yi = 4e3;
@@ -12059,10 +12062,11 @@ export function createCheckinAutoContent(__contentScope) {
                   });
                 },
                 async confirmIdentity() {
-                  await (0, __contentScope.n)({
+                  const response = await (0, __contentScope.n)({
                     type: `CONFIRM_IDENTITY`,
                     runId: t.runId,
                   });
+                  if (!response.ok) throw Error(response.error);
                 },
                 async resolveLoginMethod(method, loginEntry) {
                   await r;

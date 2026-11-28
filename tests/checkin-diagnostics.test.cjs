@@ -172,6 +172,7 @@ test('diagnostics: shared login state reasons identify the actual pending or fai
     ['session_probe_rejected', scope.Z.LOGIN_UNCONFIRMED],
     ['identity_api_unavailable', scope.Z.LOGIN_UNCONFIRMED],
     ['identity_response_unusable', scope.Z.LOGIN_UNCONFIRMED],
+    ['identity_sources_disagree', scope.Z.LOGIN_UNCONFIRMED],
     ['identity_verifying', scope.Z.IDENTITY_UNCONFIRMED],
     ['identity_unstable', scope.Z.IDENTITY_UNCONFIRMED],
     ['identity_conflict', scope.Z.IDENTITY_EVIDENCE_CONFLICT],
@@ -186,6 +187,19 @@ test('diagnostics: shared login state reasons identify the actual pending or fai
       `登录状态核验[${reason}]：当前步骤尚未完成`,
     ]);
     assert.equal(result.code, expected, reason);
+  }
+});
+
+test('diagnostics: a website response disagreeing with the visible account explains the stopped task', async () => {
+  const scope = await classifier();
+  for (const source of ['网站接口返回', '网站返回']) {
+    const failure = `${source}的当前账号与页面个人资料不同，等待页面更新；本轮未确认账号，已停止签到并保留当前登录状态`;
+    const result = scope.ua(failure, ['找不到控件: #old-login-button']);
+    assert.equal(result.code, scope.Z.LOGIN_UNCONFIRMED);
+    assert.match(result.detail, /网站刚返回的账号与页面个人资料不同/);
+    assert.match(result.detail, /本账号本轮已停止签到/);
+    assert.match(result.detail, /其他账号仍按队列原有规则处理/);
+    assert.match(result.nextActions[1], /用户 ID.*唯一登录名.*重新执行/);
   }
 });
 

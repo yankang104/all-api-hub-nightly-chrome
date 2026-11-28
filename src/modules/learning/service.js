@@ -345,7 +345,7 @@ function $u(e, t) {
     (p && (u = !0), f.type === `fill` && (f.fieldRole !== void 0 || (p && f.hasValue)) && (a = !0));
     let m = s || c;
     if (
-      (f.type === `click` && f.loginAction === `submit` && (s = !0),
+      (f.loginAction === `submit` && (s = !0),
       f.type === `click` && f.loginAction === `oauth` && (c = !0),
       f.type === `fill` && f.key === `Enter` && (f.fieldRole === `password` || p) && (s = !0),
       !ku(t))
@@ -1493,6 +1493,9 @@ function Uf(e) {
       hasValue: e.hasValue === !0,
       ...(e.fieldRole === `username` || e.fieldRole === `password`
         ? { fieldRole: e.fieldRole }
+        : {}),
+      ...(e.fieldRole === `password` && e.loginAction === `submit`
+        ? { loginAction: `submit` }
         : {}),
       ...(t ? { afterText: t } : {}),
       ...n,

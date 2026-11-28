@@ -10,7 +10,7 @@
     "96": "icon/96.png",
     "128": "icon/128.png"
   },
-  "version_name": "0.2.3-build-20261126-universal-login-state",
+  "version_name": "0.2.3-build-20261127-live-session-responses",
   "action": { "default_title": "打开自助签到中转站" },
   "permissions": [
     "storage",
@@ -32,6 +32,12 @@
   "options_ui": { "open_in_tab": true, "page": "options.html" },
   "side_panel": { "default_path": "sidepanel.html" },
   "content_scripts": [
+    {
+      "matches": ["http://*/*", "https://*/*"],
+      "run_at": "document_start",
+      "world": "MAIN",
+      "js": ["content-scripts/session-observer.js"]
+    },
     {
       "matches": ["<all_urls>"],
       "all_frames": true,

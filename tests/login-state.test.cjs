@@ -84,6 +84,32 @@ test('login state: a failed or changing re-read cannot reuse earlier identity ev
   }
 });
 
+test('login state: a later disagreement keeps its precise cause instead of an earlier incomplete sample', async () => {
+  const detail = '网站返回的当前账号与页面个人资料不同，等待页面更新';
+  const fixture = resolver({
+    identities: [user('42'), { source: 'api', identityPending: detail }],
+  });
+  const state = await fixture.reader.wait({}, { timeoutMs: 600 });
+  assert.equal(state.status, 'pending');
+  assert.equal(state.reason, 'identity_sources_disagree');
+  assert.equal(state.detail, detail);
+  assert.equal(state.identity, undefined);
+});
+
+test('login state: updated personal details can resolve a temporary account disagreement', async () => {
+  const fixture = resolver({
+    identities: [
+      { source: 'api', identityPending: '网站返回的当前账号与页面个人资料不同，等待页面更新' },
+      user('42'),
+      user('42'),
+    ],
+  });
+  const state = await fixture.reader.wait({});
+  assert.equal(state.status, 'authenticated');
+  assert.equal(state.reason, 'stable_api_identity');
+  assert.equal(state.identity.userId, '42');
+});
+
 test('login state: name-only sites can confirm complete stable login identifiers', async () => {
   const identity = { source: 'visible', email: 'person@example.test' };
   const fixture = resolver({ identities: [identity, { ...identity }] });
@@ -150,7 +176,7 @@ test('login state: a visible login form avoids probes and waiting while an estab
   const second = await loggedIn.reader.wait({});
   assert.equal(second.status, 'authenticated');
   assert.equal(loggedIn.now(), 0);
-  assert.equal(loggedIn.identityReads(), 0);
+  assert.equal(loggedIn.identityReads(), 1);
 });
 
 test('login state: an account shell with a remaining login link still verifies two fresh current-user responses', async () => {

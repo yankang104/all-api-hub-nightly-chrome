@@ -11907,7 +11907,7 @@ var appRuntime3 = createUiModuleRuntime({
               }),
               (0, scope.W.jsx)(scope.Q, {
                 label: `身份接口`,
-                hint: `可选。留空会依次试 /api/user/self、/api/user/info、/api/v1/auth/me`,
+                hint: `可选。填写本站实际的当前用户接口；留空使用网页已访问或本页已独立读取过的地址。没有地址会提示补充，不猜测接口或判定 Token 过期`,
                 children: (0, scope.W.jsx)(`input`, {
                   className: `w-full rounded-xl bg-ink-50 px-3 py-2 text-sm text-ink-900 outline-none ring-1 ring-black/5 transition-shadow placeholder:text-ink-800/30 focus:ring-2 focus:ring-brand-500/50 dark:bg-ink-900 dark:text-ink-50 dark:ring-white/10 dark:placeholder:text-ink-100/25`,
                   placeholder: `/api/v1/auth/me`,
@@ -11992,7 +11992,7 @@ var appRuntime3 = createUiModuleRuntime({
               }),
               (0, scope.W.jsx)(scope.Q, {
                 label: `当前用户接口`,
-                hint: `可选。本站接口填写 /api/user/self 这样的路径，使用当前登录会话读取；父 / 子域接口使用 HTTPS 并配置下方 Token。只读取当前用户，不填写用户列表接口`,
+                hint: `可选。填写本站实际的当前用户接口，或通过学习保存；留空只从页面已访问的请求中查找。父 / 子域接口使用 HTTPS 并配置下方 Token，不填写用户列表接口`,
                 children: (0, scope.W.jsx)(`input`, {
                   className: scope.$,
                   placeholder: `https://server.orevx.ai/api/user/me`,
@@ -12648,11 +12648,6 @@ var appRuntime3 = createUiModuleRuntime({
         animate: { opacity: 1, y: 0 },
         className: `flex flex-col items-center justify-center overflow-hidden rounded-lg border border-dashed border-black/10 bg-white px-4 py-10 dark:border-white/10 dark:bg-white/[0.03]`,
         children: [
-          (0, scope.W.jsx)(`img`, {
-            src: `/pelican-bicycle.svg`,
-            alt: `鹈鹕骑自行车`,
-            className: `mb-2 h-auto w-full max-w-[460px]`
-          }),
           (0, scope.W.jsx)(`h3`, { className: `text-sm font-semibold`, children: `还没有站点` }),
           (0, scope.W.jsx)(`p`, {
             className: `mt-1 mb-4 text-xs text-ink-800/50 dark:text-ink-100/40`,
@@ -12753,7 +12748,6 @@ var appRuntime3 = createUiModuleRuntime({
           identitySource: {
             storageKey: `user`,
             storageType: `localStorage`,
-            endpoint: `/api/user/self`,
             pagePath: `/console/personal`
           },
           checkin: {
@@ -14516,10 +14510,10 @@ var appRuntime4 = createUiModuleRuntime({
           },
           [scope.Z.LOGIN_UNCONFIRMED]: {
             title: `尚未确认登录完成`,
-            detail: `已经发起登录或第三方授权，但本轮尚未取得足够的当前会话证据。页面可能仍在授权、验证、加载或补充资料阶段；点击登录入口本身不能证明已经登录，扩展尚未继续签到。`,
+            detail: `已经发起登录或第三方授权，但本轮尚未取得足够的当前会话证据。页面可能仍在授权、验证、加载或补充资料阶段。若网站刚返回的账号与页面个人资料不同，也不能确认当前账号。本账号本轮已停止签到；其他账号仍按队列原有规则处理。`,
             nextActions: [
               `切到本站标签页，确认第三方授权已经返回本站，并查看是否还需要验证码或补充资料`,
-              `展开账号详情，查看当前页面、用户信息读取来源和最后的核验原因`,
+              `展开账号详情，查看最后的核验原因；若账号信息不一致，先等页面加载完成，再核对页面显示的用户 ID 或唯一登录名后重新执行`,
               `若本站已经显示自己的用户 ID 或唯一登录名，可在「学习本站流程」的浮窗中点选该身份字段，保存本站共用的读取位置`
             ]
           },
@@ -14767,7 +14761,8 @@ var appRuntime4 = createUiModuleRuntime({
           {
             code: scope.Z.LOGIN_UNCONFIRMED,
             patterns: [
-              /登录状态核验\[(?:oauth_pending|login_form_visible|login_entry_visible|success_evidence_missing|account_shell_unverified|session_token_missing|session_probe_rejected|identity_api_unavailable|identity_response_unusable)\]/,
+              /登录状态核验\[(?:oauth_pending|login_form_visible|login_entry_visible|success_evidence_missing|account_shell_unverified|session_token_missing|session_probe_rejected|identity_api_unavailable|identity_response_unusable|identity_sources_disagree)\]/,
+              /网站(?:接口)?返回的当前账号与页面个人资料不同/,
               /OAuth\s*尚未返回本站/i,
               /未取得可见登录成功控件或连续一致的当前用户身份/,
               /OAuth\s*授权后缺少明确的登录成功证据/i,

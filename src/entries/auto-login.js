@@ -3,12 +3,13 @@ import { createSharedAutoContent } from '../shared/content-support.js';
 import { createLearningAutoContent } from '../modules/learning/content.js';
 import { createCheckinAutoContent } from '../modules/checkin/content.js';
 import { createSliderAutoContent } from '../modules/slider/content.js';
+import { createSessionEvidenceClient } from '../shared/session-observation.js';
 export function createAutoLoginRuntime() {
   const __contentScope = Object.create(null);
   const modules = {
     shared: createSharedAutoContent(__contentScope),
     learning: createLearningAutoContent(__contentScope),
-    checkin: createCheckinAutoContent(__contentScope),
+    checkin: createCheckinAutoContent(__contentScope, createSessionEvidenceClient(window)),
     slider: createSliderAutoContent(__contentScope),
   };
   let initialized = false;

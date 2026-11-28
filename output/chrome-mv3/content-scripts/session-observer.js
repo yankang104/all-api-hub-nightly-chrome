@@ -1,0 +1,360 @@
+(() => {
+  // src/shared/account-identity.js
+  function discoverIdentityEndpoints(entries, origin) {
+    const result = [];
+    for (const entry of entries ?? []) {
+      try {
+        const url = new URL(typeof entry === "string" ? entry : entry.name, origin);
+        if (url.origin !== origin || !/^https?:$/.test(url.protocol) || url.username || url.password || url.search || url.hash || /\/(?:\d+|[0-9a-f]{8}-[0-9a-f-]{20,})(?:\/|$)/i.test(url.pathname) || /(?:logout|signout|login|signin|register|check.?in|claim|delete|remove|token|keys?|invite|referral|list|search)/i.test(
+          url.pathname
+        ) || /\/(?:users|members)(?:\/|$)|\/(?:user|account)\/(?!(?:me|self|whoami|who-am-i|current(?:[-_]?(?:user|account))?|info|userinfo|user[-_]?info|profile)(?:\/|$))/i.test(
+          url.pathname
+        ) || !/(?:^|\/)(?:me|self|whoami|who-am-i|current[-_]?user|current[-_]?account|userinfo|user[-_]?info)(?:\/profile)?\/?$|\/(?:user|account)\/(?:current|info|profile)\/?$|^\/(?:api\/(?:v\d+\/)?)?profile\/?$/i.test(
+          url.pathname
+        ))
+          continue;
+        if (!result.includes(url.pathname)) result.push(url.pathname);
+        if (result.length >= 6) break;
+      } catch {
+      }
+    }
+    return result;
+  }
+  function parseIdentityResponse(response, fieldPaths) {
+    const record = (value) => !!value && typeof value === "object" && !Array.isArray(value);
+    const successful = (value) => {
+      if (value.success === false || value.ok === false || value.status === false) return false;
+      if (Array.isArray(value.errors) && value.errors.length) return false;
+      if (/^(?:error|failed|failure|unauthorized|forbidden)$/i.test(String(value.status ?? "")))
+        return false;
+      return value.code == null || /^(?:0|200|success|ok)$/i.test(String(value.code).trim());
+    };
+    const scalar = (value) => {
+      if (typeof value === "string" && value.trim()) return value.trim();
+      if (typeof value === "number" && Number.isFinite(value)) return String(value);
+    };
+    const identifier = (value) => {
+      if (typeof value === "number")
+        return Number.isSafeInteger(value) && value >= 0 ? String(value) : void 0;
+      if (typeof value === "string" && /^[\w.:-]{1,128}$/.test(value.trim())) return value.trim();
+    };
+    const containers = [
+      "user",
+      "current_user",
+      "currentUser",
+      "viewer",
+      "user_info",
+      "userInfo",
+      "profile",
+      "identity",
+      "account",
+      "current_account",
+      "currentAccount",
+      "me"
+    ];
+    const candidates = [];
+    const conflictingIds = /* @__PURE__ */ new Set();
+    const seen = /* @__PURE__ */ new Set();
+    function collect(value, depth = 0) {
+      if (!record(value) || depth > 4 || seen.has(value) || !successful(value)) return;
+      seen.add(value);
+      const envelopes = ["data", "result"].filter((key) => record(value[key]));
+      if (Object.prototype.hasOwnProperty.call(value, "data") || envelopes.length) {
+        for (const key of envelopes) collect(value[key], depth + 1);
+        for (const key of containers) if (record(value[key])) collect(value[key], depth + 1);
+        return;
+      }
+      const nested = containers.filter((key) => record(value[key]));
+      const ids2 = new Set(
+        [value.id, value.user_id, value.userId, value.uid, value.account_id, value.accountId].map(identifier).filter(Boolean)
+      );
+      if (ids2.size > 1) for (const id of ids2) conflictingIds.add(id);
+      const identity = {
+        userId: ids2.size === 1 ? [...ids2][0] : void 0,
+        username: scalar(value.username) ?? scalar(value.user_name) ?? scalar(value.login) ?? scalar(value.handle),
+        email: scalar(value.email),
+        displayName: scalar(value.display_name) ?? scalar(value.displayName) ?? scalar(value.nickname) ?? scalar(value.name)
+      };
+      if (identity.userId || identity.username || identity.email) {
+        if (!nested.length || identity.username || identity.email || identity.displayName)
+          candidates.push(identity);
+      }
+      for (const key of nested) collect(value[key], depth + 1);
+    }
+    collect(response);
+    if (record(response) && successful(response) && record(fieldPaths)) {
+      const mapped = {};
+      const mappedFields = /* @__PURE__ */ new Set();
+      for (const field of ["userId", "username", "email", "displayName"]) {
+        const path = fieldPaths[field];
+        if (typeof path !== "string" || !/^[\w-]+(?:\.[\w-]+)*$/.test(path)) continue;
+        mappedFields.add(field);
+        let value = response;
+        for (const key of path.split(".")) {
+          if (!record(value) || !successful(value) || !Object.hasOwn(value, key)) {
+            value = void 0;
+            break;
+          }
+          value = value[key];
+        }
+        mapped[field] = field === "userId" ? identifier(value) : scalar(value);
+      }
+      for (const identity of candidates) for (const field of mappedFields) delete identity[field];
+      if (mappedFields.has("userId")) conflictingIds.clear();
+      if (mapped.userId || mapped.username || mapped.email) candidates.push(mapped);
+    }
+    const ids = /* @__PURE__ */ new Set([
+      ...conflictingIds,
+      ...candidates.map((identity) => identity.userId).filter(Boolean)
+    ]);
+    if (ids.size > 1)
+      return { identityConflict: `身份接口同时返回不同用户 ID（${[...ids].join("、")}）` };
+    const result = {};
+    for (const field of ["userId", "username", "email", "displayName"]) {
+      const values = [...new Set(candidates.map((identity) => identity[field]).filter(Boolean))];
+      if (values.length === 1) result[field] = values[0];
+      else if (values.length > 1 && field !== "displayName")
+        return { identityConflict: `身份接口同时返回不同${field === "email" ? "邮箱" : "用户名"}` };
+    }
+    return Object.keys(result).length ? result : null;
+  }
+  function discoverIdentityResponse(response, configuredFields) {
+    const identity = parseIdentityResponse(response, configuredFields);
+    if (!identity || identity.identityConflict) return { identity, responseFields: void 0 };
+    const aliases = {
+      userId: ["id", "user_id", "userId", "uid", "account_id", "accountId"],
+      username: ["username", "user_name", "login", "handle"],
+      email: ["email"],
+      displayName: ["display_name", "displayName", "nickname", "name"]
+    };
+    const containers = [
+      "user",
+      "current_user",
+      "currentUser",
+      "viewer",
+      "user_info",
+      "userInfo",
+      "profile",
+      "identity",
+      "account",
+      "current_account",
+      "currentAccount",
+      "me"
+    ];
+    const paths = /* @__PURE__ */ new Map();
+    function visit(value, path = [], depth = 0) {
+      if (!value || typeof value !== "object" || Array.isArray(value) || depth > 4) return;
+      const envelopes = ["data", "result"].filter(
+        (key) => value[key] && typeof value[key] === "object" && !Array.isArray(value[key])
+      );
+      if (!Object.hasOwn(value, "data") && !envelopes.length)
+        for (const [field, keys] of Object.entries(aliases)) {
+          if (!identity[field] || configuredFields?.[field]) continue;
+          for (const key of keys)
+            if (Object.hasOwn(value, key) && ["string", "number"].includes(typeof value[key]) && String(value[key]).trim() === identity[field]) {
+              const matches = paths.get(field) ?? [];
+              matches.push([...path, key].join("."));
+              paths.set(field, matches);
+            }
+        }
+      for (const key of [...envelopes, ...containers])
+        if (Object.hasOwn(value, key)) visit(value[key], [...path, key], depth + 1);
+    }
+    visit(response);
+    const responseFields = {};
+    for (const field of Object.keys(aliases)) {
+      if (!identity[field]) continue;
+      const configured = configuredFields?.[field];
+      if (typeof configured === "string" && /^[\w-]+(?:\.[\w-]+)*$/.test(configured))
+        responseFields[field] = configured;
+      else {
+        const candidates = paths.get(field);
+        if (candidates?.length === 1) responseFields[field] = candidates[0];
+      }
+    }
+    return {
+      identity,
+      responseFields: Object.keys(responseFields).length ? responseFields : void 0
+    };
+  }
+
+  // src/shared/session-observation.js
+  var channel = "aah-current-session-v1";
+  var lifetimeMs = 15e3;
+  var maxBodyBytes = 256 * 1024;
+  var accountAction = /(?:^|\/)(?:log[-_]?in|sign[-_]?in|log[-_]?out|sign[-_]?out|authenticate)(?:\/|$)/i;
+  var logoutAction = /(?:^|\/)(?:log[-_]?out|sign[-_]?out)(?:\/|$)/i;
+  function currentUserEndpoint(url, origin) {
+    return discoverIdentityEndpoints([url.href], origin).length > 0;
+  }
+  var SessionObservationStore = class {
+    constructor(origin, now = () => Date.now(), getBaseUrl = () => origin) {
+      this.origin = origin;
+      this.now = now;
+      this.getBaseUrl = getBaseUrl;
+      this.generation = 0;
+      this.sequence = 0;
+      this.invalidatedThrough = 0;
+      this.entries = /* @__PURE__ */ new Map();
+    }
+    reset() {
+      this.generation += 1;
+      this.invalidatedThrough = 0;
+      this.entries.clear();
+    }
+    shouldObserve(request) {
+      return request.method === "GET" && currentUserEndpoint(request.url, this.origin);
+    }
+    candidates() {
+      return this.snapshot().map(({ endpoint, method, sequence, replayable }) => ({
+        endpoint,
+        method,
+        sequence,
+        replayable
+      }));
+    }
+    begin(address, method = "GET") {
+      const url = new URL(address, this.getBaseUrl());
+      method = method.toUpperCase();
+      if (logoutAction.test(url.pathname) || method !== "GET" && accountAction.test(url.pathname))
+        this.reset();
+      return { url, method, generation: this.generation, sequence: ++this.sequence };
+    }
+    receive(request, status, body, responseUrl = request.url.href) {
+      if (request.generation !== this.generation || request.sequence < this.invalidatedThrough || !this.shouldObserve(request))
+        return;
+      const { url, method } = request;
+      const key = `${url.origin}${url.pathname}`;
+      const previous = this.entries.get(key);
+      if (previous && previous.sequence > request.sequence) return;
+      const identity = status >= 200 && status < 300 && responseUrl === url.href ? discoverIdentityResponse(body).identity : null;
+      if (!identity) {
+        this.invalidatedThrough = request.sequence;
+        for (const [endpoint, entry] of this.entries)
+          if (entry.sequence <= request.sequence) this.entries.delete(endpoint);
+      }
+      this.entries.set(key, {
+        endpoint: key,
+        method,
+        sequence: request.sequence,
+        observedAt: this.now(),
+        replayable: !!identity
+      });
+      if (this.entries.size > 8) this.entries.delete(this.entries.keys().next().value);
+    }
+    snapshot() {
+      return [...this.entries.values()].filter(
+        // 拒绝结果的读取位置保留到新响应或登录切换，不能过期后改用页面旧身份。
+        (entry) => !entry.replayable || this.now() - entry.observedAt <= lifetimeMs
+      );
+    }
+  };
+  async function readJsonCopy(response) {
+    const reader = response.body.getReader();
+    const chunks = [];
+    let size = 0;
+    for (; ; ) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > maxBodyBytes) {
+        void reader.cancel().catch(() => {
+        });
+        return null;
+      }
+      chunks.push(value);
+    }
+    const bytes = new Uint8Array(size);
+    let offset = 0;
+    for (const chunk of chunks) {
+      bytes.set(chunk, offset);
+      offset += chunk.byteLength;
+    }
+    return JSON.parse(new TextDecoder().decode(bytes));
+  }
+  function installSessionObserver(window2) {
+    const store = new SessionObservationStore(
+      window2.location.origin,
+      () => Date.now(),
+      () => window2.document.baseURI
+    );
+    const originalFetch = window2.fetch;
+    window2.fetch = function(input, options) {
+      const operation = Reflect.apply(originalFetch, this, arguments);
+      let request;
+      try {
+        request = store.begin(
+          typeof input === "string" || input instanceof URL ? String(input) : input.url,
+          options?.method ?? input.method ?? "GET"
+        );
+      } catch {
+        return operation;
+      }
+      void operation.then((response) => {
+        if (!store.shouldObserve(request)) return;
+        const type = (response.headers.get("content-type") ?? "").toLowerCase();
+        if (!response.ok || !type.includes("json") || !response.body) {
+          store.receive(request, response.status, null, response.url);
+          return;
+        }
+        void readJsonCopy(response.clone()).then((body) => store.receive(request, response.status, body, response.url)).catch(() => store.receive(request, response.status, null, response.url));
+      }).catch(() => store.receive(request, 0, null));
+      return operation;
+    };
+    const prototype = window2.XMLHttpRequest.prototype;
+    const originalOpen = prototype.open;
+    const originalSend = prototype.send;
+    const requests = /* @__PURE__ */ new WeakMap();
+    prototype.open = function(method, url) {
+      requests.delete(this);
+      const result = Reflect.apply(originalOpen, this, arguments);
+      try {
+        requests.set(this, { method, url: new URL(url, window2.document.baseURI).href });
+      } catch {
+      }
+      return result;
+    };
+    prototype.send = function() {
+      const { url, method } = requests.get(this);
+      const request = store.begin(url, method);
+      this.addEventListener(
+        "loadend",
+        () => {
+          if (!store.shouldObserve(request)) return;
+          const type = (this.getResponseHeader("content-type") ?? "").toLowerCase();
+          if (this.status < 200 || this.status >= 300 || !type.includes("json")) {
+            store.receive(request, this.status, null, this.responseURL);
+            return;
+          }
+          try {
+            const body = this.responseType === "json" ? this.response : this.responseType === "" || this.responseType === "text" ? this.responseText.length <= maxBodyBytes ? JSON.parse(this.responseText) : null : null;
+            store.receive(request, this.status, body, this.responseURL);
+          } catch {
+            store.receive(request, this.status, null, this.responseURL);
+          }
+        },
+        { once: true }
+      );
+      return Reflect.apply(originalSend, this, arguments);
+    };
+    window2.addEventListener("message", (event) => {
+      if (event.source !== window2 || event.origin !== window2.location.origin || event.data?.channel !== channel)
+        return;
+      if (event.data.action === "reset") store.reset();
+      if (event.data.action === "read")
+        window2.postMessage(
+          {
+            channel,
+            action: "snapshot",
+            requestId: event.data.requestId,
+            entries: store.candidates()
+          },
+          window2.location.origin
+        );
+    });
+    return store;
+  }
+
+  // src/entries/session-observer.js
+  installSessionObserver(window);
+})();

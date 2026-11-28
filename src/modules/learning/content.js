@@ -282,7 +282,7 @@ export function createLearningAutoContent(__contentScope) {
         f.type === `fill` && (f.fieldRole !== void 0 || (p && f.hasValue)) && (a = !0));
       let m = s || c;
       if (
-        (f.type === `click` && f.loginAction === `submit` && (s = !0),
+        (f.loginAction === `submit` && (s = !0),
         f.type === `click` && f.loginAction === `oauth` && (c = !0),
         f.type === `fill` && f.key === `Enter` && (f.fieldRole === `password` || p) && (s = !0),
         !(0, __contentScope.sm)(t))
@@ -1637,6 +1637,7 @@ export function createLearningAutoContent(__contentScope) {
             mouseDown = null;
             pointerUp = null;
             pendingKey = null;
+            lastLoginSubmission = null;
             lotteryActionAt = null;
             unlearned = [];
             isPersonal;
@@ -1657,6 +1658,7 @@ export function createLearningAutoContent(__contentScope) {
                 document.addEventListener(`input`, this.onInput, !0),
                 document.addEventListener(`change`, this.onInput, !0),
                 document.addEventListener(`keydown`, this.onKeyDown, !0),
+                document.addEventListener(`submit`, this.onSubmit, !0),
                 document.addEventListener(`pointerdown`, this.onPointerDown, !0),
                 document.addEventListener(`pointerup`, this.onPointerUp, !0),
                 document.addEventListener(`mousedown`, this.onPointerDown, !0),
@@ -1680,6 +1682,7 @@ export function createLearningAutoContent(__contentScope) {
                   document.removeEventListener(`input`, this.onInput, !0),
                   document.removeEventListener(`change`, this.onInput, !0),
                   document.removeEventListener(`keydown`, this.onKeyDown, !0),
+                  document.removeEventListener(`submit`, this.onSubmit, !0),
                   document.removeEventListener(`pointerdown`, this.onPointerDown, !0),
                   document.removeEventListener(`pointerup`, this.onPointerUp, !0),
                   document.removeEventListener(`mousedown`, this.onPointerDown, !0),
@@ -1829,12 +1832,54 @@ export function createLearningAutoContent(__contentScope) {
                 return;
               }
               this.pendingKey = { key: t, target: e.target, at: Date.now() };
+              if (t === `Enter` && (0, __contentScope.jg)(e.target) === `password`) {
+                this.recordLoginSubmission(e.target, t);
+                return;
+              }
               let n = this.pendingFill;
               if (n && e.target instanceof Element) {
                 let r = this.findFillTarget(n.selector);
                 r && (r === e.target || r.contains(e.target)) && (n.key = t);
               }
             };
+            onSubmit = (e) => {
+              if (!this.attached) return;
+              const password = e.target.querySelector(
+                'input[type="password"], input[autocomplete="current-password"]',
+              );
+              if (password && (0, __contentScope.jg)(password) === `password`)
+                this.recordLoginSubmission(password);
+            };
+            rememberLoginSubmission(target, path, at) {
+              const form = target.closest(`form`) ?? target,
+                previous = this.lastLoginSubmission;
+              if (
+                previous &&
+                previous.form === form &&
+                previous.path === path &&
+                at - previous.at < 1000
+              )
+                return !1;
+              this.lastLoginSubmission = { form, path, at };
+              return !0;
+            }
+            recordLoginSubmission(password, key) {
+              const path = (0, __contentScope.bg)(),
+                at = Date.now();
+              if (!this.rememberLoginSubmission(password, path, at)) return;
+              this.flushPending();
+              this.onEvent({
+                type: `fill`,
+                selector: (0, __contentScope._g)(password, this.isPersonal),
+                label: (0, __contentScope.yg)(password),
+                path,
+                hasValue: (0, __contentScope.kg)(password),
+                fieldRole: `password`,
+                loginAction: `submit`,
+                ...(key ? { key } : {}),
+                at,
+              });
+            }
             takePendingKey(e) {
               let t = this.pendingKey;
               if (((this.pendingKey = null), !t || Date.now() - t.at > 1e3)) return;
@@ -2037,6 +2082,8 @@ export function createLearningAutoContent(__contentScope) {
                 m = (0, __contentScope.hg)(n, e.clientX, e.clientY),
                 h = this.pointerUp?.holdMs ?? (this.pointerDown ? l - this.pointerDown.at : void 0),
                 g;
+              if (c === `submit` && !lotteryAction && !this.rememberLoginSubmission(n, a, l))
+                return;
               e.detail >= 2
                 ? (g = `double`)
                 : e.button === 2

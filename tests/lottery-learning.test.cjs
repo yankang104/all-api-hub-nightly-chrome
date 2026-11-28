@@ -327,6 +327,54 @@ function baibeiGift(fixture, { semantic = true, disabled = false } = {}) {
   return gift;
 }
 
+for (const delay of [0, 1000]) {
+  test(`login learning: Enter after a ${delay}ms input pause records one submission without password values`, () => {
+    const fixture = recorderFixture({ url: 'https://site.test/login', kind: 'login' }),
+      form = new Element('form'),
+      password = new Input('input', { id: 'password', type: 'password' }),
+      button = new Button('登录', { type: 'submit' });
+    password.value = 'test-password-not-to-record';
+    fixture.body.append(form.append(password, button));
+    fixture.recorder.onInput({ composedPath: () => [password, form, fixture.body] });
+    fixture.advance(delay);
+    fixture.recorder.onKeyDown({ key: 'Enter', target: password });
+    fixture.click(button);
+    fixture.recorder.onSubmit({ target: form });
+    fixture.recorder.flushPending();
+    const submissions = fixture.events.filter((event) => event.loginAction === 'submit');
+    assert.equal(submissions.length, 1);
+    assert.equal(submissions[0].key, 'Enter');
+    assert.equal(submissions[0].at, 1000 + delay);
+    assert.equal(fixture.scope.jm(fixture.events, 'login').login, true);
+    assert.equal(JSON.stringify(fixture.events).includes(password.value), false);
+  });
+}
+
+test('login learning: a form submission without a button click still records the login attempt', () => {
+  const fixture = recorderFixture({ url: 'https://site.test/login', kind: 'login' }),
+    form = new Element('form'),
+    password = new Input('input', { id: 'password', type: 'password' });
+  password.value = 'private-form-password';
+  fixture.body.append(form.append(password));
+  fixture.recorder.onSubmit({ target: form });
+  const submissions = fixture.events.filter((event) => event.loginAction === 'submit');
+  assert.equal(submissions.length, 1);
+  assert.equal(submissions[0].key, undefined);
+  assert.equal(fixture.scope.jm(fixture.events, 'login').login, true);
+  assert.equal(JSON.stringify(fixture.events).includes(password.value), false);
+});
+
+test('login learning: a button click and its form submission are recorded only once', () => {
+  const fixture = recorderFixture({ url: 'https://site.test/login', kind: 'login' }),
+    form = new Element('form'),
+    password = new Input('input', { id: 'password', type: 'password' }),
+    button = new Button('登录', { type: 'submit' });
+  fixture.body.append(form.append(password, button));
+  fixture.click(button);
+  fixture.recorder.onSubmit({ target: form });
+  assert.equal(fixture.events.filter((event) => event.loginAction === 'submit').length, 1);
+});
+
 test('lottery learning: Baibei quantity buttons and graphical gift clicks count as actual actions', async () => {
   const { matchesLotteryActionText } = await lotteryLearning;
   for (const label of [

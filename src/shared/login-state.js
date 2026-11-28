@@ -34,7 +34,16 @@ export function classifyLoginState(page = {}, samples = []) {
   if (page.loginError)
     return result('failed', 'login_rejected', `站点返回登录失败：${page.loginError}`);
 
+  if (page.loginForm)
+    return result('pending', 'login_form_visible', '页面仍显示登录表单，尚未完成登录');
+
   const current = samples.at(-1);
+  if (current?.identityPending)
+    return result(
+      'pending',
+      current.sessionRejected ? 'session_probe_rejected' : 'identity_sources_disagree',
+      current.identityPending,
+    );
   if (current?.identityConflict)
     return result(
       'failed',
@@ -42,8 +51,6 @@ export function classifyLoginState(page = {}, samples = []) {
       `当前登录身份证据冲突：${current.identityConflict}`,
       current,
     );
-  if (page.loginForm)
-    return result('pending', 'login_form_visible', '页面仍显示登录表单，尚未完成登录');
   if (
     identitySampleKey(samples.at(-2)) &&
     identitySampleKey(current) &&
@@ -71,10 +78,16 @@ export function classifyLoginState(page = {}, samples = []) {
   )
     return result(
       'authenticated',
-      current.source === 'api' ? 'stable_api_identity' : 'stable_page_identity',
-      current.source === 'api'
-        ? `当前用户接口${current.endpoint ? ` ${current.endpoint} ` : ''}连续两次返回一致的${current.userId ? `用户 ID ${current.userId}` : '完整登录标识'}`
-        : `当前账号资料连续两次显示一致的${current.userId ? `用户 ID ${current.userId}` : '完整登录标识'}`,
+      current.pageCorroborated
+        ? 'network_page_identity'
+        : current.source === 'api'
+          ? 'stable_api_identity'
+          : 'stable_page_identity',
+      current.pageCorroborated
+        ? '网站实际返回的当前账号与页面个人资料连续核对一致'
+        : current.source === 'api'
+          ? `当前用户接口${current.endpoint ? ` ${current.endpoint} ` : ''}连续两次返回一致的${current.userId ? `用户 ID ${current.userId}` : '完整登录标识'}`
+          : `当前账号资料连续两次显示一致的${current.userId ? `用户 ID ${current.userId}` : '完整登录标识'}`,
       current,
     );
   if (identitySampleKey(current))
@@ -138,7 +151,7 @@ function identityProbePendingState(site, messages) {
     : null;
 }
 
-/** 每次核验都重新读取当前会话，不缓存用户身份，不把目标账号注入身份请求。 */
+/** 每次核验都读取本轮当前会话证据，不把目标账号注入身份请求。 */
 export class LoginStateResolver {
   constructor({
     readPage,
@@ -169,9 +182,14 @@ export class LoginStateResolver {
       const page = this.readPage(site);
       state = classifyLoginState(page, samples);
       if (
-        state.status !== 'pending' ||
+        (state.status !== 'pending' && state.status !== 'authenticated') ||
         state.reason === 'oauth_pending' ||
         (stopOnLoginForm && state.reason === 'login_form_visible')
+      )
+        return state;
+      if (
+        state.status === 'authenticated' &&
+        (typeof this.readIdentity !== 'function' || this.now() >= deadline)
       )
         return state;
       if (typeof this.readIdentity === 'function' && !page.loginForm && this.now() < deadline) {
@@ -192,7 +210,13 @@ export class LoginStateResolver {
         } catch {
           // Transport diagnostics belong to the shared identity reader and must never contain tokens.
         }
-        if (identity?.identityConflict || identitySampleKey(identity)) {
+        if (identity?.identityPending) {
+          lastIdentityReason = null;
+          lastProbeState = null;
+          samples = [identity];
+          state = classifyLoginState(this.readPage(site), samples);
+          if (identity.sessionRejected) return state;
+        } else if (identity?.identityConflict || identitySampleKey(identity)) {
           lastProbeState = null;
           samples = [...samples.slice(-1), identity];
           state = classifyLoginState(this.readPage(site), samples);
@@ -204,6 +228,7 @@ export class LoginStateResolver {
           samples = [];
           state = classifyLoginState(this.readPage(site));
           lastProbeState = identityProbePendingState(site, messages) ?? lastProbeState;
+          if (lastProbeState?.reason === 'session_probe_rejected') return lastProbeState;
           if (state.status !== 'pending' || state.reason === 'oauth_pending') return state;
         }
       }

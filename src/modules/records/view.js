@@ -995,10 +995,10 @@ export const appRuntime = createUiModuleRuntime({
           },
           [scope.Z.LOGIN_UNCONFIRMED]: {
             title: `尚未确认登录完成`,
-            detail: `已经发起登录或第三方授权，但本轮尚未取得足够的当前会话证据。页面可能仍在授权、验证、加载或补充资料阶段；点击登录入口本身不能证明已经登录，扩展尚未继续签到。`,
+            detail: `已经发起登录或第三方授权，但本轮尚未取得足够的当前会话证据。页面可能仍在授权、验证、加载或补充资料阶段。若网站刚返回的账号与页面个人资料不同，也不能确认当前账号。本账号本轮已停止签到；其他账号仍按队列原有规则处理。`,
             nextActions: [
               `切到本站标签页，确认第三方授权已经返回本站，并查看是否还需要验证码或补充资料`,
-              `展开账号详情，查看当前页面、用户信息读取来源和最后的核验原因`,
+              `展开账号详情，查看最后的核验原因；若账号信息不一致，先等页面加载完成，再核对页面显示的用户 ID 或唯一登录名后重新执行`,
               `若本站已经显示自己的用户 ID 或唯一登录名，可在「学习本站流程」的浮窗中点选该身份字段，保存本站共用的读取位置`,
             ],
           },
@@ -1246,7 +1246,8 @@ export const appRuntime = createUiModuleRuntime({
           {
             code: scope.Z.LOGIN_UNCONFIRMED,
             patterns: [
-              /登录状态核验\[(?:oauth_pending|login_form_visible|login_entry_visible|success_evidence_missing|account_shell_unverified|session_token_missing|session_probe_rejected|identity_api_unavailable|identity_response_unusable)\]/,
+              /登录状态核验\[(?:oauth_pending|login_form_visible|login_entry_visible|success_evidence_missing|account_shell_unverified|session_token_missing|session_probe_rejected|identity_api_unavailable|identity_response_unusable|identity_sources_disagree)\]/,
+              /网站(?:接口)?返回的当前账号与页面个人资料不同/,
               /OAuth\s*尚未返回本站/i,
               /未取得可见登录成功控件或连续一致的当前用户身份/,
               /OAuth\s*授权后缺少明确的登录成功证据/i,

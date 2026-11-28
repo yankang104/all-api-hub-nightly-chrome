@@ -14,11 +14,11 @@ const runtimeBundle = esbuild.buildSync({
       import { createCheckinAutoContent } from './src/modules/checkin/content.js';
       import { createLearningAutoContent } from './src/modules/learning/content.js';
       import { createSliderAutoContent } from './src/modules/slider/content.js';
-      export function createRuntime() {
+      export function createRuntime(sessionEvidence) {
         const scope = Object.create(null);
         const modules = {
           shared: createSharedAutoContent(scope),
-          checkin: createCheckinAutoContent(scope),
+          checkin: createCheckinAutoContent(scope, sessionEvidence),
           learning: createLearningAutoContent(scope),
           slider: createSliderAutoContent(scope),
         };
@@ -141,6 +141,9 @@ function fixture({
   document = page(),
   pathname = '/profile',
   origin = 'https://site.test',
+  identitySource = { endpoint: '/api/user/self' },
+  resources = [],
+  observed = null,
   reply,
 } = {}) {
   const requests = [];
@@ -170,6 +173,7 @@ function fixture({
     clearTimeout,
     location,
     document,
+    performance: { getEntriesByType: () => resources.map((name) => ({ name })) },
     localStorage: storage(local),
     sessionStorage: storage(session),
     chrome: { runtime: { id: 'test-extension' } },
@@ -203,23 +207,27 @@ function fixture({
     },
   });
   vm.runInContext(runtimeBundle.outputFiles[0].text, context);
-  const runtime = module.exports.createRuntime();
+  const runtime = module.exports.createRuntime({
+    read: async (site) => (typeof observed === 'function' ? observed(site) : observed),
+    reset() {},
+  });
   const site = {
     id: 'site-a',
     loginUrl: 'https://site.test/login',
     loginMethod: 'form',
+    identitySource,
     adapter: { family: 'new-api', siteType: 'new-api', userId: '299' },
   };
   return { ...runtime, site, requests, context };
 }
 
-test('identity evidence: fresh cookie API wins over stale storage, tokens and page ID', async () => {
+test('identity evidence: fresh cookie API and matching profile win over stale storage and tokens', async () => {
   const runtime = fixture({
     local: {
       user: JSON.stringify({ id: 300, username: 'other-account' }),
       auth_token: 'stale-token-that-must-not-replace-cookie-authentication',
     },
-    document: page({ text: '个人资料\n用户 ID: 300\n用户名: other-account' }),
+    document: page({ text: '个人资料\n用户 ID: 299\n用户名: 3306' }),
     reply: () => ({ body: { success: true, data: { id: 299, username: '3306' } } }),
   });
   const identity = await runtime.api.readIdentity(runtime.site);
@@ -235,7 +243,7 @@ test('identity evidence: fresh cookie API wins over stale storage, tokens and pa
 
 test('identity evidence: a real other-account API ID cannot be overridden by the expected ID', async () => {
   const runtime = fixture({
-    document: page({ text: '个人资料\n用户 ID: 299\n用户名: 3306' }),
+    document: page({ text: '个人资料\n用户 ID: 300\n用户名: 3306' }),
     reply: () => ({ body: { data: { id: 300, username: '3306' } } }),
   });
   const identity = await runtime.api.readIdentity(runtime.site);
@@ -247,21 +255,20 @@ test('identity evidence: a real other-account API ID cannot be overridden by the
   assert.deepEqual(runtime.requests[0].headers, { Accept: 'application/json' });
 });
 
-test('identity learning: a live page resource supplies a reusable current-user endpoint and JSON paths', async () => {
+test('identity learning: an actual successful page response supplies a reusable endpoint and JSON paths', async () => {
   let currentUserId = 'member-alice';
   const runtime = fixture({
+    identitySource: null,
+    observed: {
+      source: 'observed-candidate',
+      identitySource: { endpoint: '/backend/whoami' },
+    },
     reply: (request) =>
       request.url.endsWith('/backend/whoami')
         ? { body: { result: { current_user: { id: currentUserId, login: 'alice' } } } }
         : { status: 404, body: { success: false } },
   });
   runtime.site.adapter = {};
-  runtime.context.performance = {
-    getEntriesByType: () => [
-      { name: 'https://foreign.test/api/user/self' },
-      { name: 'https://site.test/backend/whoami' },
-    ],
-  };
   const first = await runtime.api.readIdentity(runtime.site, undefined, {
     discover: true,
     serverOnly: true,
@@ -271,8 +278,7 @@ test('identity learning: a live page resource supplies a reusable current-user e
     endpoint: '/backend/whoami',
     responseFields: { userId: 'result.current_user.id', username: 'result.current_user.login' },
   });
-  assert.equal(runtime.requests[0].credentials, 'include');
-  assert.equal(runtime.requests[0].method, 'GET');
+  assert.equal(runtime.requests.length, 1);
   currentUserId = 'member-bob';
   const second = await runtime.api.readIdentity(runtime.site, undefined, {
     discover: true,
@@ -280,6 +286,8 @@ test('identity learning: a live page resource supplies a reusable current-user e
   });
   assert.equal(second.userId, 'member-bob');
   assert.equal(runtime.requests.length, 2);
+  assert.equal(runtime.requests[0].credentials, 'include');
+  assert.equal(runtime.requests[0].method, 'GET');
   assert.doesNotMatch(JSON.stringify(second.identitySource), /member-alice|member-bob/);
 });
 
@@ -301,10 +309,26 @@ test('identity learning: a configured page token location authenticates the live
   assert.doesNotMatch(JSON.stringify(current.identitySource), /current-page-token-value/);
 });
 
+test('identity evidence: a successful name-only Token response is not discarded after Cookie rejection', async () => {
+  const runtime = fixture({
+    identitySource: { endpoint: '/whoami', tokenKey: 'page-token' },
+    local: { 'page-token': 'current-session-token' },
+    reply: (request) =>
+      request.headers.Authorization ? { body: { data: { username: 'alice' } } } : { status: 401 },
+  });
+  const identity = await runtime.api.readIdentity(runtime.site, undefined, { serverOnly: true });
+  assert.equal(identity.username, 'alice');
+  assert.equal(identity.source, 'api');
+  assert.equal(runtime.requests.length, 2);
+  assert.equal(runtime.requests[1].credentials, 'omit');
+});
+
 test('identity evidence: saved adapter and storage IDs alone never confirm a browser session', async () => {
   const runtime = fixture({ local: { user: JSON.stringify({ id: 299, username: '3306' }) } });
-  assert.equal(await runtime.api.readIdentity(runtime.site), null);
-  assert.equal(await runtime.api.readIdentity(runtime.site, undefined, { serverOnly: true }), null);
+  assert.ok((await runtime.api.readIdentity(runtime.site)).identityPending);
+  assert.ok(
+    (await runtime.api.readIdentity(runtime.site, undefined, { serverOnly: true })).identityPending,
+  );
   assert.equal(runtime.api.compareIdentity(null, '3306', '299', {}).match, 'unknown');
   assert.equal(
     runtime.requests.some((request) => Object.hasOwn(request.headers, 'Authorization')),
@@ -338,13 +362,13 @@ test('identity evidence: username-only API data cannot hide the page current use
   assert.equal(runtime.api.compareIdentity(identity, '3306', '299', {}).match, 'mismatch');
 });
 
-test('identity evidence: conflicting API name and page ID owner stays unknown', async () => {
+test('identity evidence: conflicting API name and page ID owner waits without choosing an account', async () => {
   const runtime = fixture({
     document: page({ text: '个人资料\n用户 ID: 300\n用户名: other-account' }),
     reply: () => ({ body: { data: { username: '3306' } } }),
   });
   const identity = await runtime.api.readIdentity(runtime.site);
-  assert.ok(identity.identityConflict);
+  assert.match(identity.identityPending, /网站接口返回的当前账号与页面个人资料不同/);
   assert.equal(identity.userId, undefined);
   assert.equal(
     runtime.api.compareIdentity(identity, '3306', '299', { pageAccountMatch: '3306' }).match,
@@ -360,12 +384,12 @@ test('identity evidence: HTTP failures, redirects, HTML and rejected JSON are no
     { type: 'text/html', body: { data: { id: 299 } } },
     { body: { success: false, data: { id: 299 } } },
     { body: { code: 403, data: { id: 299 } } },
+    { body: { errors: [{ message: 'not authenticated' }], data: { viewer: { id: 299 } } } },
   ]) {
     const runtime = fixture({ reply: () => response });
-    assert.equal(
-      await runtime.api.readIdentity(runtime.site, undefined, { serverOnly: true }),
-      null,
-    );
+    const identity = await runtime.api.readIdentity(runtime.site, undefined, { serverOnly: true });
+    if (response.status === 401 || response.body?.code === 403) assert.ok(identity.identityPending);
+    else assert.equal(identity, null);
   }
 });
 
@@ -373,7 +397,7 @@ test('identity evidence: ordinary form login does not reuse an arbitrary stored 
   const runtime = fixture({
     local: { auth_token: 'stale-token-that-belongs-to-another-user' },
   });
-  assert.equal(await runtime.api.readIdentity(runtime.site), null);
+  assert.ok((await runtime.api.readIdentity(runtime.site)).identityPending);
   assert.equal(
     runtime.requests.some((request) => Object.hasOwn(request.headers, 'Authorization')),
     false,
@@ -552,17 +576,25 @@ test('shared identity: Agent Router personal card exposes its plain ID when APIs
   );
 });
 
-test('shared identity: API identity remains authoritative over a cached personal card', async () => {
+test('shared identity: an API and personal-card disagreement remains pending until the profile updates', async () => {
   const runtime = fixture({
     pathname: '/console/personal',
     document: page({ cards: [profileCard('299', 'github_3306')] }),
     reply: () => ({ body: { data: { id: 300, username: 'other-account' } } }),
   });
   const identity = await runtime.api.readIdentity(runtime.site);
-  assert.equal(identity.userId, '300');
-  assert.equal(identity.source, 'api');
+  assert.match(identity.identityPending, /网站接口返回的当前账号与页面个人资料不同/);
+  assert.equal(identity.userId, undefined);
   assert.equal(
     runtime.api.compareIdentity(identity, '3306@example.test', '299', {}).match,
+    'unknown',
+  );
+  runtime.context.document = page({ cards: [profileCard('300', 'other-account')] });
+  const updated = await runtime.api.readIdentity(runtime.site);
+  assert.equal(updated.userId, '300');
+  assert.equal(updated.pageCorroborated, true);
+  assert.equal(
+    runtime.api.compareIdentity(updated, '3306@example.test', '299', {}).match,
     'mismatch',
   );
 });
@@ -595,17 +627,110 @@ test('shared identity: inconsistent current-user cards stop with conflicting IDs
   assert.match(runtime.api.readPageIdentity().identityConflict, /299.*300/);
 });
 
-test('shared identity: new unsupported sites use the same current-user probes', async () => {
+test('shared identity: an unconfigured site makes no guessed identity requests for any adapter family', async () => {
+  for (const family of ['new-api', 'sub2api', 'unsupported']) {
+    const runtime = fixture({
+      identitySource: null,
+      local: { user: JSON.stringify({ id: 299, username: 'cached-user' }) },
+      reply: () => ({ body: { data: { id: 'guessed-user', username: 'wrong-user' } } }),
+    });
+    runtime.site.adapter = { family, siteType: 'unknown' };
+    assert.equal(await runtime.api.readIdentity(runtime.site), null, family);
+    assert.equal(
+      await runtime.api.readIdentity(runtime.site, undefined, { discover: true, serverOnly: true }),
+      null,
+      family,
+    );
+    assert.equal(runtime.requests.length, 0, family);
+  }
+});
+
+test('shared identity: a failed configured endpoint never falls back to guessed or other observed APIs', async () => {
+  for (const response of [
+    { status: 401 },
+    { status: 404 },
+    { type: 'text/html' },
+    { body: { data: {} } },
+  ]) {
+    const runtime = fixture({
+      identitySource: { endpoint: '/backend/whoami' },
+      resources: ['https://site.test/api/user/self'],
+      reply: (request) =>
+        request.url.endsWith('/backend/whoami')
+          ? response
+          : { body: { data: { id: 'unrelated-user' } } },
+    });
+    const identity = await runtime.api.readIdentity(runtime.site, undefined, {
+      serverOnly: true,
+      discover: true,
+    });
+    if (response.status === 401 || response.body?.code === 403) assert.ok(identity.identityPending);
+    else assert.equal(identity, null);
+    assert.deepEqual(
+      runtime.requests.map((request) => new URL(request.url).pathname),
+      ['/backend/whoami'],
+    );
+  }
+});
+
+test('shared identity: resource history never causes guessed identity requests, including repeated reads', async () => {
   const runtime = fixture({
-    reply: (request) =>
-      new URL(request.url).pathname === '/api/user/self'
-        ? { body: { data: { id: 'uuid-299', username: 'new-user' } } }
-        : { status: 404 },
+    identitySource: null,
+    resources: [
+      'https://site.test/api/user/self',
+      'https://site.test/api/user/info',
+      'https://site.test/api/v1/auth/me',
+      'https://site.test/backend/whoami',
+    ],
+    reply: () => ({ body: { data: { id: 'wrong-account' } } }),
   });
   runtime.site.adapter = { family: 'unsupported', siteType: 'unknown' };
-  const identity = await runtime.api.readIdentity(runtime.site);
-  assert.equal(identity.userId, 'uuid-299');
-  assert.equal(runtime.api.compareIdentity(identity, 'new-user', 'uuid-299').match, 'confirmed');
+  const diagnostics = [];
+  for (let sample = 0; sample < 3; sample++)
+    assert.equal(await runtime.api.readIdentity(runtime.site, undefined, { diagnostics }), null);
+  assert.equal(runtime.requests.length, 0);
+  assert.match(diagnostics[0], /未收到网站返回的当前用户资料.*不会猜测接口地址/);
+});
+
+test('shared identity: an independently rejected candidate cannot be replaced with stale page identity', async () => {
+  const diagnostics = [];
+  const runtime = fixture({
+    identitySource: null,
+    document: page({ fields: [field('用户 ID', 'user-id', '304')] }),
+    resources: ['https://site.test/api/user/self'],
+    observed: {
+      source: 'observed-candidate',
+      identitySource: { endpoint: '/api/user/self' },
+    },
+  });
+  for (const serverOnly of [false, true])
+    assert.ok(
+      (await runtime.api.readIdentity(runtime.site, undefined, { serverOnly, diagnostics }))
+        .identityPending,
+    );
+  assert.equal(runtime.requests.length, 2);
+  assert.match(diagnostics.join('\n'), /地址来源：网页本轮观察到的候选地址.*HTTP 401/);
+});
+
+test('shared identity: a failed independent reread cannot fall back to a newly visible stale page ID', async () => {
+  const diagnostics = [];
+  const runtime = fixture({
+    identitySource: null,
+    observed: {
+      source: 'observed-candidate',
+      identitySource: { endpoint: '/account/current' },
+    },
+    reply: (request, count) => (count === 1 ? { body: { data: { id: 304 } } } : { status: 401 }),
+  });
+  const first = await runtime.api.readIdentity(runtime.site, undefined, { serverOnly: true });
+  assert.equal(first.userId, '304');
+  let pageReads = 0;
+  runtime.scope.Bi = () => (++pageReads === 1 ? null : { userId: '304', source: 'visible' });
+  assert.ok(
+    (await runtime.api.readIdentity(runtime.site, undefined, { diagnostics })).identityPending,
+  );
+  assert.equal(runtime.requests.length, 2);
+  assert.match(diagnostics.join('\n'), /地址来源：网页本轮观察到的候选地址.*HTTP 401/);
 });
 
 test('shared identity: custom API fields provide a name-only site identity', async () => {
@@ -743,6 +868,7 @@ test('shared identity: failure diagnostics identify endpoint and response type w
     null,
   );
   assert.match(diagnostics.join('\n'), /身份接口 \/api\/user\/self.*HTML/);
+  assert.match(diagnostics.join('\n'), /地址来源：本站保存的读取地址/);
   assert.doesNotMatch(diagnostics.join('\n'), /private-query-token|private-header-token/);
 });
 
@@ -808,37 +934,42 @@ test('identity performance: compatibility is tried beside its endpoint and the n
   ]);
 });
 
-test('identity performance: remembered endpoints recover after failure and stay separate by site', async () => {
-  let replacement = false;
+test('identity performance: a failed saved endpoint stops without rediscovering old requests and a changed source is used', async () => {
+  let currentEndpoint = '/api/user/info';
   const runtime = fixture({
+    identitySource: { endpoint: '/api/user/info' },
+    resources: ['https://site.test/api/user/self', 'https://site.test/api/user/info'],
     reply: (request) => {
       const path = new URL(request.url).pathname;
-      const available = replacement ? path === '/api/user/self' : path === '/api/user/info';
-      return available
+      return path === currentEndpoint
         ? { body: { data: { id: 299 } } }
         : { status: 404, body: { success: false } };
     },
   });
   await runtime.api.readIdentity(runtime.site);
-  assert.equal(runtime.requests.length, 2);
+  assert.equal(runtime.requests.length, 1);
   await runtime.api.readIdentity(runtime.site);
-  assert.equal(runtime.requests.length, 3);
-  assert.equal(new URL(runtime.requests[2].url).pathname, '/api/user/info');
+  assert.equal(runtime.requests.length, 2);
+  assert.equal(new URL(runtime.requests[1].url).pathname, '/api/user/info');
   await runtime.api.readIdentity({ ...runtime.site, id: 'independent-site' });
-  assert.equal(runtime.requests.length, 5);
-  assert.equal(new URL(runtime.requests[3].url).pathname, '/api/user/self');
-  replacement = true;
+  assert.equal(runtime.requests.length, 3);
+  currentEndpoint = '/api/user/self';
+  assert.equal(await runtime.api.readIdentity(runtime.site), null);
+  assert.equal(runtime.requests.length, 4);
+  assert.equal(new URL(runtime.requests[3].url).pathname, '/api/user/info');
+  runtime.site.identitySource.endpoint = currentEndpoint;
   const identity = await runtime.api.readIdentity(runtime.site);
   assert.equal(identity.userId, '299');
-  assert.equal(runtime.requests.length, 7);
-  assert.equal(new URL(runtime.requests[5].url).pathname, '/api/user/info');
-  assert.equal(new URL(runtime.requests[6].url).pathname, '/api/user/self');
+  assert.equal(runtime.requests.length, 5);
+  assert.equal(new URL(runtime.requests[4].url).pathname, '/api/user/self');
 });
 
 test('identity performance: clearing login state clears transport hints without caching identities', async () => {
   const runtime = fixture({
+    identitySource: { endpoint: '/api/user/info' },
+    local: { user: JSON.stringify({ id: 299 }) },
     reply: (request) =>
-      new URL(request.url).pathname === '/api/user/info'
+      request.headers['New-API-User']
         ? { body: { data: { id: 299 } } }
         : { status: 404, body: { success: false } },
   });
@@ -852,12 +983,22 @@ test('identity performance: clearing login state clears transport hints without 
 });
 
 test('identity performance: remembered explicit Token transport rebuilds credentials and never uses cookies', async () => {
+  let observedReads = 0;
   const runtime = fixture({
+    observed: () => {
+      observedReads++;
+      return null;
+    },
     reply: () => ({ body: { data: { id: 299 } } }),
   });
   await runtime.api.readIdentity(runtime.site);
   await runtime.api.readIdentity(runtime.site, 'first-test-token');
   await runtime.api.readIdentity(runtime.site, 'second-test-token');
+  assert.equal(
+    observedReads,
+    0,
+    'saved endpoints and explicit tokens do not wait for page candidates',
+  );
   assert.equal(runtime.requests.length, 3);
   assert.equal(runtime.requests[0].credentials, 'include');
   assert.equal(runtime.requests[1].credentials, 'omit');
@@ -893,11 +1034,28 @@ test('identity performance: credential query URLs are always rebuilt and never r
   assert.equal(runtime.scope.identityProbeHints.size, 0);
 });
 
+test('shared identity: explicit Token identity never adopts a different browser-observed account', async () => {
+  let observedReads = 0;
+  const runtime = fixture({
+    observed: () => {
+      observedReads++;
+      return { userId: 'browser-user', username: 'browser-account', source: 'api' };
+    },
+    reply: () => ({ body: { data: { id: 'token-user', username: 'token-account' } } }),
+  });
+  const identity = await runtime.api.readIdentity(runtime.site, 'explicit-account-token');
+  assert.equal(identity.userId, 'token-user');
+  assert.equal(observedReads, 0);
+  assert.equal(runtime.requests.length, 1);
+  assert.equal(runtime.requests[0].credentials, 'omit');
+});
+
 test('login performance: visible login forms and established sessions do not wait two seconds', async () => {
   const runtime = fixture({
     document: page({
       nodes: { 'button, a, [role="button"]': [element('button', {}, '退出登录')] },
     }),
+    reply: () => ({ body: { data: { id: '299' } } }),
   });
   const waits = [];
   runtime.scope.w = async (ms) => waits.push(ms);
@@ -1555,6 +1713,9 @@ for (const [boundId, expectedCheckins] of [
       },
       {
         async confirmIdentity() {},
+        async clearSiteCookies() {
+          assert.fail('An OAuth identity handoff must preserve the current session');
+        },
         async saveIdentity(identity) {
           saved.push(plain(identity));
         },
@@ -1581,6 +1742,7 @@ for (const initialStage of ['login', 'verify']) {
     const runtime = appearanceFixture({ pathname: '/dashboard' });
     runtime.site = {
       ...runtime.site,
+      identitySource: null,
       selectors: {},
       checkin: {
         method: 'workflow',

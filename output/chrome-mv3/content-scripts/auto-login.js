@@ -1429,7 +1429,9 @@
         const url = new URL(typeof entry === "string" ? entry : entry.name, origin);
         if (url.origin !== origin || !/^https?:$/.test(url.protocol) || url.username || url.password || url.search || url.hash || /\/(?:\d+|[0-9a-f]{8}-[0-9a-f-]{20,})(?:\/|$)/i.test(url.pathname) || /(?:logout|signout|login|signin|register|check.?in|claim|delete|remove|token|keys?|invite|referral|list|search)/i.test(
           url.pathname
-        ) || !/(?:^|\/)(?:me|self|whoami|who-am-i|current[-_]?user|current[-_]?account|userinfo|user[-_]?info|profile)(?:\/|$)|\/(?:user|account)\/(?:current|info)$/i.test(
+        ) || /\/(?:users|members)(?:\/|$)|\/(?:user|account)\/(?!(?:me|self|whoami|who-am-i|current(?:[-_]?(?:user|account))?|info|userinfo|user[-_]?info|profile)(?:\/|$))/i.test(
+          url.pathname
+        ) || !/(?:^|\/)(?:me|self|whoami|who-am-i|current[-_]?user|current[-_]?account|userinfo|user[-_]?info)(?:\/profile)?\/?$|\/(?:user|account)\/(?:current|info|profile)\/?$|^\/(?:api\/(?:v\d+\/)?)?profile\/?$/i.test(
           url.pathname
         ))
           continue;
@@ -1450,6 +1452,7 @@
     const record = (value) => !!value && typeof value === "object" && !Array.isArray(value);
     const successful = (value) => {
       if (value.success === false || value.ok === false || value.status === false) return false;
+      if (Array.isArray(value.errors) && value.errors.length) return false;
       if (/^(?:error|failed|failure|unauthorized|forbidden)$/i.test(String(value.status ?? "")))
         return false;
       return value.code == null || /^(?:0|200|success|ok)$/i.test(String(value.code).trim());
@@ -1467,6 +1470,7 @@
       "user",
       "current_user",
       "currentUser",
+      "viewer",
       "user_info",
       "userInfo",
       "profile",
@@ -1555,6 +1559,7 @@
       "user",
       "current_user",
       "currentUser",
+      "viewer",
       "user_info",
       "userInfo",
       "profile",
@@ -1619,6 +1624,13 @@
       if (identity?.userId && known.userId) return String(identity.userId) === String(known.userId);
       return ["username", "email"].some((field) => identitiesEqual(identity?.[field], known[field]));
     });
+  }
+  function conflictingIdentitySamples(first, second) {
+    if (first?.identityConflict || second?.identityConflict) return true;
+    if (first?.userId && second?.userId) return String(first.userId) !== String(second.userId);
+    return ["username", "email"].some(
+      (field) => first?.[field] && second?.[field] && !identitiesEqual(first[field], second[field])
+    );
   }
   function compareAccountIdentity(identity, username, expectedUserId, options = {}) {
     if (identity?.identityConflict)
@@ -1740,8 +1752,9 @@
       userIdHeaders = () => ({}),
       bootstrapHeaders = async () => ({}),
       readExternal = async () => null,
+      readObserved = async () => null,
+      sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
       getOrigin = () => globalThis.location.origin,
-      getResources = () => globalThis.performance?.getEntriesByType?.("resource") ?? [],
       fetch: request = (...args) => globalThis.fetch(...args),
       transportHints = /* @__PURE__ */ new Map()
     } = {}) {
@@ -1752,17 +1765,60 @@
         userIdHeaders,
         bootstrapHeaders,
         readExternal,
+        readObserved,
+        sleep,
         getOrigin,
-        getResources,
         request,
         transportHints
       });
     }
-    /** 每次都请求当前会话；只记住成功的接口位置，不缓存身份或凭据。 */
+    /** 网页主世界的消息只提供可疑候选地址，身份必须由本扩展独立读取。 */
     async read(site, explicitToken, options = {}) {
       const family = this.getFamily(site);
       const source = readIdentitySource(site);
       const origin = this.getOrigin();
+      const deadline = Date.now() + (options.timeoutMs ?? 4e3);
+      const key = JSON.stringify([
+        site.id,
+        origin,
+        site.tokenConfig?.identityEndpoint || source?.endpoint || null,
+        site.tokenConfig?.headerName,
+        source?.responseFields,
+        !!source?.endpoint,
+        !!site.authBootstrap?.endpoint
+      ]);
+      const savedTransport = this.transportHints.get(key);
+      const observed = source?.endpoint || site.tokenConfig?.identityEndpoint ? null : await this.readObserved(site);
+      const observedEndpoint = (() => {
+        if (observed?.source !== "observed-candidate") return null;
+        try {
+          const url = new URL(observed.identitySource?.endpoint, origin);
+          return url.origin === origin && url.origin === new URL(site.loginUrl).origin && !url.search && !url.hash && discoverIdentityEndpoints([url.href], origin).includes(url.pathname) ? url.pathname : null;
+        } catch {
+          return null;
+        }
+      })();
+      const reconcilePage = async (identity) => {
+        if (!identity || explicitToken || identity.identityConflict) return identity;
+        let page = this.readPage(site);
+        const pageDeadline = Math.min(deadline, Date.now() + 1200);
+        while (page && conflictingIdentitySamples(identity, page) && Date.now() < pageDeadline) {
+          await this.sleep(Math.min(100, pageDeadline - Date.now()));
+          page = this.readPage(site);
+        }
+        if (page?.identityConflict) return page;
+        if (page && conflictingIdentitySamples(identity, page))
+          return {
+            source: "api",
+            identityPending: "网站接口返回的当前账号与页面个人资料不同，等待页面更新"
+          };
+        if (options.serverOnly === true) return identity;
+        const corroborated = identity.userId && page?.userId && String(identity.userId) === String(page.userId) || ["username", "email"].some(
+          (field) => identity[field] && page?.[field] && identitiesEqual(identity[field], page[field])
+        );
+        return corroborated ? { ...identity, ...page, source: "api", pageCorroborated: true } : identity;
+      };
+      const observedFields = source?.responseFields;
       const sameOrigin = (endpoint) => {
         try {
           const url = new URL(endpoint, origin);
@@ -1780,34 +1836,20 @@
         }
       };
       const hint = (source?.storageKey && stored(source.storageKey, source.storageType)?.userId) ?? stored("user")?.userId ?? (family === "sub2api" ? stored("auth_user")?.userId : void 0);
-      const defaults = family === "sub2api" ? ["/api/v1/auth/me", "/api/user/self", "/api/user/info"] : ["/api/user/self", "/api/user/info", "/api/v1/auth/me"];
       const endpoints = [
         ...new Set(
-          site.tokenConfig?.identityEndpoint ? [site.tokenConfig.identityEndpoint] : source?.endpoint && !sameOrigin(source.endpoint) ? [] : [
-            ...source?.endpoint && sameOrigin(source.endpoint) ? [source.endpoint] : [],
-            ...options.discover === true ? discoverIdentityEndpoints(this.getResources(), origin) : [],
-            ...defaults
-          ]
+          site.tokenConfig?.identityEndpoint ? [site.tokenConfig.identityEndpoint] : source?.endpoint && !sameOrigin(source.endpoint) ? [] : source?.endpoint ? [source.endpoint] : observedEndpoint ? [observedEndpoint] : savedTransport ? [savedTransport.endpoint] : []
         )
       ];
-      const deadline = Date.now() + (options.timeoutMs ?? 4e3);
-      const key = JSON.stringify([
-        site.id,
-        origin,
-        explicitToken ? "explicit-token" : "browser-session",
-        endpoints.map((endpoint) => {
-          try {
-            const url = new URL(endpoint, origin);
-            return `${url.origin}${url.pathname}`;
-          } catch {
-            return null;
-          }
-        }),
-        site.tokenConfig?.headerName,
-        source?.responseFields,
-        !!source?.endpoint,
-        !!site.authBootstrap?.endpoint
-      ]);
+      const endpointSource = site.tokenConfig?.identityEndpoint || source?.endpoint ? "本站保存的读取地址" : observedEndpoint ? "网页本轮观察到的候选地址，扩展独立重读" : "本扩展已独立读取过的地址，每次重新请求";
+      if (!endpoints.length && !source?.endpoint && !observedEndpoint)
+        options.diagnostics?.push(
+          "尚未收到网站返回的当前用户资料，本站也未保存读取地址；不会猜测接口地址"
+        );
+      if (explicitToken && !endpoints.length)
+        throw Error(
+          "未取得本站当前用户接口地址，尚未验证 Token。请在站点编辑中填写身份接口，或先打开本站个人资料页后重试。"
+        );
       const canRemember = endpoints.every((endpoint) => {
         try {
           const url = new URL(endpoint, origin);
@@ -1816,13 +1858,14 @@
           return false;
         }
       });
-      const remembered = canRemember ? this.transportHints.get(key) : null;
+      const remembered = canRemember && endpoints.includes(savedTransport?.endpoint) ? savedTransport : null;
       const attempted = /* @__PURE__ */ new Set();
       let partial = null;
       const diagnostics = /* @__PURE__ */ new Set();
+      let sessionRejected = null;
       const trace = (endpoint, mode, detail) => {
         if (!options.diagnostics?.push) return;
-        const message = `身份接口 ${endpoint}（${mode}）：${detail}`;
+        const message = `身份接口 ${endpoint}（${mode}；地址来源：${endpointSource}）：${detail}`;
         if (!diagnostics.has(message)) {
           diagnostics.add(message);
           options.diagnostics.push(message);
@@ -1859,15 +1902,23 @@
               redirect: "error",
               signal: controller.signal
             });
+            const type = response.headers.get("content-type")?.toLowerCase() ?? "";
             if (!response.ok) {
-              trace(url.pathname, modes[mode], `HTTP ${response.status}`);
+              trace(
+                url.pathname,
+                modes[mode],
+                type.includes("html") ? `HTTP ${response.status}；返回 HTML 页面，可能是访问验证或登录页` : `HTTP ${response.status}`
+              );
+              if (response.status === 401 || response.status === 403 && type.includes("json")) {
+                sessionRejected = true;
+                if (!url.search && !url.hash) this.transportHints.set(key, { endpoint, mode });
+              }
               continue;
             }
             if (response.redirected || response.url && new URL(response.url).href !== url.href) {
               trace(url.pathname, modes[mode], "响应发生跳转，未采用身份");
               continue;
             }
-            const type = response.headers.get("content-type")?.toLowerCase() ?? "";
             if (!type.includes("json")) {
               trace(
                 url.pathname,
@@ -1877,8 +1928,15 @@
               continue;
             }
             const body = await response.json().catch(() => null);
-            const discovered = options.discover === true ? discoverIdentityResponse(body, source?.responseFields) : null;
-            const identity = discovered?.identity ?? parseIdentityResponse(body, source?.responseFields);
+            const responseCode = Number(body?.code ?? body?.status);
+            if (responseCode === 401 || responseCode === 403 || /unauthori[sz]ed|forbidden|login required/i.test(
+              String(body?.message ?? body?.error ?? "")
+            )) {
+              sessionRejected = true;
+              if (!url.search && !url.hash) this.transportHints.set(key, { endpoint, mode });
+            }
+            const discovered = options.discover === true ? discoverIdentityResponse(body, observedFields) : null;
+            const identity = discovered?.identity ?? parseIdentityResponse(body, observedFields);
             if (!identity) {
               trace(url.pathname, modes[mode], "未返回有效的当前用户字段");
               continue;
@@ -1964,12 +2022,11 @@
               );
           }
         }
-        if (identity) return identity;
-        this.transportHints.delete(key);
+        if (identity) return reconcilePage(identity);
       }
       if (!explicitToken) {
         const identity = await readCookie();
-        if (identity) return identity;
+        if (identity) return reconcilePage(identity);
       }
       if (authorization) {
         const identity = await read(
@@ -1978,11 +2035,11 @@
           endpoints,
           "token"
         );
-        if (identity) return identity;
+        if (identity) return reconcilePage(identity);
       }
       if (source?.endpoint && !sameOrigin(source.endpoint) && Date.now() < deadline) {
         const identity = await this.readExternal(site, source, explicitToken);
-        if (identity?.userId || identity?.identityConflict) return identity;
+        if (identity?.userId || identity?.identityConflict) return reconcilePage(identity);
         partial ??= identity;
       }
       if (!explicitToken && site.authBootstrap && Date.now() < deadline) {
@@ -1994,22 +2051,17 @@
             endpoints,
             "bootstrap"
           );
-          if (identity) return identity;
+          if (identity) return reconcilePage(identity);
         }
       }
-      if (options.serverOnly === true || explicitToken) return partial;
-      const visible = this.readPage(site);
-      if (!partial) return visible;
-      if (visible?.identityConflict) return visible;
-      if (visible?.userId) {
-        if (partial.username && visible.username && !identitiesEqual(partial.username, visible.username) || partial.email && visible.email && !identitiesEqual(partial.email, visible.email))
-          return {
-            source: "visible",
-            identityConflict: `身份接口的登录名与页面用户 ID ${visible.userId} 所属账号不一致`
-          };
-        return { ...partial, ...visible };
-      }
-      return partial;
+      if (sessionRejected && !partial)
+        return explicitToken ? null : {
+          source: "api",
+          sessionRejected: true,
+          identityPending: "当前用户接口拒绝当前会话；不采用页面保留的旧身份"
+        };
+      if (partial) return reconcilePage(partial);
+      return options.serverOnly === true || explicitToken ? null : this.readPage(site);
     }
   };
   var identityPatterns = {
@@ -2969,7 +3021,7 @@
         let e2 = (0, __contentScope.bm)(f2), p2 = !!e2 && (0, __contentScope.xm)(e2);
         p2 && (u = true), f2.type === `fill` && (f2.fieldRole !== void 0 || p2 && f2.hasValue) && (a = true);
         let m = s || c;
-        if (f2.type === `click` && f2.loginAction === `submit` && (s = true), f2.type === `click` && f2.loginAction === `oauth` && (c = true), f2.type === `fill` && f2.key === `Enter` && (f2.fieldRole === `password` || p2) && (s = true), !(0, __contentScope.sm)(t)) {
+        if (f2.loginAction === `submit` && (s = true), f2.type === `click` && f2.loginAction === `oauth` && (c = true), f2.type === `fill` && f2.key === `Enter` && (f2.fieldRole === `password` || p2) && (s = true), !(0, __contentScope.sm)(t)) {
           (c || a && s) && (n = `done`, i = false);
           continue;
         }
@@ -4059,6 +4111,7 @@
               mouseDown = null;
               pointerUp = null;
               pendingKey = null;
+              lastLoginSubmission = null;
               lotteryActionAt = null;
               unlearned = [];
               isPersonal;
@@ -4068,11 +4121,11 @@
                 this.isPersonal = (e2) => !__contentScope.xh.test(e2 ?? ``) && t(e2);
               }
               attach() {
-                this.attached || (this.attached = true, document.addEventListener(`click`, this.onClick, true), document.addEventListener(`contextmenu`, this.onContextMenu, true), document.addEventListener(`input`, this.onInput, true), document.addEventListener(`change`, this.onInput, true), document.addEventListener(`keydown`, this.onKeyDown, true), document.addEventListener(`pointerdown`, this.onPointerDown, true), document.addEventListener(`pointerup`, this.onPointerUp, true), document.addEventListener(`mousedown`, this.onPointerDown, true), document.addEventListener(`mouseup`, this.onPointerUp, true), document.addEventListener(`scroll`, this.onScroll, true), window.addEventListener(`scroll`, this.onScroll, true), window.addEventListener(`popstate`, this.recordNavigation), window.addEventListener(`hashchange`, this.recordNavigation), this.restoreHistory.push(this.wrap(`pushState`), this.wrap(`replaceState`)), this.navigationTimer = setInterval(this.recordNavigation, 200), this.recordNavigation());
+                this.attached || (this.attached = true, document.addEventListener(`click`, this.onClick, true), document.addEventListener(`contextmenu`, this.onContextMenu, true), document.addEventListener(`input`, this.onInput, true), document.addEventListener(`change`, this.onInput, true), document.addEventListener(`keydown`, this.onKeyDown, true), document.addEventListener(`submit`, this.onSubmit, true), document.addEventListener(`pointerdown`, this.onPointerDown, true), document.addEventListener(`pointerup`, this.onPointerUp, true), document.addEventListener(`mousedown`, this.onPointerDown, true), document.addEventListener(`mouseup`, this.onPointerUp, true), document.addEventListener(`scroll`, this.onScroll, true), window.addEventListener(`scroll`, this.onScroll, true), window.addEventListener(`popstate`, this.recordNavigation), window.addEventListener(`hashchange`, this.recordNavigation), this.restoreHistory.push(this.wrap(`pushState`), this.wrap(`replaceState`)), this.navigationTimer = setInterval(this.recordNavigation, 200), this.recordNavigation());
               }
               detach() {
                 if (this.attached) {
-                  this.flushPending(), this.attached = false, this.navigationTimer && clearInterval(this.navigationTimer), this.navigationTimer = null, document.removeEventListener(`click`, this.onClick, true), document.removeEventListener(`contextmenu`, this.onContextMenu, true), document.removeEventListener(`input`, this.onInput, true), document.removeEventListener(`change`, this.onInput, true), document.removeEventListener(`keydown`, this.onKeyDown, true), document.removeEventListener(`pointerdown`, this.onPointerDown, true), document.removeEventListener(`pointerup`, this.onPointerUp, true), document.removeEventListener(`mousedown`, this.onPointerDown, true), document.removeEventListener(`mouseup`, this.onPointerUp, true), document.removeEventListener(`scroll`, this.onScroll, true), window.removeEventListener(`scroll`, this.onScroll, true), window.removeEventListener(`popstate`, this.recordNavigation), window.removeEventListener(`hashchange`, this.recordNavigation);
+                  this.flushPending(), this.attached = false, this.navigationTimer && clearInterval(this.navigationTimer), this.navigationTimer = null, document.removeEventListener(`click`, this.onClick, true), document.removeEventListener(`contextmenu`, this.onContextMenu, true), document.removeEventListener(`input`, this.onInput, true), document.removeEventListener(`change`, this.onInput, true), document.removeEventListener(`keydown`, this.onKeyDown, true), document.removeEventListener(`submit`, this.onSubmit, true), document.removeEventListener(`pointerdown`, this.onPointerDown, true), document.removeEventListener(`pointerup`, this.onPointerUp, true), document.removeEventListener(`mousedown`, this.onPointerDown, true), document.removeEventListener(`mouseup`, this.onPointerUp, true), document.removeEventListener(`scroll`, this.onScroll, true), window.removeEventListener(`scroll`, this.onScroll, true), window.removeEventListener(`popstate`, this.recordNavigation), window.removeEventListener(`hashchange`, this.recordNavigation);
                   for (let e of this.restoreHistory) e();
                   this.restoreHistory.length = 0;
                 }
@@ -4180,12 +4233,47 @@
                   return;
                 }
                 this.pendingKey = { key: t, target: e.target, at: Date.now() };
+                if (t === `Enter` && (0, __contentScope.jg)(e.target) === `password`) {
+                  this.recordLoginSubmission(e.target, t);
+                  return;
+                }
                 let n = this.pendingFill;
                 if (n && e.target instanceof Element) {
                   let r = this.findFillTarget(n.selector);
                   r && (r === e.target || r.contains(e.target)) && (n.key = t);
                 }
               };
+              onSubmit = (e) => {
+                if (!this.attached) return;
+                const password = e.target.querySelector(
+                  'input[type="password"], input[autocomplete="current-password"]'
+                );
+                if (password && (0, __contentScope.jg)(password) === `password`)
+                  this.recordLoginSubmission(password);
+              };
+              rememberLoginSubmission(target, path, at) {
+                const form = target.closest(`form`) ?? target, previous = this.lastLoginSubmission;
+                if (previous && previous.form === form && previous.path === path && at - previous.at < 1e3)
+                  return false;
+                this.lastLoginSubmission = { form, path, at };
+                return true;
+              }
+              recordLoginSubmission(password, key) {
+                const path = (0, __contentScope.bg)(), at = Date.now();
+                if (!this.rememberLoginSubmission(password, path, at)) return;
+                this.flushPending();
+                this.onEvent({
+                  type: `fill`,
+                  selector: (0, __contentScope._g)(password, this.isPersonal),
+                  label: (0, __contentScope.yg)(password),
+                  path,
+                  hasValue: (0, __contentScope.kg)(password),
+                  fieldRole: `password`,
+                  loginAction: `submit`,
+                  ...key ? { key } : {},
+                  at
+                });
+              }
               takePendingKey(e) {
                 let t = this.pendingKey;
                 if (this.pendingKey = null, !t || Date.now() - t.at > 1e3) return;
@@ -4316,6 +4404,8 @@
                 let i = r ? (0, __contentScope.xg)(r) : void 0, a = (0, __contentScope.bg)(), o = (0, __contentScope._g)(n, this.isPersonal), s = (0, __contentScope.yg)(n), lotteryAction = this.learningKind !== `login` && describeLotteryClick(n, s, a, __contentScope.Eg), c = this.fused || this.learningKind === `login` ? (0, __contentScope.Mg)(n, (0, __contentScope.vg)(n), i, this.passwordSeen) : void 0, l = Date.now(), u = this.learningKind === `login` ? [] : (0, __contentScope.qh)(), lotteryBefore = lotteryAction ? snapshotLotteryResults(document, __contentScope.Kh) : null, d = this.takeScroll(), f = (0, __contentScope.Lh)(n), p = (0, __contentScope.Bh)(
                   (0, __contentScope.Vh)(f.scrolled ? f : d?.pageY ? d : f)
                 ), m = (0, __contentScope.hg)(n, e.clientX, e.clientY), h = this.pointerUp?.holdMs ?? (this.pointerDown ? l - this.pointerDown.at : void 0), g;
+                if (c === `submit` && !lotteryAction && !this.rememberLoginSubmission(n, a, l))
+                  return;
                 e.detail >= 2 ? g = `double` : e.button === 2 ? g = `right` : h !== void 0 && h >= 500 && (g = `long-press`);
                 let _ = this.takePendingKey(n), v = (0, __contentScope.gg)(n);
                 if (lotteryAction) this.lotteryActionAt = l;
@@ -4540,7 +4630,15 @@
       );
     if (page.loginError)
       return result("failed", "login_rejected", `站点返回登录失败：${page.loginError}`);
+    if (page.loginForm)
+      return result("pending", "login_form_visible", "页面仍显示登录表单，尚未完成登录");
     const current = samples.at(-1);
+    if (current?.identityPending)
+      return result(
+        "pending",
+        current.sessionRejected ? "session_probe_rejected" : "identity_sources_disagree",
+        current.identityPending
+      );
     if (current?.identityConflict)
       return result(
         "failed",
@@ -4548,8 +4646,6 @@
         `当前登录身份证据冲突：${current.identityConflict}`,
         current
       );
-    if (page.loginForm)
-      return result("pending", "login_form_visible", "页面仍显示登录表单，尚未完成登录");
     if (identitySampleKey(samples.at(-2)) && identitySampleKey(current) && !stableIdentitySamples(samples.at(-2), current))
       return result(
         "pending",
@@ -4570,8 +4666,8 @@
     if (["api", "visible"].includes(current?.source) && stableIdentitySamples(samples.at(-2), current))
       return result(
         "authenticated",
-        current.source === "api" ? "stable_api_identity" : "stable_page_identity",
-        current.source === "api" ? `当前用户接口${current.endpoint ? ` ${current.endpoint} ` : ""}连续两次返回一致的${current.userId ? `用户 ID ${current.userId}` : "完整登录标识"}` : `当前账号资料连续两次显示一致的${current.userId ? `用户 ID ${current.userId}` : "完整登录标识"}`,
+        current.pageCorroborated ? "network_page_identity" : current.source === "api" ? "stable_api_identity" : "stable_page_identity",
+        current.pageCorroborated ? "网站实际返回的当前账号与页面个人资料连续核对一致" : current.source === "api" ? `当前用户接口${current.endpoint ? ` ${current.endpoint} ` : ""}连续两次返回一致的${current.userId ? `用户 ID ${current.userId}` : "完整登录标识"}` : `当前账号资料连续两次显示一致的${current.userId ? `用户 ID ${current.userId}` : "完整登录标识"}`,
         current
       );
     if (identitySampleKey(current))
@@ -4650,7 +4746,9 @@
       for (; ; ) {
         const page = this.readPage(site);
         state = classifyLoginState(page, samples);
-        if (state.status !== "pending" || state.reason === "oauth_pending" || stopOnLoginForm && state.reason === "login_form_visible")
+        if (state.status !== "pending" && state.status !== "authenticated" || state.reason === "oauth_pending" || stopOnLoginForm && state.reason === "login_form_visible")
+          return state;
+        if (state.status === "authenticated" && (typeof this.readIdentity !== "function" || this.now() >= deadline))
           return state;
         if (typeof this.readIdentity === "function" && !page.loginForm && this.now() < deadline) {
           let identity;
@@ -4669,7 +4767,13 @@
             });
           } catch {
           }
-          if (identity?.identityConflict || identitySampleKey(identity)) {
+          if (identity?.identityPending) {
+            lastIdentityReason = null;
+            lastProbeState = null;
+            samples = [identity];
+            state = classifyLoginState(this.readPage(site), samples);
+            if (identity.sessionRejected) return state;
+          } else if (identity?.identityConflict || identitySampleKey(identity)) {
             lastProbeState = null;
             samples = [...samples.slice(-1), identity];
             state = classifyLoginState(this.readPage(site), samples);
@@ -4680,6 +4784,7 @@
             samples = [];
             state = classifyLoginState(this.readPage(site));
             lastProbeState = identityProbePendingState(site, messages) ?? lastProbeState;
+            if (lastProbeState?.reason === "session_probe_rejected") return lastProbeState;
             if (state.status !== "pending" || state.reason === "oauth_pending") return state;
           }
         }
@@ -4785,7 +4890,7 @@
   }
 
   // src/modules/checkin/content.js
-  function createCheckinAutoContent(__contentScope) {
+  function createCheckinAutoContent(__contentScope, sessionEvidence) {
     let identityResolver;
     const directLoginLabel = /^(?:登录|登陆|登入|立即登录|继续登录|前往登录|sign[\s-]?in|log[\s-]?in)[.!。！›»>→]*$/i;
     const __contentState = bindContentState(__contentScope, [
@@ -4991,13 +5096,11 @@
       "hi",
       "gi",
       "_i",
-      "vi",
       "yi",
       "bi",
       "xi",
       "Si",
       "Ci",
-      "wi",
       "Ti",
       "Ei",
       "Di",
@@ -6720,6 +6823,7 @@
     }
     function di() {
       __contentScope.ai.clear(), __contentScope.oi.clear(), __contentScope.identityProbeHints.clear();
+      sessionEvidence?.reset();
     }
     async function fi(e, t) {
       let n = new AbortController(), r = setTimeout(() => n.abort(), __contentScope.ii), i = (e2) => (t?.push(`令牌引导未取到令牌（${e2}），接口按原有凭据继续读`), {});
@@ -6769,9 +6873,6 @@
         return (0, __contentScope.Si)(JSON.parse(e))?.userId;
       } catch {
       }
-    }
-    function wi(e) {
-      return e.adapter?.family === __contentScope.s.UNSUPPORTED && e.adapter?.siteType === __contentScope.o.UNKNOWN ? [] : __contentScope.vi;
     }
     function Ti(e, t) {
       let n = t ? [t] : [`localStorage`, `sessionStorage`];
@@ -6965,6 +7066,7 @@
     }
     async function qi(site, token, options = {}) {
       identityResolver ??= new SiteIdentityResolver({
+        readObserved: sessionEvidence ? (selected) => sessionEvidence.read(selected) : void 0,
         getFamily: (selected) => (0, __contentScope.$r)(selected).family,
         readStorage: (key, type) => (0, __contentScope.Ti)(key, type),
         readPage: (selected) => (0, __contentScope.Bi)(selected),
@@ -10070,6 +10172,8 @@
         return n2 ? r2 && n2.source === `visible` ? (S.push(`${t2}同时显示站点账号 ${r2.matched}，作为当前账号的页面旁证`), { identity: n2, pageAccountMatch: r2.matched }) : { identity: n2 } : { identity: oe(t2) };
       }
       function ce(t2) {
+        if (t2.identity?.identityPending)
+          throw Error(`${t2.identity.identityPending}；本轮未确认账号，已停止签到并保留当前登录状态`);
         let n2 = m || h ? { ...m ? { username: m } : {}, ...h ? { email: h } : {} } : void 0;
         return (0, __contentScope.Zi)(t2.identity, e.username, g(), {
           ...s,
@@ -10226,6 +10330,7 @@
         if (t.recordFormCredentialsSubmitted) {
           await t.recordFormCredentialsSubmitted();
           formLoginSubmitted = true;
+          identityConfirmedThisRun = false;
         } else if (!g() && (0, __contentScope.rf)(y())) {
           throw Error(`当前运行环境无法确认本账号的登录提交，请重新加载扩展后重试`);
         }
@@ -10309,8 +10414,8 @@
       t = {
         ...t,
         confirmIdentity: async () => {
-          identityConfirmedThisRun = true;
           await savedConfirmIdentity?.();
+          identityConfirmedThisRun = true;
         }
       };
       async function readCurrentLoginState(timeoutMs = 6e3) {
@@ -10320,6 +10425,10 @@
           diagnostics: S
         });
         lastLoginState = state;
+        if (canStartLogin(state)) {
+          identityConfirmedThisRun = false;
+          formLoginSubmitted = false;
+        }
         S.push(loginStateLog(state));
         return state;
       }
@@ -10332,8 +10441,7 @@
       async function stopForUnconfirmedLogin(state) {
         if (state.identity?.identityConflict) {
           const observation = { identity: state.identity };
-          await je(observation, ce(observation));
-          return null;
+          return (await je(observation, ce(observation))).result;
         }
         if (state.status === `failed`) return C(`登录状态核验未通过：${state.detail}`);
         await t.needsUser(
@@ -10408,41 +10516,42 @@
       }
       async function O() {
         if ((0, __contentScope.rf)(y()))
-          return S.push(`OAuth 会话已建立，账号身份交由个人资料页统一核验`), true;
+          return S.push(`OAuth 会话已建立，账号身份交由个人资料页统一核验`), { proceed: true };
         let i2 = await se(`OAuth 返回页`), a2 = ce(i2);
         if (i2.identity?.identityConflict) {
-          await je(i2, a2);
-          return false;
+          return je(i2, a2);
         }
         if (await enterIdentityPage(
           i2,
           a2,
           e.stage.startsWith(`relogin`) ? `relogin-verify` : `verify-oauth`
         ))
-          return false;
+          return { proceed: false, result: null };
         if (r === `github` && !hasBoundIdentity()) {
           const binding = await me(i2, `OAuth 返回页`);
           if (binding === `confirmed`) {
             await t.confirmIdentity?.();
-            return true;
+            return { proceed: true };
           }
-          if (binding === `switching`) return false;
-          await reloginTargetAccount(`GitHub 身份尚未稳定（${a2.detail}）`, `OAuth 返回页`);
-          return false;
+          if (binding === `switching`) return { proceed: false, result: null };
+          return {
+            proceed: false,
+            result: await reloginTargetAccount(`GitHub 身份尚未稳定（${a2.detail}）`, `OAuth 返回页`)
+          };
         }
         if (r === `github` && e.githubCredentialsSubmitted === true && i2.identity?.source === `api` && a2.match === `confirmed` && !le(i2, a2) && !ue(i2)) {
           await ie(i2.identity);
           let n2 = i2.identity.username ?? i2.identity.email ?? i2.identity.displayName ?? i2.identity.userId ?? `已验证身份`;
           return S.push(
             `本轮已使用账号 ${e.username} 保存的 GitHub 凭据完成登录；站点返回身份 ${n2}，已建立账号映射并继续签到`
-          ), await t.confirmIdentity?.(), true;
+          ), await t.confirmIdentity?.(), { proceed: true };
         }
         if ((y().checkin?.entry || (0, __contentScope.rf)(y())) && a2.match !== `confirmed` && !le(i2, a2))
-          return S.push(`OAuth 返回页身份字段不完整，将进入本站签到页面后核对`), true;
+          return S.push(`OAuth 返回页身份字段不完整，将进入本站签到页面后核对`), { proceed: true };
         if (a2.match !== `confirmed` && !le(i2, a2) && i2.identity) {
           let e2 = await me(i2, `OAuth 返回页`);
-          if (e2 === `switching`) return false;
-          if (e2 === `confirmed`) return await t.confirmIdentity?.(), true;
+          if (e2 === `switching`) return { proceed: false, result: null };
+          if (e2 === `confirmed`) return await t.confirmIdentity?.(), { proceed: true };
         }
         let s2 = (0, __contentScope.Qp)({
           loginMethod: r,
@@ -10457,28 +10566,37 @@
             let e2 = r === `passkey` ? `Passkey` : r === `github` ? `GitHub OAuth` : `OAuth`;
             await T(i2.identity) ? S.push(`已核对并记住 ${e2} 账号身份：${a2.detail}`) : (S.push(`已核对 ${e2} 当前页面身份：${a2.detail}`), S.push(`当前身份证据不是站点接口结果，只用于本轮核对，不更新账号长期映射`));
           } else S.push(`${r} 登录后仍读不到身份，但本站只有该账号，继续执行`);
-          return await t.confirmIdentity?.(), true;
+          return await t.confirmIdentity?.(), { proceed: true };
         }
         if (s2.action === `defer-to-checkin-page`)
-          return S.push(`OAuth 返回页读不到可核对身份，将在签到页核对后再执行签到`), true;
+          return S.push(`OAuth 返回页读不到可核对身份，将在签到页核对后再执行签到`), { proceed: true };
         if (s2.action === `switch-account`) {
-          await reloginTargetAccount(
-            a2.match === `mismatch` ? `识别到其他账号（${a2.detail}）` : `无法读取当前账号身份（${a2.detail}）`,
-            `OAuth 返回页`
-          );
-          return false;
+          return {
+            proceed: false,
+            result: await reloginTargetAccount(
+              a2.match === `mismatch` ? `识别到其他账号（${a2.detail}）` : `无法读取当前账号身份（${a2.detail}）`,
+              `OAuth 返回页`
+            )
+          };
         }
-        await reloginTargetAccount(
-          a2.match === `mismatch` ? `识别到其他账号（${a2.detail}）` : `无法读取当前账号身份（${a2.detail}）`,
-          `OAuth 返回页`
+        Oe(i2, a2);
+        await t.needsUser(
+          `OAuth 返回后的账号身份核验未通过：${a2.detail}。已停止签到并保留原账号绑定，请核对本站当前登录账号。`,
+          n
         );
-        return false;
+        return { proceed: false, result: null };
+      }
+      async function continueAfterOAuthLogin(reloginDescription) {
+        const verification = await O();
+        if (!verification.proceed) return verification.result;
+        return reloginDescription ? ae(reloginDescription) : M(true);
       }
       async function k() {
         if (r !== `token` && n.filter((e2) => e2.startsWith(__contentScope.Wm)).length >= __contentScope.Gm)
           return S.push(`账号身份仍不匹配，已达到自动切换次数上限，不再清除 Cookie`), `exhausted`;
         let i2 = await (0, __contentScope.$i)(e.site, S, t.clearSiteCookies);
         formLoginSubmitted = false;
+        identityConfirmedThisRun = false;
         if (i2.cookieMayRemain && t.clearSiteCookies) return `blocked`;
         if (r === `token`)
           return i2.cookieMayRemain && !t.clearSiteCookies ? (S.push(`该站点凭据只存在本地，清空即已退出，无需重载页面`), `cleared`) : i2.cookieMayRemain ? `blocked` : `cleared`;
@@ -10487,6 +10605,7 @@
         ), await t.navigate(e.site.loginUrl, n, `login`), `reloading`;
       }
       async function A() {
+        identityConfirmedThisRun = false;
         return !o || !t.startGithubLogout ? `blocked` : n.some((e2) => e2.startsWith(__contentScope.Km)) ? `exhausted` : (await (0, __contentScope.$i)(e.site, S, t.clearSiteCookies)).cookieMayRemain ? `blocked` : (S.push(`${__contentScope.Km} 已退出站点账号，正在退出当前 GitHub 会话`), await t.startGithubLogout(n), `started`);
       }
       async function reloginTargetAccount(reason, source) {
@@ -10502,8 +10621,7 @@
         }
         const result = await k();
         if (result === `reloading`) return null;
-        if (result === `exhausted`)
-          return C(`已达到本轮账号切换次数上限，请重新执行签到`);
+        if (result === `exhausted`) return C(`已达到本轮账号切换次数上限，请重新执行签到`);
         if (result === `blocked`)
           return C(`无法清除当前站点会话，为避免给错账号签到已停止；请检查扩展 Cookie 权限`);
         return C(`无法为账号 ${e.username} 重新打开登录页`);
@@ -10632,7 +10750,7 @@
             }
           };
         }
-        if (!(y().checkin?.entry || (0, __contentScope.cf)(y()) || y().identitySource?.pagePath) && !e2.identity?.identityConflict)
+        if (!(y().checkin?.entry || (0, __contentScope.cf)(y()) || y().identitySource?.pagePath) && !e2.identity?.identityConflict && t2.match !== `confirmed`)
           return { evidence: e2, verdict: t2 };
         S.push(
           e2.identity?.source === `api` ? `已读取实时身份接口，复核用户 ID 是否稳定` : `身份信息尚未稳定，继续复查实时接口和可见资料字段`
@@ -10664,11 +10782,6 @@
         return je(e2, t2);
       }
       async function je(a2, s2) {
-        if (r === `form` && formLoginSubmitted) {
-          S.push(`本轮已使用本账号的用户名和密码登录成功，直接继续签到`);
-          await t.confirmIdentity?.();
-          return { proceed: true };
-        }
         if (a2.identity?.identityConflict) {
           Oe(a2, s2);
           return {
@@ -10678,11 +10791,6 @@
               `当前页面`
             )
           };
-        }
-        if (s2.match === `confirmed`) {
-          S.push(`已确认当前登录账号：${s2.detail}`);
-          await t.confirmIdentity?.();
-          return { proceed: true };
         }
         if (r === `auto` && !hasBoundIdentity()) {
           return {
@@ -10697,6 +10805,33 @@
               result: await reloginTargetAccount(`身份尚未建立（${s2.detail}）`, `当前页面`)
             };
           }
+          if (canEstablishFormIdentity(a2) && a2.managedLoginStable === true) {
+            try {
+              await ie({ ...a2.identity, verifiedByManagedLogin: true }, true);
+            } catch (error) {
+              return {
+                proceed: false,
+                result: C(
+                  `本账号首次身份未能保存，已停止签到：${error instanceof Error ? error.message : String(error)}`
+                )
+              };
+            }
+            S.push(`已使用本账号凭据登录并连续核对身份，已保存本账号绑定`);
+            (0, __contentScope.cf)(y()) && S.push(__contentScope.rh);
+            await t.confirmIdentity?.();
+            return { proceed: true };
+          }
+          Oe(a2, s2);
+          await t.needsUser(
+            `本次登录后还不能确认是账号 ${e.username}（${s2.detail}）。已停止签到，请确认账号及资料页后重试。`,
+            n
+          );
+          return { proceed: false, result: null };
+        }
+        if (s2.match === `confirmed`) {
+          S.push(`已确认当前登录账号：${s2.detail}`);
+          await t.confirmIdentity?.();
+          return { proceed: true };
         }
         if (r === `github` && !hasBoundIdentity()) {
           const binding = await me(a2, `个人资料页`);
@@ -10732,7 +10867,6 @@
         };
       }
       async function Me(r2) {
-        if (identityConfirmedThisRun) return null;
         let i2 = y();
         if (!(0, __contentScope.p)(i2)) return null;
         if (!(0, __contentScope.W)(i2, location.href))
@@ -10789,10 +10923,6 @@
         return null;
       }
       async function M(r2 = false) {
-        if (formLoginSubmitted && !identityConfirmedThisRun) {
-          S.push(`本轮已使用本账号的用户名和密码登录成功，直接继续签到`);
-          await t.confirmIdentity?.();
-        }
         let i2 = y();
         if ((0, __contentScope.p)(i2) && ((0, __contentScope.xm)(`${location.pathname}${location.hash}`) || (0, __contentScope.An)(i2) && !(0, __contentScope.ir)(i2))) {
           let e2 = await Me({ phase: `before` });
@@ -10805,15 +10935,19 @@
             n
           ), null;
         let u2 = (0, __contentScope.of)(i2, _), d2 = (0, __contentScope.cf)(i2), f3 = (0, __contentScope.lh)(n) || identityConfirmedThisRun;
-        if (!c && !identityConfirmedThisRun) {
-          const observation = await se(`签到前的页面`), verdict = ce(observation);
-          if (await enterIdentityPage(observation, verdict, `checkin`)) return null;
+        if (!c && !o2 && !identityConfirmedThisRun) {
+          const { evidence, verdict } = await ke();
+          if (await enterIdentityPage(evidence, verdict, `checkin`)) return null;
+          const gate = await je(evidence, verdict);
+          if (!gate.proceed) return gate.result;
         }
         if (l2 && !f3 && !d2 && (g() || formLoginSubmitted || e.githubCredentialsSubmitted)) {
           const first = await (0, __contentScope.qi)(v(), void 0, { serverOnly: true });
+          if (first?.identityPending) ce({ identity: first });
           if (first?.source === `api` && first.userId && !first.identityConflict) {
             await (0, __contentScope.w)(350);
             const next = await (0, __contentScope.qi)(v(), void 0, { serverOnly: true });
+            if (next?.identityPending) ce({ identity: next });
             if (next?.source === `api` && next.userId === first.userId && !next.identityConflict) {
               const observation = { identity: next, managedLoginStable: true }, verdict = de(observation, ce(observation));
               S.push(
@@ -10856,7 +10990,7 @@
         } : re;
         return Ee(await (0, __contentScope.Nf)(workflowSite, S, actionOptions), loginHappened);
       }
-      try {
+      async function executeStage() {
         let a2 = (0, __contentScope.Wp)();
         if (a2) {
           let r2 = n.filter((e2) => e2.startsWith(__contentScope.Hm)).length;
@@ -10888,37 +11022,24 @@
             if (!await we(`verify`))
               return C(loginFailureMessage(`未找到明确的登录成功证据(${location.pathname})`));
             S.push(`登录结果已确认(${location.pathname})`);
-            if (r === `form` && formLoginSubmitted) {
-              S.push(`本轮已使用本账号的用户名和密码登录成功，直接继续签到`);
-              await t.confirmIdentity?.();
-              return M(true);
-            }
             if (!(0, __contentScope.rf)(y())) {
-              let i2 = await se(`登录后的页面`), r2 = i2.identity, a3 = de(i2, ce(i2));
-              if (r2?.identityConflict) {
-                await je(i2, a3);
-                return null;
-              }
-              if (await enterIdentityPage(i2, a3, `verify`)) return null;
-              if (r2 === `form` && !hasBoundIdentity()) return M(true);
-              if (a3.match === `mismatch`)
-                return S.push(`登录后的账号身份不匹配：${a3.detail}`), await t.needsUser(
-                  `登录后的账号不是 ${e.username}（${a3.detail}），已停止签到并保留原账号绑定。`,
-                  n
-                ), null;
-              if (g() && a3.match !== `confirmed`) {
-                Oe(i2, a3);
+              const { evidence, verdict } = await ke();
+              if (evidence.identity?.identityConflict) return (await je(evidence, verdict)).result;
+              if (await enterIdentityPage(evidence, verdict, `verify`)) return null;
+              if (g() && verdict.match === `unknown`) {
+                Oe(evidence, verdict);
                 await t.needsUser(
-                  `登录身份核验未通过：${a3.detail}。本账号已绑定用户 ID ${g()}，本轮尚未确认该 ID，已停止签到。`,
+                  `登录身份核验未通过：${verdict.detail}。本账号已绑定用户 ID ${g()}，本轮尚未确认该 ID，已停止签到。`,
                   n
                 );
                 return null;
               }
-              a3.match === `confirmed` && r2 && await T(r2), await t.confirmIdentity?.();
+              const gate = await je(evidence, verdict);
+              if (!gate.proceed) return gate.result;
             }
             return M(true);
           case `verify-oauth`:
-            return await (0, __contentScope.w)(1200), location.origin === (0, __contentScope.Dr)(e.site) ? await we(`verify-oauth`) ? (S.push(`OAuth 授权完成，已跳回本站(${location.pathname})`), await O() ? M(true) : null) : C(loginFailureMessage(`OAuth 授权后缺少明确的登录成功证据`)) : C(`OAuth 尚未返回本站，请在授权页完成操作`);
+            return await (0, __contentScope.w)(1200), location.origin === (0, __contentScope.Dr)(e.site) ? await we(`verify-oauth`) ? (S.push(`OAuth 授权完成，已跳回本站(${location.pathname})`), continueAfterOAuthLogin()) : C(loginFailureMessage(`OAuth 授权后缺少明确的登录成功证据`)) : C(`OAuth 尚未返回本站，请在授权页完成操作`);
           case `relogin`:
             S.push(`开始第二次登录以完成签到`);
             await (0, __contentScope.U)(e.site, S, { waitForAppear: true });
@@ -10971,9 +11092,9 @@
                 beforeNavigate: () => t.markStage(`relogin-verify`, n)
               },
               r === `github` ? `github` : r === `passkey` ? `passkey` : `oauth`
-            ) ? await (0, __contentScope.yr)(e.site, S) ? null : await we(`relogin-verify`) ? await O() ? ae(
+            ) ? await (0, __contentScope.yr)(e.site, S) ? null : await we(`relogin-verify`) ? continueAfterOAuthLogin(
               `退出后重新登录（${r === `passkey` ? `Passkey` : r === `github` ? `GitHub OAuth` : `OAuth`}）`
-            ) : null : C(
+            ) : C(
               loginFailureMessage(
                 `第二次${r === `passkey` ? ` Passkey` : ` OAuth`} 登录未确认成功`
               )
@@ -10995,7 +11116,7 @@
               beforeNavigate: () => t.markStage(`relogin-verify`, n)
             }) ? await we(`relogin-verify`) ? ae(`退出后重新登录`) : C(loginFailureMessage(`第二次登录未确认成功`)) : C(`未能提交登录表单`)) : C(ne()));
           case `relogin-verify`:
-            return await (0, __contentScope.w)(1e3), await we(`relogin-verify`) ? i && !await O() ? null : (S.push(`第二次登录结果已确认，继续核验账号身份`), ae(`退出后重新登录`)) : C(loginFailureMessage(`重新登录后缺少明确的登录成功证据，签到未完成`));
+            return await (0, __contentScope.w)(1e3), await we(`relogin-verify`) ? i ? continueAfterOAuthLogin(`退出后重新登录`) : (S.push(`第二次登录结果已确认，继续核验账号身份`), ae(`退出后重新登录`)) : C(loginFailureMessage(`重新登录后缺少明确的登录成功证据，签到未完成`));
           default: {
             S.push(`开始处理站点「${e.site.name}」账号 ${e.username}`), await (0, __contentScope.U)(e.site, S, { waitForAppear: true });
             const initialLoginState = await readCurrentLoginState();
@@ -11016,9 +11137,12 @@
               (0, __contentScope.di)();
             }
             if (i2) {
+              if ((r === `auto` || r === `form`) && !hasBoundIdentity() && !formLoginSubmitted)
+                return reloginTargetAccount(
+                  `账号尚未建立身份绑定，需要先完成本账号的登录`,
+                  `当前页面`
+                );
               if (r === `form` && formLoginSubmitted) {
-                S.push(`本轮已使用本账号的用户名和密码登录成功，直接继续签到`);
-                await t.confirmIdentity?.();
                 return M((0, __contentScope.uh)(n));
               }
               if (r === `manual`) {
@@ -11036,8 +11160,7 @@
               let i3 = a3 ? { identity: a3 } : await se(`当前页`), s4 = ce(i3);
               if (await enterIdentityPage(i3, s4, `checkin`)) return null;
               if (i3.identity?.identityConflict) {
-                await je(i3, s4);
-                return null;
+                return (await je(i3, s4)).result;
               }
               if (s4.match === `confirmed`)
                 return S.push(`已确认当前登录账号：${s4.detail}`), await t.confirmIdentity?.(), await (0, __contentScope.U)(e.site, S, { waitForAppear: true }), M((0, __contentScope.uh)(n));
@@ -11074,8 +11197,6 @@
             if (beforeLoginState.status === `authenticated`) {
               S.push(`准备登录期间已确认当前会话登录，转入账号核验`);
               if (r === `form` && formLoginSubmitted) {
-                S.push(`本轮已使用本账号的用户名和密码登录成功，直接继续签到`);
-                await t.confirmIdentity?.();
                 return M(true);
               }
               if (r === `manual`) {
@@ -11103,7 +11224,7 @@
                   beforeNavigate: () => t.markStage(`verify-oauth`, n)
                 },
                 r
-              ) ? (r === `passkey` && S.push(`已触发 Passkey 登录，请在浏览器/系统原生提示中确认`), await (0, __contentScope.yr)(e.site, S) ? null : await we(`verify-oauth`) ? await O() ? M(true) : null : C(loginFailureMessage(`OAuth 授权后未能确认登录成功`))) : C(
+              ) ? (r === `passkey` && S.push(`已触发 Passkey 登录，请在浏览器/系统原生提示中确认`), await (0, __contentScope.yr)(e.site, S) ? null : await we(`verify-oauth`) ? continueAfterOAuthLogin() : C(loginFailureMessage(`OAuth 授权后未能确认登录成功`))) : C(
                 e.loginEntry ? `当前页面未找到账号选定的「${e.loginEntry.label}」登录入口，请手动更新本站登录方式` : r === `passkey` ? `未找到 Passkey 登录按钮，请检查选择器配置` : `未找到 OAuth 按钮，请检查选择器配置`
               )) : C(`展开第三方登录入口前的人机验证未完成`);
             if (await (0, __contentScope.pr)(e.site, S, {
@@ -11147,11 +11268,12 @@
                 return C(`滑块通过后无法安全地重新提交登录表单`);
               c = await we(`verify`);
             }
-            return c ? (await t.confirmIdentity?.(), S.push(
-              `本轮账号 ${e.username} 使用自己的用户名和密码登录成功，直接继续签到`
-            ), await (0, __contentScope.U)(e.site, S), M(true)) : C(loginFailureMessage(`登录结果未确认，请手动查看该标签页`));
+            return c ? (S.push(`本轮账号 ${e.username} 登录成功，开始核对当前账号`), await (0, __contentScope.U)(e.site, S), M(true)) : C(loginFailureMessage(`登录结果未确认，请手动查看该标签页`));
           }
         }
+      }
+      try {
+        return await executeStage();
       } catch (e2) {
         if (e2 === loginVerificationNavigation) return null;
         let t2 = e2 instanceof Error ? e2.message : String(e2);
@@ -11277,7 +11399,6 @@
     __contentState.xi = xi;
     __contentState.Si = Si;
     __contentState.Ci = Ci;
-    __contentState.wi = wi;
     __contentState.Ti = Ti;
     __contentState.Ei = Ei;
     __contentState.Di = Di;
@@ -12567,12 +12688,6 @@
           }
         },
         {
-          order: 101,
-          run() {
-            __contentState.vi = [`/api/user/self`, `/api/user/info`, `/api/v1/auth/me`];
-          }
-        },
-        {
           order: 102,
           run() {
             __contentState.yi = 4e3;
@@ -13838,10 +13953,11 @@
                     });
                   },
                   async confirmIdentity() {
-                    await (0, __contentScope.n)({
+                    const response = await (0, __contentScope.n)({
                       type: `CONFIRM_IDENTITY`,
                       runId: t.runId
                     });
+                    if (!response.ok) throw Error(response.error);
                   },
                   async resolveLoginMethod(method, loginEntry) {
                     await r;
@@ -17086,13 +17202,64 @@ ${(document.body?.innerText ?? document.body?.textContent ?? ``).slice(0, 12e3)}
     };
   }
 
+  // src/shared/session-observation.js
+  var channel = "aah-current-session-v1";
+  var maxBodyBytes = 256 * 1024;
+  function createSessionEvidenceClient(window2) {
+    let sequence = 0;
+    const pending = /* @__PURE__ */ new Map();
+    const prefix = Math.random().toString(36).slice(2);
+    window2.addEventListener("message", (event) => {
+      if (event.source !== window2 || event.origin !== window2.location.origin || event.data?.channel !== channel || event.data.action !== "snapshot" || typeof event.data.requestId !== "string")
+        return;
+      const request = pending.get(event.data.requestId);
+      if (!request) return;
+      pending.delete(event.data.requestId);
+      clearTimeout(request.timer);
+      request.resolve(event.data.entries);
+    });
+    return {
+      reset() {
+        window2.postMessage({ channel, action: "reset" }, window2.location.origin);
+      },
+      async read(site) {
+        const requestId = `${prefix}:${++sequence}`;
+        const entries = await new Promise((resolve) => {
+          const timer = setTimeout(() => {
+            pending.delete(requestId);
+            resolve([]);
+          }, 150);
+          pending.set(requestId, { resolve, timer });
+          window2.postMessage({ channel, action: "read", requestId }, window2.location.origin);
+        });
+        const siteOrigin = new URL(site.loginUrl).origin;
+        const candidates = (Array.isArray(entries) ? entries.slice(0, 8) : []).filter((entry) => {
+          if (!entry || typeof entry.endpoint !== "string" || entry.method !== "GET" || typeof entry.replayable !== "boolean")
+            return false;
+          try {
+            const url = new URL(entry.endpoint);
+            return url.origin === window2.location.origin && url.origin === siteOrigin && !url.search && !url.hash && discoverIdentityEndpoints([url.href], url.origin).includes(url.pathname);
+          } catch {
+            return false;
+          }
+        }).sort((left, right) => right.sequence - left.sequence);
+        const latest = candidates[0];
+        if (!latest) return null;
+        return {
+          source: "observed-candidate",
+          identitySource: { endpoint: new URL(latest.endpoint).pathname }
+        };
+      }
+    };
+  }
+
   // src/entries/auto-login.js
   function createAutoLoginRuntime() {
     const __contentScope = /* @__PURE__ */ Object.create(null);
     const modules = {
       shared: createSharedAutoContent(__contentScope),
       learning: createLearningAutoContent(__contentScope),
-      checkin: createCheckinAutoContent(__contentScope),
+      checkin: createCheckinAutoContent(__contentScope, createSessionEvidenceClient(window)),
       slider: createSliderAutoContent(__contentScope)
     };
     let initialized = false;

@@ -90,6 +90,7 @@ async function build() {
     entryPoints: {
       'background/checkin-service': path.join(sourceRoot, 'entries', 'background.js'),
       'content-scripts/auto-login': path.join(sourceRoot, 'entries', 'auto-login.js'),
+      'content-scripts/session-observer': path.join(sourceRoot, 'entries', 'session-observer.js'),
       'content-scripts/slider-captcha-frame': path.join(
         sourceRoot,
         'entries',

@@ -255,7 +255,7 @@ export function describeIdentityField(node, field, document, observedValue) {
   return selector ? { value, selector, rule } : null;
 }
 
-/** 学习只重读页面实际访问过的、没有账号参数的当前用户接口。 */
+/** 识别当前用户地址的结构；地址出现过本身不证明请求成功或已登录。 */
 export function discoverIdentityEndpoints(entries, origin) {
   const result = [];
   for (const entry of entries ?? []) {
@@ -272,7 +272,10 @@ export function discoverIdentityEndpoints(entries, origin) {
         /(?:logout|signout|login|signin|register|check.?in|claim|delete|remove|token|keys?|invite|referral|list|search)/i.test(
           url.pathname,
         ) ||
-        !/(?:^|\/)(?:me|self|whoami|who-am-i|current[-_]?user|current[-_]?account|userinfo|user[-_]?info|profile)(?:\/|$)|\/(?:user|account)\/(?:current|info)$/i.test(
+        /\/(?:users|members)(?:\/|$)|\/(?:user|account)\/(?!(?:me|self|whoami|who-am-i|current(?:[-_]?(?:user|account))?|info|userinfo|user[-_]?info|profile)(?:\/|$))/i.test(
+          url.pathname,
+        ) ||
+        !/(?:^|\/)(?:me|self|whoami|who-am-i|current[-_]?user|current[-_]?account|userinfo|user[-_]?info)(?:\/profile)?\/?$|\/(?:user|account)\/(?:current|info|profile)\/?$|^\/(?:api\/(?:v\d+\/)?)?profile\/?$/i.test(
           url.pathname,
         )
       )
@@ -308,6 +311,7 @@ export function parseIdentityResponse(response, fieldPaths) {
   const record = (value) => !!value && typeof value === 'object' && !Array.isArray(value);
   const successful = (value) => {
     if (value.success === false || value.ok === false || value.status === false) return false;
+    if (Array.isArray(value.errors) && value.errors.length) return false;
     if (/^(?:error|failed|failure|unauthorized|forbidden)$/i.test(String(value.status ?? '')))
       return false;
     return value.code == null || /^(?:0|200|success|ok)$/i.test(String(value.code).trim());
@@ -325,6 +329,7 @@ export function parseIdentityResponse(response, fieldPaths) {
     'user',
     'current_user',
     'currentUser',
+    'viewer',
     'user_info',
     'userInfo',
     'profile',
@@ -428,6 +433,7 @@ export function discoverIdentityResponse(response, configuredFields) {
     'user',
     'current_user',
     'currentUser',
+    'viewer',
     'user_info',
     'userInfo',
     'profile',
@@ -659,8 +665,9 @@ export class SiteIdentityResolver {
     userIdHeaders = () => ({}),
     bootstrapHeaders = async () => ({}),
     readExternal = async () => null,
+    readObserved = async () => null,
+    sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
     getOrigin = () => globalThis.location.origin,
-    getResources = () => globalThis.performance?.getEntriesByType?.('resource') ?? [],
     fetch: request = (...args) => globalThis.fetch(...args),
     transportHints = new Map(),
   } = {}) {
@@ -671,18 +678,74 @@ export class SiteIdentityResolver {
       userIdHeaders,
       bootstrapHeaders,
       readExternal,
+      readObserved,
+      sleep,
       getOrigin,
-      getResources,
       request,
       transportHints,
     });
   }
 
-  /** 每次都请求当前会话；只记住成功的接口位置，不缓存身份或凭据。 */
+  /** 网页主世界的消息只提供可疑候选地址，身份必须由本扩展独立读取。 */
   async read(site, explicitToken, options = {}) {
     const family = this.getFamily(site);
     const source = readIdentitySource(site);
     const origin = this.getOrigin();
+    const deadline = Date.now() + (options.timeoutMs ?? 4000);
+    const key = JSON.stringify([
+      site.id,
+      origin,
+      site.tokenConfig?.identityEndpoint || source?.endpoint || null,
+      site.tokenConfig?.headerName,
+      source?.responseFields,
+      !!source?.endpoint,
+      !!site.authBootstrap?.endpoint,
+    ]);
+    const savedTransport = this.transportHints.get(key);
+    const observed =
+      source?.endpoint || site.tokenConfig?.identityEndpoint ? null : await this.readObserved(site);
+    const observedEndpoint = (() => {
+      if (observed?.source !== 'observed-candidate') return null;
+      try {
+        const url = new URL(observed.identitySource?.endpoint, origin);
+        return url.origin === origin &&
+          url.origin === new URL(site.loginUrl).origin &&
+          !url.search &&
+          !url.hash &&
+          discoverIdentityEndpoints([url.href], origin).includes(url.pathname)
+          ? url.pathname
+          : null;
+      } catch {
+        return null;
+      }
+    })();
+    const reconcilePage = async (identity) => {
+      if (!identity || explicitToken || identity.identityConflict) return identity;
+      let page = this.readPage(site);
+      const pageDeadline = Math.min(deadline, Date.now() + 1200);
+      while (page && conflictingIdentitySamples(identity, page) && Date.now() < pageDeadline) {
+        await this.sleep(Math.min(100, pageDeadline - Date.now()));
+        page = this.readPage(site);
+      }
+      if (page?.identityConflict) return page;
+      if (page && conflictingIdentitySamples(identity, page))
+        return {
+          source: 'api',
+          identityPending: '网站接口返回的当前账号与页面个人资料不同，等待页面更新',
+        };
+      // serverOnly 不用页面字段补充接口身份，但仍须拒绝两边账号不同。
+      if (options.serverOnly === true) return identity;
+      const corroborated =
+        (identity.userId && page?.userId && String(identity.userId) === String(page.userId)) ||
+        ['username', 'email'].some(
+          (field) =>
+            identity[field] && page?.[field] && identitiesEqual(identity[field], page[field]),
+        );
+      return corroborated
+        ? { ...identity, ...page, source: 'api', pageCorroborated: true }
+        : identity;
+    };
+    const observedFields = source?.responseFields;
     const sameOrigin = (endpoint) => {
       try {
         const url = new URL(endpoint, origin);
@@ -703,43 +766,35 @@ export class SiteIdentityResolver {
       (source?.storageKey && stored(source.storageKey, source.storageType)?.userId) ??
       stored('user')?.userId ??
       (family === 'sub2api' ? stored('auth_user')?.userId : undefined);
-    const defaults =
-      family === 'sub2api'
-        ? ['/api/v1/auth/me', '/api/user/self', '/api/user/info']
-        : ['/api/user/self', '/api/user/info', '/api/v1/auth/me'];
     const endpoints = [
       ...new Set(
         site.tokenConfig?.identityEndpoint
           ? [site.tokenConfig.identityEndpoint]
           : source?.endpoint && !sameOrigin(source.endpoint)
             ? []
-            : [
-                ...(source?.endpoint && sameOrigin(source.endpoint) ? [source.endpoint] : []),
-                ...(options.discover === true
-                  ? discoverIdentityEndpoints(this.getResources(), origin)
-                  : []),
-                ...defaults,
-              ],
+            : source?.endpoint
+              ? [source.endpoint]
+              : observedEndpoint
+                ? [observedEndpoint]
+                : savedTransport
+                  ? [savedTransport.endpoint]
+                  : [],
       ),
     ];
-    const deadline = Date.now() + (options.timeoutMs ?? 4000);
-    const key = JSON.stringify([
-      site.id,
-      origin,
-      explicitToken ? 'explicit-token' : 'browser-session',
-      endpoints.map((endpoint) => {
-        try {
-          const url = new URL(endpoint, origin);
-          return `${url.origin}${url.pathname}`;
-        } catch {
-          return null;
-        }
-      }),
-      site.tokenConfig?.headerName,
-      source?.responseFields,
-      !!source?.endpoint,
-      !!site.authBootstrap?.endpoint,
-    ]);
+    const endpointSource =
+      site.tokenConfig?.identityEndpoint || source?.endpoint
+        ? '本站保存的读取地址'
+        : observedEndpoint
+          ? '网页本轮观察到的候选地址，扩展独立重读'
+          : '本扩展已独立读取过的地址，每次重新请求';
+    if (!endpoints.length && !source?.endpoint && !observedEndpoint)
+      options.diagnostics?.push(
+        '尚未收到网站返回的当前用户资料，本站也未保存读取地址；不会猜测接口地址',
+      );
+    if (explicitToken && !endpoints.length)
+      throw Error(
+        '未取得本站当前用户接口地址，尚未验证 Token。请在站点编辑中填写身份接口，或先打开本站个人资料页后重试。',
+      );
     const canRemember = endpoints.every((endpoint) => {
       try {
         const url = new URL(endpoint, origin);
@@ -748,13 +803,15 @@ export class SiteIdentityResolver {
         return false;
       }
     });
-    const remembered = canRemember ? this.transportHints.get(key) : null;
+    const remembered =
+      canRemember && endpoints.includes(savedTransport?.endpoint) ? savedTransport : null;
     const attempted = new Set();
     let partial = null;
     const diagnostics = new Set();
+    let sessionRejected = null;
     const trace = (endpoint, mode, detail) => {
       if (!options.diagnostics?.push) return;
-      const message = `身份接口 ${endpoint}（${mode}）：${detail}`;
+      const message = `身份接口 ${endpoint}（${mode}；地址来源：${endpointSource}）：${detail}`;
       if (!diagnostics.has(message)) {
         diagnostics.add(message);
         options.diagnostics.push(message);
@@ -791,15 +848,26 @@ export class SiteIdentityResolver {
             redirect: 'error',
             signal: controller.signal,
           });
+          const type = response.headers.get('content-type')?.toLowerCase() ?? '';
           if (!response.ok) {
-            trace(url.pathname, modes[mode], `HTTP ${response.status}`);
+            trace(
+              url.pathname,
+              modes[mode],
+              type.includes('html')
+                ? `HTTP ${response.status}；返回 HTML 页面，可能是访问验证或登录页`
+                : `HTTP ${response.status}`,
+            );
+            if (response.status === 401 || (response.status === 403 && type.includes('json'))) {
+              sessionRejected = true;
+              // 保存的是读取位置，不是登录证明；以后仍须重新请求，不能回用旧资料。
+              if (!url.search && !url.hash) this.transportHints.set(key, { endpoint, mode });
+            }
             continue;
           }
           if (response.redirected || (response.url && new URL(response.url).href !== url.href)) {
             trace(url.pathname, modes[mode], '响应发生跳转，未采用身份');
             continue;
           }
-          const type = response.headers.get('content-type')?.toLowerCase() ?? '';
           if (!type.includes('json')) {
             trace(
               url.pathname,
@@ -811,12 +879,20 @@ export class SiteIdentityResolver {
             continue;
           }
           const body = await response.json().catch(() => null);
+          const responseCode = Number(body?.code ?? body?.status);
+          if (
+            responseCode === 401 ||
+            responseCode === 403 ||
+            /unauthori[sz]ed|forbidden|login required/i.test(
+              String(body?.message ?? body?.error ?? ''),
+            )
+          ) {
+            sessionRejected = true;
+            if (!url.search && !url.hash) this.transportHints.set(key, { endpoint, mode });
+          }
           const discovered =
-            options.discover === true
-              ? discoverIdentityResponse(body, source?.responseFields)
-              : null;
-          const identity =
-            discovered?.identity ?? parseIdentityResponse(body, source?.responseFields);
+            options.discover === true ? discoverIdentityResponse(body, observedFields) : null;
+          const identity = discovered?.identity ?? parseIdentityResponse(body, observedFields);
           if (!identity) {
             trace(url.pathname, modes[mode], '未返回有效的当前用户字段');
             continue;
@@ -917,12 +993,12 @@ export class SiteIdentityResolver {
             );
         }
       }
-      if (identity) return identity;
-      this.transportHints.delete(key);
+      if (identity) return reconcilePage(identity);
+      // 会话失效不等于读取位置失效，后续仍从该位置读取当前会话。
     }
     if (!explicitToken) {
       const identity = await readCookie();
-      if (identity) return identity;
+      if (identity) return reconcilePage(identity);
     }
     if (authorization) {
       const identity = await read(
@@ -931,11 +1007,11 @@ export class SiteIdentityResolver {
         endpoints,
         'token',
       );
-      if (identity) return identity;
+      if (identity) return reconcilePage(identity);
     }
     if (source?.endpoint && !sameOrigin(source.endpoint) && Date.now() < deadline) {
       const identity = await this.readExternal(site, source, explicitToken);
-      if (identity?.userId || identity?.identityConflict) return identity;
+      if (identity?.userId || identity?.identityConflict) return reconcilePage(identity);
       partial ??= identity;
     }
     if (!explicitToken && site.authBootstrap && Date.now() < deadline) {
@@ -947,27 +1023,19 @@ export class SiteIdentityResolver {
           endpoints,
           'bootstrap',
         );
-        if (identity) return identity;
+        if (identity) return reconcilePage(identity);
       }
     }
-    if (options.serverOnly === true || explicitToken) return partial;
-    const visible = this.readPage(site);
-    if (!partial) return visible;
-    if (visible?.identityConflict) return visible;
-    if (visible?.userId) {
-      if (
-        (partial.username &&
-          visible.username &&
-          !identitiesEqual(partial.username, visible.username)) ||
-        (partial.email && visible.email && !identitiesEqual(partial.email, visible.email))
-      )
-        return {
-          source: 'visible',
-          identityConflict: `身份接口的登录名与页面用户 ID ${visible.userId} 所属账号不一致`,
-        };
-      return { ...partial, ...visible };
-    }
-    return partial;
+    if (sessionRejected && !partial)
+      return explicitToken
+        ? null
+        : {
+            source: 'api',
+            sessionRejected: true,
+            identityPending: '当前用户接口拒绝当前会话；不采用页面保留的旧身份',
+          };
+    if (partial) return reconcilePage(partial);
+    return options.serverOnly === true || explicitToken ? null : this.readPage(site);
   }
 }
 
