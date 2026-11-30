@@ -67,6 +67,7 @@ export const appRuntime = createUiModuleRuntime({
     'ko',
     'Ao',
     'jo',
+    'createSiteCheckinTypePatch',
     'Mo',
   ],
   publish(name, value) {
@@ -577,7 +578,11 @@ export const appRuntime = createUiModuleRuntime({
             ? `签到`
             : `登录与签到`;
     };
-    scope.Pa = function Pa(e) {
+    scope.Pa = function Pa(e, checkinMethod) {
+      if (checkinMethod === `relogin`)
+        return `本站已有退出设置。已登录时先退出，再用本账号登录。登录成功后，打开个人资料页确认身份，再点「结束学习」。学习会更新登录步骤和账号识别。保存后保留「退出再登录」方式。不用找签到按钮。不会保存账号或密码内容。`;
+      if (checkinMethod === `none`)
+        return `本站采用「登录即签到」。请手动登录。登录成功后，打开个人资料页确认身份，再点「结束学习」。不需要寻找签到按钮。保存后更新本站共用登录步骤和账号识别。不会保存这次输入的账号或密码内容。`;
       return e === `login`
         ? `本次请手动完成登录，再点「结束学习」。保存后更新本站共用登录配置，现有和新增账号使用各自凭据登录；不会保存这次输入的账号或密码内容。`
         : `本次请先手动登录，进入能显示当前账号的页面，再完成一次签到，最后点「结束学习」。保存后更新本站唯一的共用流程，现有和新增账号无需逐个学习；每个账号使用自己的凭据并确认自己的身份。`;
@@ -783,7 +788,39 @@ export const appRuntime = createUiModuleRuntime({
       let t = e.trim();
       return t.startsWith(`text=`) ? t.slice(5).trim() : t;
     };
-    scope.Mo = function Mo({ form: e, onChange: n }) {
+    scope.createSiteCheckinTypePatch = function createSiteCheckinTypePatch(site, selectedType) {
+      if (selectedType === `none`)
+        return {
+          method: `none`,
+          learnedLoginAsCheckin: !0,
+          learnedLoginAsCheckinSource: `explicit`,
+          workflowReplayDisabled: !0,
+        };
+      if (selectedType === `relogin`) {
+        const savedCheckin = site.checkin ?? {},
+          sitePreset = (0, scope.vn)(site.loginUrl)?.preset.checkin,
+          reloginPreset = sitePreset?.method === `relogin` ? sitePreset : {};
+        return {
+          ...reloginPreset,
+          ...savedCheckin,
+          method: `relogin`,
+          logoutApiUrl: savedCheckin.logoutApiUrl || reloginPreset.logoutApiUrl,
+          logoutMenuSelector: savedCheckin.logoutMenuSelector || reloginPreset.logoutMenuSelector,
+          logoutSelector: savedCheckin.logoutSelector || reloginPreset.logoutSelector,
+          logoutStorageKeys: savedCheckin.logoutStorageKeys ?? reloginPreset.logoutStorageKeys,
+          workflowReplayDisabled: !0,
+          learnedLoginAsCheckin: void 0,
+          learnedLoginAsCheckinSource: void 0,
+        };
+      }
+      return {
+        method: `auto`,
+        workflowReplayDisabled: !0,
+        learnedLoginAsCheckin: void 0,
+        learnedLoginAsCheckinSource: void 0,
+      };
+    };
+    scope.Mo = function Mo({ form: e, onChange: n, checkinTypeEditingDisabled = !1 }) {
       let r = (0, scope.mn)(e),
         i = e.checkin?.workflow,
         a = i !== void 0,
@@ -791,7 +828,9 @@ export const appRuntime = createUiModuleRuntime({
         s = Array.isArray(i?.steps) ? i.steps : [],
         c = Array.isArray(i?.route) ? i.route : [],
         l = !r && e.checkin?.method === `none`,
-        u = !r && !l && e.checkin?.method && e.checkin.method !== `auto`,
+        reloginCheckin = e.checkin?.method === `relogin`,
+        selectedCheckinType = reloginCheckin ? `relogin` : l ? `none` : `button`,
+        u = !r && !l && !reloginCheckin && e.checkin?.method && e.checkin.method !== `auto`,
         d = e.checkin?.claimText ?? ``,
         f = e.checkin?.claimMinLength ?? (e.checkin?.method === `claim` ? 10 : 0),
         p = d.trim().length,
@@ -802,6 +841,70 @@ export const appRuntime = createUiModuleRuntime({
         'aria-label': `签到设置`,
         className: `space-y-3`,
         children: [
+          (0, scope.W.jsx)(scope.Q, {
+            label: `签到类型`,
+            hint: checkinTypeEditingDisabled
+              ? `更改签到类型或退出设置前，请先结束或放弃本次学习`
+              : `本站账号共用。先保存签到类型，再开始学习。`,
+            children: (0, scope.W.jsxs)(`select`, {
+              'aria-label': `签到类型`,
+              className: scope.$,
+              disabled: checkinTypeEditingDisabled,
+              value: selectedCheckinType,
+              onChange: (event) => n((0, scope.createSiteCheckinTypePatch)(e, event.target.value)),
+              children: [
+                (0, scope.W.jsx)(`option`, { value: `button`, children: `点击签到按钮` }),
+                (0, scope.W.jsx)(`option`, { value: `none`, children: `登录即签到` }),
+                (0, scope.W.jsx)(`option`, { value: `relogin`, children: `退出再登录` }),
+              ],
+            }),
+          }),
+          reloginCheckin &&
+            (0, scope.W.jsxs)(`div`, {
+              className: `space-y-3`,
+              children: [
+                (0, scope.W.jsx)(`p`, {
+                  className: `text-[11px] leading-relaxed text-ink-800/60 dark:text-ink-100/50`,
+                  children: `填写退出接口或退出按钮选择器。学习会更新登录步骤，退出动作使用这里的设置。`,
+                }),
+                (0, scope.W.jsx)(scope.Q, {
+                  label: `退出接口`,
+                  hint: `填写本站退出接口，或在下方填写退出按钮选择器。`,
+                  children: (0, scope.W.jsx)(`input`, {
+                    'aria-label': `签到退出接口`,
+                    className: scope.$,
+                    disabled: checkinTypeEditingDisabled,
+                    placeholder: `/api/user/logout`,
+                    value: e.checkin.logoutApiUrl ?? ``,
+                    onChange: (event) => n({ logoutApiUrl: event.target.value }),
+                  }),
+                }),
+                (0, scope.W.jsx)(scope.Q, {
+                  label: `退出菜单选择器（可选）`,
+                  hint: `退出按钮藏在菜单中时填写。使用退出接口时可留空。`,
+                  children: (0, scope.W.jsx)(`input`, {
+                    'aria-label': `退出菜单选择器`,
+                    className: scope.$,
+                    disabled: checkinTypeEditingDisabled,
+                    placeholder: `.account-menu`,
+                    value: e.checkin.logoutMenuSelector ?? ``,
+                    onChange: (event) => n({ logoutMenuSelector: event.target.value }),
+                  }),
+                }),
+                (0, scope.W.jsx)(scope.Q, {
+                  label: `退出按钮选择器`,
+                  hint: `填写页面上退出按钮的位置。使用退出接口时可留空。`,
+                  children: (0, scope.W.jsx)(`input`, {
+                    'aria-label': `退出按钮选择器`,
+                    className: scope.$,
+                    disabled: checkinTypeEditingDisabled,
+                    placeholder: `text=退出登录`,
+                    value: e.checkin.logoutSelector ?? ``,
+                    onChange: (event) => n({ logoutSelector: event.target.value }),
+                  }),
+                }),
+              ],
+            }),
           (0, scope.W.jsxs)(`div`, {
             className: `space-y-2`,
             children: [
@@ -818,22 +921,26 @@ export const appRuntime = createUiModuleRuntime({
                       (0, scope.W.jsx)(scope.t, { className: `size-4 shrink-0` }),
                       r
                         ? `已学会本站流程，自动回放`
-                        : l
-                          ? `登录即签到（本站没有签到按钮）`
-                          : u
-                            ? `沿用本站已有的签到适配`
-                            : `自动识别签到`,
+                        : reloginCheckin
+                          ? `退出再登录`
+                          : l
+                            ? `登录即签到（本站没有签到按钮）`
+                            : u
+                              ? `沿用本站已有的签到适配`
+                              : `自动识别签到`,
                     ],
                   }),
                   (0, scope.W.jsx)(`p`, {
                     className: `mt-1.5 text-[11px] leading-relaxed text-ink-800/70 dark:text-ink-100/60`,
                     children: r
                       ? `按学习时记录的页面路线与操作顺序执行，遇到页面改版会自动兜底查找。`
-                      : l
-                        ? `登录成功后即视为完成签到，不再寻找签到按钮。`
-                        : u
-                          ? `沿用本站已有的按钮、接口或专用签到适配；不会套用学习记录。`
-                          : `在本站自动寻找签到入口与今日状态；学到流程后会自动改为回放。`,
+                      : reloginCheckin
+                        ? `使用本站退出设置退出，再重新登录并确认账号。不需要寻找签到按钮。`
+                        : l
+                          ? `登录成功后即视为完成签到，不再寻找签到按钮。`
+                          : u
+                            ? `沿用本站已有的按钮、接口或专用签到适配；不会套用学习记录。`
+                            : `在本站自动寻找签到入口与今日状态；学到流程后会自动改为回放。`,
                   }),
                   (0, scope.W.jsxs)(`ol`, {
                     className: `mt-2 space-y-2 text-[11px] leading-relaxed text-ink-800/75 dark:text-ink-100/70`,
@@ -857,18 +964,24 @@ export const appRuntime = createUiModuleRuntime({
                           (0, scope.W.jsx)(`br`, {}),
                           r
                             ? `按本站保存的页面路线与操作顺序执行，不使用其它站点的流程。`
-                            : l
-                              ? `登录成功后直接视为本次签到完成，不再执行额外的签到按钮或接口操作。`
-                              : u
-                                ? `沿用本站已有的按钮、接口或专用签到适配；不会自动套用学习记录。`
-                                : `按本站适配和当前页面寻找签到入口、按钮及今日状态，不执行旧学习记录。`,
+                            : reloginCheckin
+                              ? `使用本站退出设置退出，再重新登录并确认账号。`
+                              : l
+                                ? `登录成功后直接视为本次签到完成，不再执行额外的签到按钮或接口操作。`
+                                : u
+                                  ? `沿用本站已有的按钮、接口或专用签到适配；不会自动套用学习记录。`
+                                  : `按本站适配和当前页面寻找签到入口、按钮及今日状态，不执行旧学习记录。`,
                         ],
                       }),
                     ],
                   }),
                   (0, scope.W.jsx)(`p`, {
                     className: `mt-2 text-[11px] leading-relaxed text-ink-800/50 dark:text-ink-100/40`,
-                    children: `找不到入口时会滚动查找，遇到验证时先处理验证，当天已签到则按已完成收尾。「登录即签到」由你明确选择，未找到按钮不会自行切换。要更新本站共用流程，在任一账号旁点「学习本站流程」再演示一次即可。`,
+                    children: reloginCheckin
+                      ? `学习时先退出，再用本账号登录。打开个人资料页确认身份，最后点「结束学习」。退出动作沿用上面的设置。`
+                      : l
+                        ? `学习时完成登录。打开个人资料页确认身份，再点「结束学习」。不需要点击签到按钮。`
+                        : `找不到入口时会滚动查找，遇到验证时先处理验证，当天已签到则按已完成收尾。「登录即签到」由你明确选择，未找到按钮不会自行切换。要更新本站共用流程，在任一账号旁点「学习本站流程」再演示一次即可。`,
                   }),
                 ],
               }),
@@ -881,7 +994,13 @@ export const appRuntime = createUiModuleRuntime({
                 className: `flex items-center gap-1.5 text-xs font-medium text-ink-900 dark:text-ink-50`,
                 children: [
                   (0, scope.W.jsx)(scope.pe, { className: `size-3.5 shrink-0` }),
-                  a || r ? `已保存签到流程` : `还没有学习签到流程`,
+                  a || r
+                    ? `已保存签到流程`
+                    : reloginCheckin
+                      ? `退出再登录的学习内容`
+                      : l
+                        ? `登录即签到的学习内容`
+                        : `还没有学习签到流程`,
                   a &&
                     !r &&
                     (0, scope.W.jsx)(`span`, {
@@ -898,7 +1017,11 @@ export const appRuntime = createUiModuleRuntime({
                 className: `mt-1.5 text-[11px] leading-relaxed text-ink-800/60 dark:text-ink-100/50`,
                 children: a
                   ? `任一账号重新学习都会更新本站共用流程，其他账号下次执行直接使用新流程。新增账号只需使用自己的凭据正常登录并确认身份，无需重新学习；也可切回自动识别，保留记录但不执行。`
-                  : `本站尚未录制时可以使用自动识别。需要录制时，在任一账号旁点「学习本站流程」，手动登录并完成一次签到后保存；本站其他账号无需重复学习。`,
+                  : reloginCheckin
+                    ? `在任一账号旁点「学习本站流程」。先退出，再登录并确认账号，最后点「结束学习」。学习只更新登录步骤和账号识别，保留退出设置。`
+                    : l
+                      ? `在任一账号旁点「学习本站流程」。登录成功后确认账号，再点「结束学习」。本站其他账号共用登录步骤，各自使用自己的凭据。`
+                      : `本站尚未录制时可以使用自动识别。需要录制时，在任一账号旁点「学习本站流程」，手动登录并完成一次签到后保存；本站其他账号无需重复学习。`,
               }),
               a &&
                 (0, scope.W.jsx)(`div`, {

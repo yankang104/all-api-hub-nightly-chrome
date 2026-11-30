@@ -3080,18 +3080,18 @@
     function zm(e, t) {
       return (0, __contentScope.sm)(e) ? t === `login` ? `请登录` : t === `profile` ? `已检测到登录成功，请前往能显示当前账号的页面` : t === `checkin` ? `请完成一次签到` : `已录到签到动作` : t === `done` ? `已录到登录动作` : `请登录`;
     }
-    function Bm(e) {
-      let t = e.kind === `login`, n = t ? 2 : 4, r = t ? e.stage === `done` ? 2 : 1 : e.stage === `login` ? 1 : e.stage === `profile` ? 2 : e.stage === `checkin` ? 3 : 4, i = __contentScope.Mm[r - 1] ?? ``, a = e.stage === `done`, o = t ? __contentScope.Rm[e.stage] : __contentScope.Im[e.stage], s = (t ? __contentScope.Pm : __contentScope.Nm).map((e2, t2) => ({
+    function Bm(e, checkinMethod) {
+      let reloginLearning = checkinMethod === `relogin`, loginAsCheckinLearning = checkinMethod === `none`, t = e.kind === `login` || loginAsCheckinLearning, n = t ? 2 : 4, r = t ? (loginAsCheckinLearning ? e.login && e.signedIn : e.stage === `done`) ? 2 : 1 : e.stage === `login` ? 1 : e.stage === `profile` ? 2 : e.stage === `checkin` ? 3 : 4, i = __contentScope.Mm[r - 1] ?? ``, a = e.stage === `done`, o = t ? __contentScope.Rm[e.stage] : __contentScope.Im[e.stage], s = (t ? __contentScope.Pm : __contentScope.Nm).map((e2, t2) => ({
         label: e2,
         state: t2 + 1 < r ? `done` : t2 + 1 === r ? `current` : `todo`
       }));
       return {
         step: r,
         total: n,
-        title: `${i} ${(0, __contentScope.zm)(e.kind, e.stage)}${a ? `，可以点「结束学习」了` : ``}`,
-        hint: !t && e.loginAsCheckinAvailable ? `${o}；${__contentScope.Lm}` : o,
+        title: reloginLearning ? a ? `已录到登录动作，请确认账号身份后结束学习` : `请退出后，用本账号登录` : loginAsCheckinLearning ? `登录即签到：登录成功并确认账号后，点「结束学习」` : `${i} ${(0, __contentScope.zm)(e.kind, e.stage)}${a ? `，可以点「结束学习」了` : ``}`,
+        hint: reloginLearning ? `已登录时先退出。再用本账号登录。登录成功后，打开个人资料页确认身份。最后点「结束学习」。退出是本次学习的正常步骤。保留「退出再登录」方式。` : loginAsCheckinLearning ? `手动登录后，打开个人资料页确认当前账号，再点「结束学习」。本站已设为「登录即签到」，不用找签到按钮。` : !t && e.loginAsCheckinAvailable ? `${o}；${__contentScope.Lm}` : o,
         steps: s,
-        ...e.logout ? { warning: __contentScope.Fm } : {}
+        ...e.logout && !reloginLearning ? { warning: __contentScope.Fm } : {}
       };
     }
     function vh(e) {
@@ -3533,9 +3533,9 @@
       };
     }
     function Rg(e = {}) {
-      let t = e.doc ?? document, n = e.canRender ?? __contentScope.Pg, r = `checkin`, i = [], a = null, identityController, identityStatus = "自动查找当前用户的身份，也可点选页面中的身份字段", identityPicking = null;
+      let t = e.doc ?? document, n = e.canRender ?? __contentScope.Pg, r = `checkin`, i = [], a = null, checkinMethod, identityController, identityStatus = "自动查找当前用户的身份，也可点选页面中的身份字段", identityPicking = null;
       function o() {
-        return (0, __contentScope.Bm)((0, __contentScope.jm)(i, r));
+        return (0, __contentScope.Bm)((0, __contentScope.jm)(i, r), checkinMethod);
       }
       function s() {
         if (!n()) return null;
@@ -3547,7 +3547,7 @@
       }
       return {
         begin(e2) {
-          r = e2.kind ?? `checkin`, i = [...e2.events], s()?.update(o());
+          r = e2.kind ?? `checkin`, checkinMethod = e2.checkinMethod, i = [...e2.events], s()?.update(o());
         },
         push(e2) {
           i.push(e2), s()?.update(o());
@@ -4151,11 +4151,11 @@
                 this.isPersonal = (e2) => !__contentScope.xh.test(e2 ?? ``) && t(e2);
               }
               attach() {
-                this.attached || (this.attached = true, document.addEventListener(`click`, this.onClick, true), document.addEventListener(`contextmenu`, this.onContextMenu, true), document.addEventListener(`input`, this.onInput, true), document.addEventListener(`change`, this.onInput, true), document.addEventListener(`keydown`, this.onKeyDown, true), document.addEventListener(`submit`, this.onSubmit, true), document.addEventListener(`pointerdown`, this.onPointerDown, true), document.addEventListener(`pointerup`, this.onPointerUp, true), document.addEventListener(`mousedown`, this.onPointerDown, true), document.addEventListener(`mouseup`, this.onPointerUp, true), document.addEventListener(`scroll`, this.onScroll, true), window.addEventListener(`scroll`, this.onScroll, true), window.addEventListener(`popstate`, this.recordNavigation), window.addEventListener(`hashchange`, this.recordNavigation), this.restoreHistory.push(this.wrap(`pushState`), this.wrap(`replaceState`)), this.navigationTimer = setInterval(this.recordNavigation, 200), this.recordNavigation());
+                this.attached || (this.attached = true, document.addEventListener(`click`, this.onClick, true), document.addEventListener(`contextmenu`, this.onContextMenu, true), document.addEventListener(`input`, this.onInput, true), document.addEventListener(`change`, this.onInput, true), document.addEventListener(`keydown`, this.onKeyDown, true), document.addEventListener(`submit`, this.onSubmit, true), document.addEventListener(`visibilitychange`, this.onVisibilityChange), document.addEventListener(`pointerdown`, this.onPointerDown, true), document.addEventListener(`pointerup`, this.onPointerUp, true), document.addEventListener(`mousedown`, this.onPointerDown, true), document.addEventListener(`mouseup`, this.onPointerUp, true), document.addEventListener(`scroll`, this.onScroll, true), window.addEventListener(`scroll`, this.onScroll, true), window.addEventListener(`popstate`, this.recordNavigation), window.addEventListener(`hashchange`, this.recordNavigation), window.addEventListener(`pagehide`, this.onPageHide), this.restoreHistory.push(this.wrap(`pushState`), this.wrap(`replaceState`)), this.navigationTimer = setInterval(this.recordNavigation, 200), this.recordNavigation());
               }
               detach() {
                 if (this.attached) {
-                  this.flushPending(), this.attached = false, this.navigationTimer && clearInterval(this.navigationTimer), this.navigationTimer = null, document.removeEventListener(`click`, this.onClick, true), document.removeEventListener(`contextmenu`, this.onContextMenu, true), document.removeEventListener(`input`, this.onInput, true), document.removeEventListener(`change`, this.onInput, true), document.removeEventListener(`keydown`, this.onKeyDown, true), document.removeEventListener(`submit`, this.onSubmit, true), document.removeEventListener(`pointerdown`, this.onPointerDown, true), document.removeEventListener(`pointerup`, this.onPointerUp, true), document.removeEventListener(`mousedown`, this.onPointerDown, true), document.removeEventListener(`mouseup`, this.onPointerUp, true), document.removeEventListener(`scroll`, this.onScroll, true), window.removeEventListener(`scroll`, this.onScroll, true), window.removeEventListener(`popstate`, this.recordNavigation), window.removeEventListener(`hashchange`, this.recordNavigation);
+                  this.flushPending(), this.attached = false, this.navigationTimer && clearInterval(this.navigationTimer), this.navigationTimer = null, document.removeEventListener(`click`, this.onClick, true), document.removeEventListener(`contextmenu`, this.onContextMenu, true), document.removeEventListener(`input`, this.onInput, true), document.removeEventListener(`change`, this.onInput, true), document.removeEventListener(`keydown`, this.onKeyDown, true), document.removeEventListener(`submit`, this.onSubmit, true), document.removeEventListener(`visibilitychange`, this.onVisibilityChange), document.removeEventListener(`pointerdown`, this.onPointerDown, true), document.removeEventListener(`pointerup`, this.onPointerUp, true), document.removeEventListener(`mousedown`, this.onPointerDown, true), document.removeEventListener(`mouseup`, this.onPointerUp, true), document.removeEventListener(`scroll`, this.onScroll, true), window.removeEventListener(`scroll`, this.onScroll, true), window.removeEventListener(`popstate`, this.recordNavigation), window.removeEventListener(`hashchange`, this.recordNavigation), window.removeEventListener(`pagehide`, this.onPageHide);
                   for (let e of this.restoreHistory) e();
                   this.restoreHistory.length = 0;
                 }
@@ -4174,6 +4174,12 @@
                 this.pendingFill = null, t && (t.timer && clearTimeout(t.timer), this.emitFill(t, true)), this.flushScroll();
                 for (let t2 of e) t2();
               }
+              onPageHide = () => {
+                this.flushPending();
+              };
+              onVisibilityChange = () => {
+                if (document.visibilityState === `hidden`) this.flushPending();
+              };
               onScroll = (e) => {
                 this.attached && (this.recordNavigation(), this.pendingScroll = (0, __contentScope.Lh)(
                   e.target instanceof HTMLElement ? e.target : void 0
@@ -4290,8 +4296,8 @@
               }
               recordLoginSubmission(password, key) {
                 const path = (0, __contentScope.bg)(), at = Date.now();
-                if (!this.rememberLoginSubmission(password, path, at)) return;
                 this.flushPending();
+                if (!this.rememberLoginSubmission(password, path, at)) return;
                 this.onEvent({
                   type: `fill`,
                   selector: (0, __contentScope._g)(password, this.isPersonal),
@@ -4434,8 +4440,10 @@
                 let i = r ? (0, __contentScope.xg)(r) : void 0, a = (0, __contentScope.bg)(), o = (0, __contentScope._g)(n, this.isPersonal), s = (0, __contentScope.yg)(n), lotteryAction = this.learningKind !== `login` && describeLotteryClick(n, s, a, __contentScope.Eg), c = this.fused || this.learningKind === `login` ? (0, __contentScope.Mg)(n, (0, __contentScope.vg)(n), i, this.passwordSeen) : void 0, l = Date.now(), u = this.learningKind === `login` ? [] : (0, __contentScope.qh)(), lotteryBefore = lotteryAction ? snapshotLotteryResults(document, __contentScope.Kh) : null, d = this.takeScroll(), f = (0, __contentScope.Lh)(n), p = (0, __contentScope.Bh)(
                   (0, __contentScope.Vh)(f.scrolled ? f : d?.pageY ? d : f)
                 ), m = (0, __contentScope.hg)(n, e.clientX, e.clientY), h = this.pointerUp?.holdMs ?? (this.pointerDown ? l - this.pointerDown.at : void 0), g;
-                if (c === `submit` && !lotteryAction && !this.rememberLoginSubmission(n, a, l))
-                  return;
+                if (c === `submit` && !lotteryAction) {
+                  this.flushPending();
+                  if (!this.rememberLoginSubmission(n, a, l)) return;
+                }
                 e.detail >= 2 ? g = `double` : e.button === 2 ? g = `right` : h !== void 0 && h >= 500 && (g = `long-press`);
                 let _ = this.takePendingKey(n), v = (0, __contentScope.gg)(n);
                 if (lotteryAction) this.lotteryActionAt = l;

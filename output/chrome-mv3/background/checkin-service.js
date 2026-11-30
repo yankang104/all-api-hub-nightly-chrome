@@ -5863,18 +5863,18 @@
   function cd(e2, t) {
     return ku(e2) ? t === `login` ? `请登录` : t === `profile` ? `已检测到登录成功，请前往能显示当前账号的页面` : t === `checkin` ? `请完成一次签到` : `已录到签到动作` : t === `done` ? `已录到登录动作` : `请登录`;
   }
-  function ld(e2) {
-    let t = e2.kind === `login`, n = t ? 2 : 4, r = t ? e2.stage === `done` ? 2 : 1 : e2.stage === `login` ? 1 : e2.stage === `profile` ? 2 : e2.stage === `checkin` ? 3 : 4, i = bgLearningState.td[r - 1] ?? ``, a = e2.stage === `done`, o = t ? bgLearningState.sd[e2.stage] : bgLearningState.ad[e2.stage], s2 = (t ? bgLearningState.rd : bgLearningState.nd).map((e3, t2) => ({
+  function ld(e2, checkinMethod) {
+    let loginAsCheckinLearning = checkinMethod === `none`, t = e2.kind === `login` || loginAsCheckinLearning, n = t ? 2 : 4, r = t ? (loginAsCheckinLearning ? e2.login && e2.signedIn : e2.stage === `done`) ? 2 : 1 : e2.stage === `login` ? 1 : e2.stage === `profile` ? 2 : e2.stage === `checkin` ? 3 : 4, i = bgLearningState.td[r - 1] ?? ``, a = e2.stage === `done`, o = t ? bgLearningState.sd[e2.stage] : bgLearningState.ad[e2.stage], s2 = (t ? bgLearningState.rd : bgLearningState.nd).map((e3, t2) => ({
       label: e3,
       state: t2 + 1 < r ? `done` : t2 + 1 === r ? `current` : `todo`
     }));
     return {
       step: r,
       total: n,
-      title: `${i} ${cd(e2.kind, e2.stage)}${a ? `，可以点「结束学习」了` : ``}`,
-      hint: !t && e2.loginAsCheckinAvailable ? `${o}；${bgLearningState.od}` : o,
+      title: loginAsCheckinLearning ? `登录即签到：登录成功并确认账号后，点「结束学习」` : `${i} ${cd(e2.kind, e2.stage)}${a ? `，可以点「结束学习」了` : ``}`,
+      hint: checkinMethod === `relogin` ? `已登录时先退出，再用本账号登录。登录成功后打开个人资料页确认身份，再点「结束学习」。不用找签到按钮。` : loginAsCheckinLearning ? `手动登录后，打开个人资料页确认当前账号，再点「结束学习」。本站已设为「登录即签到」，不用找签到按钮。` : !t && e2.loginAsCheckinAvailable ? `${o}；${bgLearningState.od}` : o,
       steps: s2,
-      ...e2.logout ? { warning: bgLearningState.id } : {}
+      ...e2.logout && checkinMethod !== `relogin` ? { warning: bgLearningState.id } : {}
     };
   }
   function Id(e2) {
@@ -7281,11 +7281,13 @@
         }), await bgCheckinState.Pp(m).catch(() => {
         }), { ok: false, error: `学习页面加载失败：${e3 instanceof Error ? e3.message : String(e3)}` };
       }
+    const checkinMethod = u.checkin?.method ?? `auto`, learningKind = checkinMethod === `relogin` ? `login` : i ?? `checkin`;
     let _ = {
       runId: bgPlatformState.createPrefixedId(`learn`),
       accountId: e2,
       siteId: u.id,
-      kind: i ?? `checkin`,
+      kind: learningKind,
+      checkinMethod,
       tabId: m,
       createdAt: Date.now(),
       events: [],
@@ -7311,7 +7313,9 @@
     }
     return y && await Rm(m, _, v), y ? {
       ok: true,
-      feature: { learning: { active: true, eventCount: 0, tabId: m, kind: i ?? `checkin` } }
+      feature: {
+        learning: { active: true, eventCount: 0, tabId: m, kind: learningKind, checkinMethod }
+      }
     } : (await Vm(_), { ok: false, error: `学习页面尚未准备好，未开始录制；请等待页面加载完成后重试` });
   }
   async function Lm(e2, t) {
@@ -7333,6 +7337,13 @@
     for (let n2 of r)
       (await chrome.tabs.sendMessage(e2, { type: `LEARN_MODE`, learning: t }, { frameId: n2 }).catch(() => void 0))?.ok === true && (i = true);
     return i;
+  }
+  async function resumeLearningNavigation(tabId, url) {
+    const learningSession = await bgPlatformState.n.get(bgLearningState.a(tabId), null);
+    if (!learningSession) return false;
+    const siteOrigin = await Pm(learningSession);
+    if (!rp(url, siteOrigin)) return false;
+    return Rm(tabId, learningSession, siteOrigin);
   }
   async function zm(e2, t) {
     let n = await chrome.tabs.sendMessage(e2, { type: `FLUSH_LEARNING`, runId: t }, { frameId: 0 }).catch(() => ({
@@ -7399,8 +7410,9 @@
           tabId: e3.tabId,
           eventCount: e3.events.length,
           kind: e3.kind ?? `checkin`,
+          checkinMethod: e3.checkinMethod,
           active: true,
-          guide: ld($u(e3.events, e3.kind ?? `checkin`)),
+          guide: ld($u(e3.events, e3.kind ?? `checkin`), e3.checkinMethod),
           ...ed(e3.events, e3.kind ?? `checkin`) ? { loginAsCheckinAvailable: true } : {},
           ...e3.preview ? { preview: e3.preview } : {}
         }))
@@ -7915,6 +7927,7 @@
   var learningService = Object.freeze({
     toggle: (...args) => Im(...args),
     cancel: (...args) => Um(...args),
+    resumeNavigation: (tabId, url) => bgPlatformState.X(() => resumeLearningNavigation(tabId, url)),
     getState: (...args) => Hm(...args),
     recordEvent: (...args) => Wm(...args),
     recordIdentity: (...args) => recordLearningIdentity(...args),
@@ -9933,15 +9946,12 @@
       case `GET_TASK`: {
         let e3 = i.tab?.id;
         if (e3 == null) return { ok: true, task: null };
-        if (!bgProxiesState.Xn(i.frameId)) {
-          let t2 = await bgPlatformState.n.get(bgLearningState.a(e3), null);
-          return t2 && await bgLearningState.Fm(t2, i) ? { ok: true, task: null, feature: { learningSession: t2 } } : { ok: true, task: null };
-        }
+        const learningSession = await bgPlatformState.n.get(bgLearningState.a(e3), null);
+        if (learningSession)
+          return await bgLearningState.Fm(learningSession, i) ? { ok: true, task: null, feature: { learningSession } } : { ok: true, task: null };
+        if (!bgProxiesState.Xn(i.frameId)) return { ok: true, task: null };
         let t = await bgCheckinState.V.get(e3);
-        if (!t?.runId) {
-          let t2 = await bgPlatformState.n.get(bgLearningState.a(e3), null);
-          return t2 && await bgLearningState.Fm(t2, i) ? { ok: true, task: null, feature: { learningSession: t2 } } : { ok: true, task: await wm(e3, i.url ?? i.tab?.url, i.tab?.openerTabId) };
-        }
+        if (!t?.runId) return { ok: true, task: await wm(e3, i.url ?? i.tab?.url, i.tab?.openerTabId) };
         if (!await manualWaitLeaseActive(t)) {
           await Mh({
             tabId: e3,
@@ -14471,8 +14481,11 @@
               let r = await bgCheckinState.V.get(n);
               r?.runId && (await bgCheckinState.H.remember(t, n), bgCheckinState.Jo(r, e2.url ?? `about:blank`) ? await bgCheckinState.sm(t, e2.url ?? `about:blank`, n) : bgCheckinState.Wo(r) && r.usesExtensionProxy && e2.url && bgCheckinState.Ko(r, e2.url) && await bgCheckinState.fm(t, n, bgCheckinState.Go(r, e2.url)));
             })();
-          }), chrome.tabs.onUpdated.addListener((e2, t, n) => {
-            (t.status === `loading` || t.url) && bgCheckinState.sm(e2, t.url ?? n.url, n.openerTabId);
+          }), chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
+            const pageUrl = changeInfo.url ?? tab.url;
+            (changeInfo.status === `loading` || changeInfo.url) && bgCheckinState.sm(tabId, pageUrl, tab.openerTabId);
+            if (changeInfo.status === `complete`)
+              return learningService.resumeNavigation(tabId, pageUrl);
           }), chrome.action.onClicked.addListener(() => {
             (async () => {
               await bgEntryState.Qp, await bgPlatformState.t.get(bgPlatformState.r.launchMode, `sidepanel`) === `tab` && await chrome.runtime.openOptionsPage();

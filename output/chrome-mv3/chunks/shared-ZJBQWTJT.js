@@ -123,254 +123,169 @@ var sharedUiRuntime = createUiModuleRuntime({
       });
     };
     scope.Om = function Om({
-      view: e,
-      onViewChange: t,
-      search: n,
-      onSearchChange: i,
-      status: a,
-      children: o,
-      shellVisible: s = true
+      view,
+      onViewChange,
+      search,
+      onSearchChange,
+      status,
+      children,
+      shellVisible = true
     }) {
-      if (!s) return (0, scope.O.jsx)(scope.O.Fragment, { children: o });
-      let c2 = e === `settings` ? `设置` : scope.Dm.find((t2) => t2.id === e)?.label ?? `总览`;
+      if (!shellVisible) return (0, scope.O.jsx)(scope.O.Fragment, { children });
+      const navigationItems = [...scope.Dm, { id: `settings`, label: `设置`, icon: scope.T }];
       return (0, scope.O.jsxs)(`div`, {
-        className: `flex min-h-screen bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-50`,
+        className: `aah-academic-shell min-h-screen text-slate-900 dark:text-slate-50`,
         children: [
           (0, scope.O.jsx)(`a`, {
             href: `#main-content`,
             className: `fixed left-1/2 top-2 z-[70] -translate-x-1/2 -translate-y-[180%] rounded-lg bg-ink-900 px-3.5 py-2 text-xs font-semibold text-white shadow-lg transition-transform focus-visible:translate-y-0 dark:bg-white dark:text-ink-900`,
             children: `跳到主要内容`
           }),
-          (0, scope.O.jsxs)(`aside`, {
-            "aria-label": `侧边导航`,
-            className: `sticky top-0 z-20 flex h-screen w-[68px] shrink-0 flex-col border-r border-slate-200 bg-white px-2 py-4 lg:w-[228px] lg:px-3 dark:border-slate-800 dark:bg-slate-950`,
+          (0, scope.O.jsxs)(`header`, {
+            className: `aah-academic-topbar sticky top-0 z-20 flex flex-wrap items-center border-b border-slate-200 dark:border-slate-800`,
             children: [
               (0, scope.O.jsxs)(`div`, {
-                className: `mb-5 flex items-center gap-2.5 px-1 lg:px-2`,
+                className: `aah-academic-brand flex shrink-0 items-center gap-2.5`,
                 children: [
                   (0, scope.O.jsx)(`span`, {
-                    className: `grid size-9 shrink-0 place-items-center rounded-lg bg-blue-600 text-white shadow-sm shadow-blue-600/25`,
+                    className: `aah-academic-brand-mark grid size-9 shrink-0 place-items-center rounded-lg text-white`,
                     "aria-hidden": `true`,
                     children: (0, scope.O.jsx)(scope.w, { className: `size-4`, strokeWidth: 2.5 })
                   }),
                   (0, scope.O.jsxs)(`span`, {
-                    className: `hidden min-w-0 lg:block`,
+                    className: `aah-academic-brand-copy min-w-0`,
                     children: [
                       (0, scope.O.jsx)(`strong`, {
-                        className: `block truncate text-sm font-bold tracking-tight`,
-                        children: `签到管理台`
+                        className: `block truncate text-sm font-semibold tracking-tight`,
+                        children: `自助签到中转站`
                       }),
-                      (0, scope.O.jsx)(`span`, {
-                        className: `block truncate text-[10px] text-ink-800/50 dark:text-ink-100/45`,
-                        children: `Nightly workspace`
+                      (0, scope.O.jsxs)(`small`, {
+                        title: status.version,
+                        className: `block text-[10px] text-ink-800/50 dark:text-ink-100/45`,
+                        children: [`API HUB · v`, status.version]
                       })
                     ]
                   })
                 ]
               }),
-              (0, scope.O.jsx)(`p`, {
-                className: `mb-2 hidden px-2 text-[10px] font-semibold uppercase tracking-wider text-ink-800/35 lg:block dark:text-ink-100/30`,
-                children: `工作台`
-              }),
               (0, scope.O.jsx)(`nav`, {
-                className: `flex flex-col gap-1`,
+                className: `aah-academic-navigation flex min-w-0 items-center`,
                 "aria-label": `主导航`,
-                children: scope.Dm.map(({ id: n2, label: r, icon: i2 }) => {
-                  let o2 = e === n2;
-                  return (0, scope.O.jsxs)(
+                children: navigationItems.map(
+                  ({ id: viewId, label, icon: NavigationIcon }) => (0, scope.O.jsxs)(
                     `button`,
                     {
                       type: `button`,
-                      "aria-current": o2 ? `page` : void 0,
-                      "aria-label": r,
-                      title: r,
-                      onClick: () => t(n2),
-                      className: (0, scope.$)(
-                        `relative flex h-9 w-full items-center justify-center gap-2.5 rounded-lg text-xs font-medium transition-colors lg:justify-start lg:px-2.5`,
-                        o2 ? `bg-blue-50 text-blue-700 dark:bg-blue-950/40 dark:text-blue-300` : `text-ink-800/60 hover:bg-slate-100 hover:text-ink-900 dark:text-ink-100/55 dark:hover:bg-slate-900 dark:hover:text-ink-50`
-                      ),
+                      "aria-current": view === viewId ? `page` : void 0,
+                      "aria-label": label,
+                      title: label,
+                      onClick: () => onViewChange(viewId),
+                      className: `aah-academic-nav-button inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap text-xs font-medium transition-colors`,
                       children: [
-                        o2 && (0, scope.O.jsx)(`span`, {
-                          "aria-hidden": `true`,
-                          className: `absolute left-0 top-1/2 h-4 w-[3px] -translate-y-1/2 rounded-r bg-blue-600`
-                        }),
-                        (0, scope.O.jsx)(i2, { className: `size-4 shrink-0` }),
-                        (0, scope.O.jsx)(`span`, {
-                          className: `hidden truncate lg:block`,
-                          children: r
-                        }),
-                        n2 === `records` && a.done > 0 && (0, scope.O.jsx)(`em`, {
-                          className: `ml-auto hidden rounded bg-slate-100 px-1.5 py-0.5 text-[9px] font-bold not-italic text-ink-800/55 lg:block dark:bg-slate-800 dark:text-ink-100/50`,
-                          children: a.done
-                        })
+                        (0, scope.O.jsx)(NavigationIcon, { className: `size-3.5 shrink-0` }),
+                        (0, scope.O.jsx)(`span`, { children: label })
                       ]
                     },
-                    n2
-                  );
-                })
+                    viewId
+                  )
+                )
               }),
-              (0, scope.O.jsx)(`div`, { className: `flex-1` }),
-              (0, scope.O.jsx)(`nav`, {
-                className: `mt-4 flex flex-col gap-1`,
-                "aria-label": `系统导航`,
-                children: (0, scope.O.jsxs)(`button`, {
-                  type: `button`,
-                  "aria-current": e === `settings` ? `page` : void 0,
-                  "aria-label": `设置`,
-                  title: `设置`,
-                  onClick: () => t(`settings`),
-                  className: (0, scope.$)(
-                    `flex h-9 w-full items-center justify-center gap-2.5 rounded-lg text-xs font-medium transition-colors lg:justify-start lg:px-2.5`,
-                    e === `settings` ? `bg-blue-50 text-blue-700 dark:bg-blue-950/40 dark:text-blue-300` : `text-ink-800/60 hover:bg-slate-100 hover:text-ink-900 dark:text-ink-100/55 dark:hover:bg-slate-900`
-                  ),
-                  children: [
-                    (0, scope.O.jsx)(scope.T, { className: `size-4 shrink-0` }),
-                    (0, scope.O.jsx)(`span`, {
-                      className: `hidden truncate lg:block`,
-                      children: `设置`
-                    })
-                  ]
-                })
+              (0, scope.O.jsxs)(`label`, {
+                className: `aah-academic-search relative flex min-w-0 items-center`,
+                children: [
+                  (0, scope.O.jsx)(scope.d, {
+                    "aria-hidden": `true`,
+                    className: `pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-ink-800/35 dark:text-ink-100/35`
+                  }),
+                  (0, scope.O.jsx)(`input`, {
+                    value: search,
+                    onChange: (event) => onSearchChange(event.target.value),
+                    placeholder: `搜索站点、账号或备注`,
+                    "aria-label": `搜索站点、账号或备注`,
+                    className: `h-9 w-full rounded-lg border border-black/8 bg-white pl-8 pr-3 text-[11px] text-ink-900 outline-none placeholder:text-ink-800/35 focus:border-brand-500/50 focus:ring-2 focus:ring-brand-500/15 dark:border-white/10 dark:bg-slate-900 dark:text-ink-50`
+                  })
+                ]
               }),
               (0, scope.O.jsxs)(`div`, {
-                className: `mt-3 flex items-center justify-center gap-2 rounded-lg border border-slate-200 px-2 py-2 text-[10px] text-ink-800/50 lg:justify-start dark:border-slate-800 dark:text-ink-100/45`,
+                className: `aah-academic-header-status flex items-center gap-1.5`,
                 children: [
-                  (0, scope.O.jsx)(`span`, {
-                    "aria-hidden": `true`,
-                    className: `size-1.5 shrink-0 rounded-full bg-mint-500`
+                  status.running > 0 && (0, scope.O.jsxs)(`span`, {
+                    className: `inline-flex items-center gap-1 rounded-full bg-blue-50 px-2 py-1 text-[10px] font-semibold text-blue-700 dark:bg-blue-950/40 dark:text-blue-300`,
+                    children: [
+                      (0, scope.O.jsx)(scope.Ju, {
+                        className: `size-2.5`,
+                        "aria-hidden": `true`
+                      }),
+                      `执行中 `,
+                      status.running
+                    ]
                   }),
-                  (0, scope.O.jsx)(`span`, {
-                    className: `hidden truncate lg:block`,
-                    children: `后台服务正常`
+                  status.attention > 0 && (0, scope.O.jsxs)(`span`, {
+                    className: `inline-flex items-center gap-1 rounded-full bg-cyan-50 px-2 py-1 text-[10px] font-semibold text-cyan-700 dark:bg-cyan-950/40 dark:text-cyan-300`,
+                    children: [
+                      (0, scope.O.jsx)(scope._, {
+                        className: `size-2.5`,
+                        "aria-hidden": `true`
+                      }),
+                      `需处理 `,
+                      status.attention
+                    ]
                   }),
                   (0, scope.O.jsxs)(`span`, {
-                    className: `ml-auto hidden shrink-0 lg:block`,
-                    children: [`v`, a.version]
+                    className: `inline-flex items-center gap-1 rounded-full bg-mint-50 px-2 py-1 text-[10px] font-semibold text-mint-700 dark:bg-mint-600/15 dark:text-mint-300`,
+                    children: [
+                      (0, scope.O.jsx)(scope.r, {
+                        className: `size-2.5`,
+                        "aria-hidden": `true`
+                      }),
+                      status.done,
+                      `/`,
+                      status.total
+                    ]
                   })
                 ]
               })
             ]
           }),
-          (0, scope.O.jsxs)(`div`, {
-            className: `flex min-w-0 flex-1 flex-col`,
-            children: [
-              (0, scope.O.jsxs)(`header`, {
-                className: `sticky top-0 z-10 flex flex-wrap items-center gap-3 border-b border-slate-200 bg-white/85 px-4 py-3 backdrop-blur lg:px-6 dark:border-slate-800 dark:bg-slate-950/85`,
-                children: [
-                  (0, scope.O.jsxs)(`nav`, {
-                    "aria-label": `面包屑`,
-                    className: `flex items-center gap-2 text-[11px] text-ink-800/45 dark:text-ink-100/40`,
-                    children: [
-                      (0, scope.O.jsx)(`span`, { children: `工作台` }),
-                      (0, scope.O.jsx)(`span`, { "aria-hidden": `true`, children: `/` }),
-                      (0, scope.O.jsx)(`strong`, {
-                        className: `font-semibold text-ink-900 dark:text-ink-50`,
-                        children: c2
-                      })
-                    ]
-                  }),
-                  (0, scope.O.jsxs)(`label`, {
-                    className: `relative order-last w-full min-w-0 flex-1 lg:order-none lg:ml-auto lg:w-auto lg:max-w-sm lg:flex-none`,
-                    children: [
-                      (0, scope.O.jsx)(scope.d, {
-                        "aria-hidden": `true`,
-                        className: `pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-ink-800/35 dark:text-ink-100/35`
-                      }),
-                      (0, scope.O.jsx)(`input`, {
-                        value: n,
-                        onChange: (e2) => i(e2.target.value),
-                        placeholder: `搜索站点、账号或备注`,
-                        "aria-label": `搜索站点、账号或备注`,
-                        className: `h-9 w-full rounded-lg border border-black/8 bg-slate-50 pr-16 pl-8 text-[11px] text-ink-900 outline-none placeholder:text-ink-800/35 focus:border-brand-500/50 focus:ring-2 focus:ring-brand-500/15 dark:border-white/10 dark:bg-slate-900 dark:text-ink-50`
-                      }),
-                      (0, scope.O.jsxs)(`kbd`, {
-                        className: `pointer-events-none absolute right-2 top-1/2 flex -translate-y-1/2 items-center gap-0.5 rounded border border-slate-200 bg-white px-1.5 py-0.5 text-[9px] text-ink-800/45 dark:border-slate-700 dark:bg-slate-800 dark:text-ink-100/40`,
-                        children: [(0, scope.O.jsx)(scope.D, { className: `size-2.5` }), `K`]
-                      })
-                    ]
-                  }),
-                  (0, scope.O.jsxs)(`div`, {
-                    className: `ml-auto flex items-center gap-1.5 lg:ml-0`,
-                    children: [
-                      a.running > 0 && (0, scope.O.jsxs)(`span`, {
-                        className: `inline-flex items-center gap-1 rounded-full bg-blue-50 px-2 py-1 text-[10px] font-bold text-blue-700 dark:bg-blue-950/40 dark:text-blue-300`,
-                        children: [
-                          (0, scope.O.jsx)(scope.Ju, {
-                            className: `size-2.5`,
-                            "aria-hidden": `true`
-                          }),
-                          `执行中 `,
-                          a.running
-                        ]
-                      }),
-                      a.attention > 0 && (0, scope.O.jsxs)(`span`, {
-                        className: `inline-flex items-center gap-1 rounded-full bg-cyan-50 px-2 py-1 text-[10px] font-bold text-cyan-700 dark:bg-cyan-950/40 dark:text-cyan-300`,
-                        children: [
-                          (0, scope.O.jsx)(scope._, {
-                            className: `size-2.5`,
-                            "aria-hidden": `true`
-                          }),
-                          `需处理 `,
-                          a.attention
-                        ]
-                      }),
-                      (0, scope.O.jsxs)(`span`, {
-                        className: `hidden items-center gap-1 rounded-full bg-mint-50 px-2 py-1 text-[10px] font-bold text-mint-700 sm:inline-flex dark:bg-mint-600/15 dark:text-mint-300`,
-                        children: [
-                          (0, scope.O.jsx)(scope.r, {
-                            className: `size-2.5`,
-                            "aria-hidden": `true`
-                          }),
-                          a.done,
-                          `/`,
-                          a.total
-                        ]
-                      })
-                    ]
-                  })
-                ]
-              }),
-              (0, scope.O.jsx)(`main`, {
-                id: `main-content`,
-                tabIndex: -1,
-                className: `min-w-0 flex-1 px-4 py-5 outline-none lg:px-6`,
-                children: o
-              })
-            ]
+          (0, scope.O.jsx)(`main`, {
+            id: `main-content`,
+            tabIndex: -1,
+            className: `aah-academic-main min-w-0 outline-none`,
+            children
           })
         ]
       });
     };
-    scope.jm = function jm({ label: e, value: t, detail: n, tone: r, icon: i }) {
+    scope.jm = function jm({ label, value, detail, tone, icon: SummaryIcon }) {
       return (0, scope.O.jsxs)(`article`, {
-        className: `relative flex min-h-24 items-start gap-3 overflow-hidden rounded-xl border border-slate-200 bg-white p-4 shadow-sm transition-shadow hover:shadow-md dark:border-slate-800 dark:bg-slate-950`,
+        className: `aah-academic-summary-card relative flex min-h-24 items-start gap-3 overflow-hidden rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-950`,
         children: [
           (0, scope.O.jsx)(`span`, {
             className: (0, scope.$)(
-              `grid size-8 shrink-0 place-items-center rounded-lg`,
+              `aah-academic-summary-icon grid size-8 shrink-0 place-items-center rounded-lg`,
               {
                 blue: `bg-blue-50 text-blue-700 dark:bg-blue-950/40 dark:text-blue-300`,
                 mint: `bg-mint-50 text-mint-700 dark:bg-mint-600/15 dark:text-mint-300`,
                 amber: `bg-amber-50 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300`,
                 coral: `bg-rose-50 text-rose-700 dark:bg-rose-950/40 dark:text-rose-300`
-              }[r]
+              }[tone]
             ),
-            children: (0, scope.O.jsx)(i, { className: `size-4` })
+            children: (0, scope.O.jsx)(SummaryIcon, { className: `size-4` })
           }),
           (0, scope.O.jsxs)(`div`, {
             className: `min-w-0`,
             children: [
               (0, scope.O.jsx)(`span`, {
-                className: `block text-[10px] text-ink-800/55 dark:text-ink-100/50`,
-                children: e
+                className: `aah-academic-summary-label block text-[10px] text-ink-800/55 dark:text-ink-100/50`,
+                children: label
               }),
               (0, scope.O.jsx)(`strong`, {
-                className: `mt-0.5 block text-xl font-semibold leading-none tracking-tight text-ink-900 tabular-nums dark:text-ink-50`,
-                children: t
+                className: `aah-academic-summary-value mt-0.5 block text-xl font-semibold leading-none tracking-tight text-ink-900 tabular-nums dark:text-ink-50`,
+                children: value
               }),
               (0, scope.O.jsx)(`small`, {
-                className: `mt-1 block text-[10px] text-ink-800/50 dark:text-ink-100/45`,
-                children: n
+                className: `aah-academic-summary-detail mt-1 block text-[10px] text-ink-800/50 dark:text-ink-100/45`,
+                children: detail
               })
             ]
           })
@@ -10790,6 +10705,8 @@ var appRuntime3 = createUiModuleRuntime({
       onMarkAccountDone,
       onCaptureSession,
       onLearnAccount,
+      onSetCheckinType,
+      checkinTypeSaving,
       learningAccounts,
       learningNotices,
       learnedSteps,
@@ -10825,7 +10742,7 @@ var appRuntime3 = createUiModuleRuntime({
           done: 0,
           failed: 0
         }
-      ), runnableAccountCount = statusCounts.pending + statusCounts.failed, activeAccountCount = statusCounts.running + statusCounts.attention + accounts.filter((account) => statusOf(account.id) === `pending` && isQueued(account.id)).length, siteStatus = statusCounts.failed ? `failed` : statusCounts.attention ? `attention` : statusCounts.running ? `running` : accounts.length && statusCounts.done === accounts.length ? `done` : `pending`, allAccountsDone = accounts.length > 0 && statusCounts.done === accounts.length, completionPercent = accounts.length ? Math.round(statusCounts.done / accounts.length * 100) : 0, checkinMethod = site.checkin?.method ?? `auto`, siteAdapter = (0, scope.se)(site), checkinDescription = (0, scope.io)(site), siteBalance = (0, scope.F)(
+      ), runnableAccountCount = statusCounts.pending + statusCounts.failed, activeAccountCount = statusCounts.running + statusCounts.attention + accounts.filter((account) => statusOf(account.id) === `pending` && isQueued(account.id)).length, siteStatus = statusCounts.failed ? `failed` : statusCounts.attention ? `attention` : statusCounts.running ? `running` : accounts.length && statusCounts.done === accounts.length ? `done` : `pending`, allAccountsDone = accounts.length > 0 && statusCounts.done === accounts.length, completionPercent = accounts.length ? Math.round(statusCounts.done / accounts.length * 100) : 0, checkinMethod = site.checkin?.method ?? `auto`, checkinTypeEditingDisabled = accounts.some((account) => learningAccounts?.has(account.id)), siteAdapter = (0, scope.se)(site), checkinDescription = (0, scope.io)(site), siteBalance = (0, scope.F)(
         accounts.map((account) => ({
           balance: (0, scope.te)(balanceOf(account.id), resultOf(account.id)).balance,
           scale: { quotaPerUnit: site.adapter?.quotaPerUnit, family: siteAdapter.family }
@@ -10837,26 +10754,23 @@ var appRuntime3 = createUiModuleRuntime({
       let collapseDisabledReason = selectionMode ? `批量选择期间不能收起账号` : searchActive ? `搜索命中期间保持展开` : statusCounts.running + statusCounts.attention > 0 ? `有账号正在执行或待处理` : null, accountsExpanded = !!collapseDisabledReason || !accountsCollapsed, failedAccount = accounts.find((account) => statusOf(account.id) === `failed`), failedResult = failedAccount ? resultOf(failedAccount.id) : void 0, failureDiagnosis = failedResult && !failedResult.ok ? (0, scope.ua)(failedResult.message, failedResult.steps) : null;
       return (0, scope.W.jsxs)(scope.w.section, {
         ref: siteRef,
+        "data-site-status": siteStatus,
         layout: `position`,
         initial: { opacity: 0, y: 10 },
         animate: { opacity: 1, y: 0 },
         exit: { opacity: 0, y: -8 },
         transition: { type: `spring`, stiffness: 320, damping: 30 },
         className: (0, scope.R)(
-          `relative overflow-hidden rounded-xl border bg-white transition-shadow duration-200 hover:shadow-sm motion-reduce:transition-none dark:bg-slate-950`,
+          `aah-academic-site relative overflow-hidden rounded-xl border bg-white dark:bg-slate-950`,
           (0, scope.co)(siteStatus),
           siteSelected && `ring-2 ring-rose-500/30`
         ),
         children: [
-          (0, scope.W.jsx)(`span`, {
-            className: (0, scope.R)(`absolute inset-y-0 left-0 w-1`, (0, scope.lo)(siteStatus)),
-            "aria-hidden": `true`
-          }),
           (0, scope.W.jsxs)(`header`, {
-            className: `border-b border-slate-100 px-4 py-3 dark:border-slate-800`,
+            className: `aah-academic-site-header border-b border-slate-100 px-4 py-3 dark:border-slate-800`,
             children: [
               (0, scope.W.jsxs)(`div`, {
-                className: `flex flex-wrap items-center gap-3`,
+                className: `aah-academic-site-heading flex flex-wrap items-center gap-3`,
                 children: [
                   selectionMode && (0, scope.W.jsx)(`button`, {
                     type: `button`,
@@ -10872,22 +10786,22 @@ var appRuntime3 = createUiModuleRuntime({
                   }),
                   (0, scope.W.jsx)(scope.ao, { site }),
                   (0, scope.W.jsxs)(`div`, {
-                    className: `min-w-[160px] flex-1`,
+                    className: `aah-academic-site-identity min-w-[160px] flex-1`,
                     children: [
                       (0, scope.W.jsxs)(`div`, {
-                        className: `flex flex-wrap items-center gap-2`,
+                        className: `aah-academic-site-meta flex flex-wrap items-center gap-2`,
                         children: [
                           (0, scope.W.jsx)(`a`, {
                             href: site.loginUrl,
                             target: `_blank`,
                             rel: `noreferrer noopener`,
                             title: `打开 ${site.name}`,
-                            className: `truncate text-sm font-semibold text-slate-950 hover:text-blue-600 dark:text-white dark:hover:text-blue-400`,
+                            className: `aah-academic-site-title truncate text-sm font-semibold text-slate-950 hover:text-blue-600 dark:text-white dark:hover:text-blue-400`,
                             children: site.name
                           }),
                           (0, scope.W.jsx)(`span`, {
                             className: `rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium text-slate-600 dark:bg-slate-900 dark:text-slate-300`,
-                            children: (0, scope.mn)(site) || sharedFlowFrom ? `学习流程回放` : checkinMethod === `none` ? `登录即签到` : checkinMethod === `auto` ? `自动识别` : `本站适配`
+                            children: (0, scope.mn)(site) || sharedFlowFrom ? `学习流程回放` : checkinMethod === `none` ? `登录即签到` : checkinMethod === `relogin` ? `退出再登录` : checkinMethod === `auto` ? `自动识别` : `本站适配`
                           }),
                           proxy && (0, scope.W.jsxs)(`span`, {
                             className: `inline-flex items-center gap-1 rounded-md bg-violet-50 px-1.5 py-0.5 text-[10px] font-medium text-violet-700 dark:bg-violet-950/40 dark:text-violet-300`,
@@ -10911,24 +10825,19 @@ var appRuntime3 = createUiModuleRuntime({
                         className: `mt-0.5 truncate text-[11px] text-slate-500`,
                         children: (0, scope.Lt)(site.loginUrl)
                       }),
-                      (0, scope.W.jsxs)(`p`, {
-                        className: `mt-2 flex items-start gap-1.5 text-[11px] leading-relaxed text-slate-600 dark:text-slate-300`,
-                        children: [
-                          (0, scope.W.jsx)(`span`, {
-                            className: `mt-1.5 size-1.5 shrink-0 rounded-full bg-blue-500`
-                          }),
-                          (0, scope.W.jsx)(`span`, { children: checkinDescription })
-                        ]
+                      (0, scope.W.jsx)(`p`, {
+                        className: `aah-academic-site-description mt-2 text-[11px] leading-relaxed text-slate-600 dark:text-slate-300`,
+                        children: checkinDescription
                       })
                     ]
                   }),
                   !selectionMode && (0, scope.W.jsxs)(`div`, {
-                    className: `flex flex-wrap items-center gap-1.5`,
+                    className: `aah-academic-site-actions flex flex-wrap items-center gap-1.5`,
                     children: [
                       runnableAccountCount > 0 && (0, scope.W.jsxs)(`button`, {
                         type: `button`,
                         onClick: () => onRunAll(site.id),
-                        className: `inline-flex h-8 items-center gap-1 rounded-md bg-blue-600 px-2.5 text-[11px] font-semibold text-white hover:bg-blue-700`,
+                        className: `aah-academic-button aah-academic-site-run inline-flex h-8 items-center gap-1 rounded-md bg-blue-600 px-2.5 text-[11px] font-semibold text-white hover:bg-blue-700`,
                         children: [
                           (0, scope.W.jsx)(scope.m, { className: `size-3 fill-current` }),
                           `执行 `,
@@ -10939,7 +10848,7 @@ var appRuntime3 = createUiModuleRuntime({
                         type: `button`,
                         onClick: () => onStopAll(site.id),
                         title: `停止本站正在执行和排队中的任务`,
-                        className: `inline-flex h-8 items-center gap-1 rounded-md bg-slate-100 px-2.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700`,
+                        className: `aah-academic-button aah-academic-site-stop inline-flex h-8 items-center gap-1 rounded-md bg-slate-100 px-2.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700`,
                         children: [
                           (0, scope.W.jsx)(scope.me, { className: `size-3` }),
                           `停止 `,
@@ -10956,7 +10865,7 @@ var appRuntime3 = createUiModuleRuntime({
                         type: `button`,
                         title: `添加账号`,
                         onClick: () => onAddAccount(site.id),
-                        className: `inline-flex h-8 items-center gap-1.5 rounded-md border border-slate-200 bg-white px-2.5 text-[11px] font-medium text-slate-700 transition-colors hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800`,
+                        className: `aah-academic-button aah-academic-site-add-account inline-flex h-8 items-center gap-1.5 rounded-md border border-slate-200 bg-white px-2.5 text-[11px] font-medium text-slate-700 transition-colors hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800`,
                         children: [
                           (0, scope.W.jsx)(scope._, { className: `size-3.5` }),
                           `添加账号`
@@ -11015,7 +10924,7 @@ var appRuntime3 = createUiModuleRuntime({
                 ]
               }),
               (0, scope.W.jsxs)(`div`, {
-                className: `mt-3 flex items-center gap-3`,
+                className: `aah-academic-site-progress mt-3 flex items-center gap-3`,
                 children: [
                   (0, scope.W.jsx)(`div`, {
                     className: `h-1.5 flex-1 overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800`,
@@ -11035,7 +10944,7 @@ var appRuntime3 = createUiModuleRuntime({
                 ]
               }),
               (0, scope.W.jsxs)(`div`, {
-                className: `mt-2 flex flex-wrap items-center gap-1.5 text-[10px] font-medium`,
+                className: `aah-academic-site-counts mt-2 flex flex-wrap items-center gap-1.5 text-[10px] font-medium`,
                 children: [
                   (0, scope.W.jsx)(scope.so, {
                     icon: (0, scope.W.jsx)(scope.t, {}),
@@ -11074,7 +10983,7 @@ var appRuntime3 = createUiModuleRuntime({
                     "aria-expanded": accountsExpanded,
                     disabled: !!collapseDisabledReason,
                     onClick: () => setAccountsCollapsed((collapsed) => !collapsed),
-                    className: `ml-auto inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-slate-600 ring-1 ring-slate-200 transition-colors hover:bg-slate-100 hover:text-slate-900 disabled:cursor-not-allowed disabled:opacity-45 dark:text-slate-300 dark:ring-slate-700 dark:hover:bg-slate-900 dark:hover:text-white`,
+                    className: `aah-academic-site-toggle ml-auto inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-slate-600 ring-1 ring-slate-200 transition-colors hover:bg-slate-100 hover:text-slate-900 disabled:cursor-not-allowed disabled:opacity-45 dark:text-slate-300 dark:ring-slate-700 dark:hover:bg-slate-900 dark:hover:text-white`,
                     children: [
                       (0, scope.W.jsx)(scope.w.span, {
                         animate: { rotate: accountsExpanded ? 180 : 0 },
@@ -11099,7 +11008,7 @@ var appRuntime3 = createUiModuleRuntime({
               exit: { height: 0, opacity: 0 },
               className: `overflow-hidden`,
               children: (0, scope.W.jsxs)(`div`, {
-                className: `divide-y divide-slate-100 dark:divide-slate-800`,
+                className: `aah-academic-site-accounts divide-y divide-slate-100 dark:divide-slate-800`,
                 children: [
                   (0, scope.W.jsx)(scope.O, {
                     mode: `popLayout`,
@@ -11132,6 +11041,9 @@ var appRuntime3 = createUiModuleRuntime({
                           onRetry: onRetryAccount,
                           onMarkDone: onMarkAccountDone,
                           onLearn: onLearnAccount,
+                          onSetCheckinType,
+                          checkinTypeSaving,
+                          checkinTypeEditingDisabled,
                           learning: learningDetails,
                           learningNotice: learningNotices?.get(account.id),
                           learnedSteps: learnedSteps?.get(account.id),
@@ -11153,7 +11065,7 @@ var appRuntime3 = createUiModuleRuntime({
                   !accounts.length && !selectionMode && (0, scope.W.jsxs)(`button`, {
                     type: `button`,
                     onClick: () => onAddAccount(site.id),
-                    className: `m-3 flex w-[calc(100%-1.5rem)] items-center justify-center gap-2 rounded-lg border border-dashed border-slate-300 py-3 text-xs text-slate-500 hover:border-blue-400 hover:text-blue-600 dark:border-slate-700`,
+                    className: `aah-academic-site-empty m-3 flex w-[calc(100%-1.5rem)] items-center justify-center gap-2 rounded-lg border border-dashed border-slate-300 py-3 text-xs text-slate-500 hover:border-blue-400 hover:text-blue-600 dark:border-slate-700`,
                     children: [
                       (0, scope.W.jsx)(scope._, { className: `size-3.5` }),
                       `添加本站账号`
@@ -11167,12 +11079,12 @@ var appRuntime3 = createUiModuleRuntime({
       });
     };
     scope.io = function io(site) {
-      return (0, scope.mn)(site) ? `通用登录 → 核对当前账号 → 执行已保存签到流程 · 本站账号共用，可重新学习` : site.checkin?.method === `none` ? `通用登录 → 登录成功即完成签到 · 不再寻找签到按钮 · 可重新学习` : site.checkin?.method && site.checkin.method !== `auto` ? `通用登录 → 确认账号 → 按本站已有适配完成签到 · 可学习` : `通用登录 → 确认账号 → 自动识别签到 · 可一次学习登录与签到`;
+      return (0, scope.mn)(site) ? `登录并确认账号后，执行本站已保存流程。` : site.checkin?.method === `none` ? `登录成功即完成签到。` : site.checkin?.method === `relogin` ? `先退出当前登录，再用本账号登录并确认身份。` : site.checkin?.method && site.checkin.method !== `auto` ? `登录并确认账号后，使用本站签到方式。` : `登录并确认账号后，自动查找签到入口。`;
     };
     scope.ao = function ao({ site }) {
       let siteInitial = site.name.trim().slice(0, 1).toUpperCase();
       return (0, scope.W.jsx)(`span`, {
-        className: `grid size-10 shrink-0 place-items-center overflow-hidden rounded-lg bg-slate-100 text-sm font-bold text-slate-600 ring-1 ring-inset ring-slate-200 dark:bg-slate-900 dark:text-slate-300 dark:ring-slate-800`,
+        className: `aah-academic-site-icon grid size-10 shrink-0 place-items-center overflow-hidden rounded-lg bg-slate-100 text-sm font-bold text-slate-600 dark:bg-slate-900 dark:text-slate-300`,
         children: (0, scope.W.jsx)(scope.no, {
           site,
           className: `size-5 rounded`,
@@ -12453,6 +12365,7 @@ var appRuntime3 = createUiModuleRuntime({
       open,
       mode,
       editing,
+      checkinTypeEditingDisabled = false,
       accountSetupRequested,
       sites,
       proxies,
@@ -12593,8 +12506,12 @@ var appRuntime3 = createUiModuleRuntime({
                   })
                 ]
               }),
+              (0, scope.W.jsx)(scope.Mo, {
+                form,
+                onChange: updateCheckin,
+                checkinTypeEditingDisabled
+              }),
               (0, scope.W.jsx)(scope.Ro, { form, onChange: updateForm }),
-              (0, scope.W.jsx)(scope.Mo, { form, onChange: updateCheckin }),
               (0, scope.W.jsx)(scope.zo, {
                 form,
                 advanced,
@@ -19656,6 +19573,9 @@ var appRuntime6 = createUiModuleRuntime({
       onMarkDone: j,
       onCaptureSession: M,
       onLearn: N,
+      onSetCheckinType,
+      checkinTypeEditingDisabled = false,
+      checkinTypeSaving = false,
       learning: P,
       onCancelLearn: F,
       learningNotice: re,
@@ -19672,7 +19592,7 @@ var appRuntime6 = createUiModuleRuntime({
       proxyEndpoint: V,
       onSetProxy: H
     }) {
-      let [fe, ge] = (0, scope.G.useState)(false), [_e2, ye2] = (0, scope.G.useState)(() => Date.now()), [be, xe2] = (0, scope.G.useState)(false), Se = t === `pending` || t === `failed`, Ce2 = ce ?? `删除站点后，该账号会保留到待恢复账号`, we = t === `running` || t === `attention`, K = _ && t === `pending`, Te2 = t === `done`, Ee = t !== `done` && t !== `running`, De2 = !P && !we && !_, Oe = f2?.method || r, ke2 = (0, scope.Ki)(Oe), Ae = (0, scope.ea)(n), je2 = l?.checkinRewardDay === (0, scope.q)() && l.checkinReward != null ? (0, scope.ne)(l.checkinReward, { quotaPerUnit: s, family: c2 }, l.checkinRewardSymbol) : null, Me2 = je2 ? `+${je2}` : (0, scope.Ua)(n?.metrics, s, c2), Ne = je2 ? `今日签到奖励（余额刷新时从页面签到台账读取）` : n?.manual && Me2 ? `手动标记：按已保存余额的总额度差值估算，可能包含同期间其它入账` : void 0, Pe2 = { quotaPerUnit: s, family: c2 }, Fe = (0, scope.te)(l, n), Ie2 = Fe.balance ? {
+      let [fe, ge] = (0, scope.G.useState)(false), [_e2, ye2] = (0, scope.G.useState)(() => Date.now()), [be, xe2] = (0, scope.G.useState)(false), Se = t === `pending` || t === `failed`, Ce2 = ce ?? `删除站点后，该账号会保留到待恢复账号`, we = t === `running` || t === `attention`, K = _ && t === `pending`, Te2 = t === `done`, Ee = t !== `done` && t !== `running`, De2 = !P && !we && !_, learningCheckinMethod = P?.checkinMethod ?? r, reloginLearning = learningCheckinMethod === `relogin`, loginAsCheckinLearning = learningCheckinMethod === `none`, checkinTypeLabel = reloginLearning ? `退出再登录` : loginAsCheckinLearning ? `登录即签到` : `点击签到按钮`, checkinTypeLocked = !!P || checkinTypeEditingDisabled, Oe = f2?.method || r, ke2 = (0, scope.Ki)(Oe), Ae = (0, scope.ea)(n), je2 = l?.checkinRewardDay === (0, scope.q)() && l.checkinReward != null ? (0, scope.ne)(l.checkinReward, { quotaPerUnit: s, family: c2 }, l.checkinRewardSymbol) : null, Me2 = je2 ? `+${je2}` : (0, scope.Ua)(n?.metrics, s, c2), Ne = je2 ? `今日签到奖励（余额刷新时从页面签到台账读取）` : n?.manual && Me2 ? `手动标记：按已保存余额的总额度差值估算，可能包含同期间其它入账` : void 0, Pe2 = { quotaPerUnit: s, family: c2 }, Fe = (0, scope.te)(l, n), Ie2 = Fe.balance ? {
         text: `余额 ${(0, scope.ae)(Fe.balance.quota, Pe2, Fe.balance.symbol)}`,
         age: Fe.fromCheckinResult ? null : (0, scope.ee)(Fe.balance.at)
       } : null, Le = l?.error, Re2 = f2?.steps ?? n?.steps ?? [], ze = (0, scope.Or)(l), Be2 = !!(f2 || n || ze.length > 0), Ve = t === `running` || t === `attention`, He2 = e.proxyMode === `pool` ? e.proxyId ?? `` : e.proxyMode === `none` ? `__direct__` : e.proxyMode === `custom` ? `__custom__` : `__inherit__`, Ue = ue.filter((e2) => !e2.nameOnly).map((e2) => z.get(e2.id) ?? 0), We2 = Ue.length ? Math.min(...Ue) : 0;
@@ -19714,17 +19634,17 @@ var appRuntime6 = createUiModuleRuntime({
         animate: { opacity: 1, x: 0 },
         exit: { opacity: 0, x: 6 },
         className: (0, scope.R)(
-          `border-l-2 px-3 py-3 transition-colors hover:bg-slate-50 dark:hover:bg-slate-900/50`,
+          `aah-academic-account border-l-2 px-3 py-3 transition-colors hover:bg-slate-50 dark:hover:bg-slate-900/50`,
           (0, scope.Wa)(t),
           oe && `bg-rose-50 dark:bg-rose-950/20`
         ),
         children: [
           (0, scope.W.jsxs)(`div`, {
-            className: `flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2 sm:flex-nowrap sm:gap-3`,
+            className: `aah-academic-account-main flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2 sm:flex-nowrap sm:gap-3`,
             children: [
               (0, scope.W.jsxs)(`div`, {
                 "data-account-summary": true,
-                className: `flex min-w-0 basis-full items-start gap-3 sm:basis-auto sm:flex-1 sm:items-center`,
+                className: `aah-academic-account-summary flex min-w-0 basis-full items-start gap-3 sm:basis-auto sm:flex-1 sm:items-center`,
                 children: [
                   L && (0, scope.W.jsx)(`button`, {
                     type: `button`,
@@ -19741,13 +19661,13 @@ var appRuntime6 = createUiModuleRuntime({
                   }),
                   (0, scope.W.jsx)(scope.ja, { status: t, name: e.label || e.username }),
                   (0, scope.W.jsxs)(`div`, {
-                    className: `min-w-0 flex-1`,
+                    className: `aah-academic-account-identity min-w-0 flex-1`,
                     children: [
                       (0, scope.W.jsxs)(`div`, {
                         className: `flex min-w-0 items-center gap-2`,
                         children: [
                           (0, scope.W.jsx)(`strong`, {
-                            className: `truncate text-sm text-slate-900 dark:text-white`,
+                            className: `aah-academic-account-title truncate text-sm text-slate-900 dark:text-white`,
                             title: e.label || e.username,
                             children: e.label || e.username
                           }),
@@ -19795,11 +19715,11 @@ var appRuntime6 = createUiModuleRuntime({
                         children: `排队中，等待前一个账号完成`
                       }),
                       N && !P && De2 && (0, scope.W.jsx)(`p`, {
-                        className: `mt-1 text-[11px] leading-relaxed text-slate-500`,
-                        children: `先手动登录，再完成一次签到，最后点「结束学习」；若本站登录成功后即算签到、没有签到按钮，登录后改点「登录即签到」。全程不要点「退出登录」。`
+                        className: `aah-academic-account-note mt-1 text-[11px] leading-relaxed text-slate-500`,
+                        children: `学习一次，本站账号共用。每个账号使用自己的登录信息。`
                       }),
                       (0, scope.W.jsxs)(`div`, {
-                        className: `mt-1 flex flex-wrap gap-1`,
+                        className: `aah-academic-account-meta mt-1 flex flex-wrap gap-1`,
                         children: [
                           i && (0, scope.W.jsxs)(scope.Ma, {
                             tone: `slate`,
@@ -19859,7 +19779,7 @@ var appRuntime6 = createUiModuleRuntime({
                         ]
                       }),
                       !L && H && (0, scope.W.jsxs)(`div`, {
-                        className: `mt-1.5 flex min-w-0 items-center gap-1.5`,
+                        className: `aah-academic-account-proxy mt-1.5 flex min-w-0 items-center gap-1.5`,
                         children: [
                           (0, scope.W.jsx)(scope.x, {
                             className: `size-3 shrink-0 text-slate-400`
@@ -19931,7 +19851,10 @@ var appRuntime6 = createUiModuleRuntime({
                 disabled: L || !Se,
                 onClick: () => Se && C2(e.id),
                 title: Se ? `执行${ke2.noun}` : (0, scope.Ji)(t, Oe),
-                className: (0, scope.R)(`shrink-0 rounded-full`, Se && `cursor-pointer`),
+                className: (0, scope.R)(
+                  `aah-academic-account-status shrink-0 rounded-full`,
+                  Se && `cursor-pointer`
+                ),
                 children: (0, scope.W.jsx)(scope.Qi, {
                   status: t,
                   evidence: Ae ?? void 0,
@@ -19940,26 +19863,64 @@ var appRuntime6 = createUiModuleRuntime({
               }),
               !L && (0, scope.W.jsxs)(`div`, {
                 "data-account-actions": true,
-                className: `flex min-w-0 flex-1 flex-wrap items-center justify-end gap-1.5 sm:max-w-[18rem] sm:flex-none`,
+                className: `aah-academic-account-actions flex min-w-0 flex-1 flex-wrap items-center justify-end gap-1.5 sm:max-w-[18rem] sm:flex-none`,
                 children: [
                   (Se || N && (P || De2)) && (0, scope.W.jsxs)(`div`, {
-                    className: `flex items-center gap-1 rounded-lg bg-slate-100/80 p-1 dark:bg-slate-900/80`,
+                    className: `aah-academic-account-primary-actions flex items-center gap-1`,
                     children: [
-                      Se && (0, scope.W.jsx)(scope.za, {
-                        label: `执行${ke2.noun}`,
+                      Se && (0, scope.W.jsxs)(scope.w.button, {
+                        type: `button`,
                         title: `执行${ke2.noun}`,
-                        accent: true,
+                        "aria-label": `执行${ke2.noun}`,
+                        className: `aah-academic-button aah-academic-account-run inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-2 text-[11px] font-medium text-blue-600 hover:bg-blue-50 dark:text-blue-400 dark:hover:bg-blue-950/40`,
                         onClick: () => C2(e.id),
-                        children: (0, scope.W.jsx)(scope.m, {
-                          className: `size-3.5 fill-current`
-                        })
+                        children: [
+                          (0, scope.W.jsx)(scope.m, {
+                            className: `size-3.5 fill-current`
+                          }),
+                          `执行${ke2.noun}`
+                        ]
                       }),
-                      N && (P || De2) && (0, scope.W.jsx)(scope.za, {
-                        label: P ? `结束学习` : `学习本站流程`,
-                        title: P ? `结束学习并保存${(P.kind ?? `both`) === `both` ? `登录与签到` : P.kind === `login` ? `登录` : `签到`}流程` : `学习或更新本站共用流程：先手动登录，再完成一次签到，最后点「结束学习」。本站现有和新增账号都使用保存后的流程；每个账号使用自己的凭据与身份，不需要逐个学习`,
+                      N && (P || De2) && (0, scope.W.jsxs)(scope.w.button, {
+                        type: `button`,
+                        disabled: checkinTypeSaving,
+                        title: reloginLearning || loginAsCheckinLearning ? (0, scope.Pa)(P?.kind, learningCheckinMethod) : P ? `结束学习并保存${(P.kind ?? `both`) === `both` ? `登录与签到` : P.kind === `login` ? `登录` : `签到`}流程` : `学习或更新本站共用流程：先手动登录，再完成一次签到，最后点「结束学习」。本站现有和新增账号都使用保存后的流程；每个账号使用自己的凭据与身份，不需要逐个学习`,
+                        "aria-label": P ? `结束学习` : `学习本站流程`,
+                        className: `aah-academic-button aah-academic-account-learn inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-2 text-[11px] font-medium text-blue-600 hover:bg-blue-50 disabled:cursor-wait disabled:opacity-60 dark:text-blue-400 dark:hover:bg-blue-950/40`,
                         onClick: () => N(e.id, P ? P.kind ?? `both` : `both`),
-                        accent: true,
-                        children: (0, scope.W.jsx)(scope.pe, { className: `size-3.5` })
+                        children: [
+                          (0, scope.W.jsx)(scope.pe, { className: `size-3.5` }),
+                          P ? `结束学习` : `学习本站流程`
+                        ]
+                      })
+                    ]
+                  }),
+                  onSetCheckinType && (0, scope.W.jsxs)(`label`, {
+                    className: `inline-flex max-w-full shrink-0 items-center gap-1 text-[11px] text-slate-500 dark:text-slate-400`,
+                    children: [
+                      `签到类型`,
+                      (0, scope.W.jsxs)(`select`, {
+                        "aria-label": `签到类型`,
+                        "data-account-checkin-type": learningCheckinMethod ?? `auto`,
+                        title: checkinTypeSaving ? `正在保存本站签到类型` : checkinTypeLocked ? `更改类型请先结束或放弃本站正在进行的学习` : `选择本站共用签到类型。选择后立即保存`,
+                        disabled: checkinTypeLocked || checkinTypeSaving,
+                        value: reloginLearning ? `relogin` : loginAsCheckinLearning ? `none` : `button`,
+                        onChange: (event) => onSetCheckinType(e.id, event.target.value),
+                        className: `h-7 max-w-[9rem] rounded-md border border-slate-200 bg-white px-1 text-[11px] text-slate-700 disabled:cursor-not-allowed disabled:opacity-60 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200`,
+                        children: [
+                          (0, scope.W.jsx)(`option`, {
+                            value: `button`,
+                            children: `点击签到按钮`
+                          }),
+                          (0, scope.W.jsx)(`option`, {
+                            value: `none`,
+                            children: `登录即签到`
+                          }),
+                          (0, scope.W.jsx)(`option`, {
+                            value: `relogin`,
+                            children: `退出再登录`
+                          })
+                        ]
                       })
                     ]
                   }),
@@ -20027,7 +19988,7 @@ var appRuntime6 = createUiModuleRuntime({
           }),
           P && (0, scope.W.jsxs)(`div`, {
             "data-learning-panel": true,
-            className: `mt-2 space-y-1 rounded-lg bg-violet-50 px-2.5 py-2 text-[11px] leading-relaxed dark:bg-violet-950/40`,
+            className: `aah-academic-learning-panel mt-2 space-y-1 rounded-lg bg-violet-50 px-2.5 py-2 text-[11px] leading-relaxed dark:bg-violet-950/40`,
             children: [
               (0, scope.W.jsxs)(`p`, {
                 className: `flex items-center gap-1.5 font-medium text-violet-700 dark:text-violet-300`,
@@ -20040,6 +20001,15 @@ var appRuntime6 = createUiModuleRuntime({
                   ` 个动作`
                 ]
               }),
+              (0, scope.W.jsxs)(`p`, {
+                "data-learning-checkin-type": learningCheckinMethod ?? `auto`,
+                className: `text-slate-500`,
+                children: [
+                  `签到类型：`,
+                  checkinTypeLabel,
+                  `。更改类型请先结束或放弃本次学习。`
+                ]
+              }),
               (0, scope.W.jsx)(scope.Fa, { guide: P.guide }),
               (0, scope.W.jsx)(scope.Ra, {
                 title: `正在记录的动作`,
@@ -20048,13 +20018,13 @@ var appRuntime6 = createUiModuleRuntime({
               }),
               (0, scope.W.jsx)(`p`, {
                 className: `text-slate-500`,
-                children: P.guide?.hint ?? (0, scope.Pa)(P.kind)
+                children: reloginLearning || loginAsCheckinLearning ? (0, scope.Pa)(P.kind, learningCheckinMethod) : P.guide?.hint ?? (0, scope.Pa)(P.kind, learningCheckinMethod)
               }),
               P.guide?.warning && (0, scope.W.jsx)(`p`, {
                 className: `text-amber-700 dark:text-amber-400`,
                 children: P.guide.warning
               }),
-              P.loginAsCheckinAvailable && N && (0, scope.W.jsx)(`div`, {
+              !reloginLearning && !loginAsCheckinLearning && P.loginAsCheckinAvailable && N && (0, scope.W.jsx)(`div`, {
                 className: `pt-0.5`,
                 children: (0, scope.W.jsx)(`button`, {
                   type: `button`,
@@ -20075,7 +20045,7 @@ var appRuntime6 = createUiModuleRuntime({
           }),
           !P && re && re.lines.length > 0 && (0, scope.W.jsxs)(`div`, {
             "data-learning-notice": re.verdict,
-            className: `mt-1 rounded-lg bg-slate-100 px-2 py-1.5 text-[11px] leading-relaxed dark:bg-slate-800/70`,
+            className: `aah-academic-learning-notice mt-1 rounded-lg bg-slate-100 px-2 py-1.5 text-[11px] leading-relaxed dark:bg-slate-800/70`,
             children: [
               (0, scope.W.jsx)(`p`, {
                 className: `mb-1 font-medium text-slate-700 dark:text-slate-200`,
@@ -20102,7 +20072,7 @@ var appRuntime6 = createUiModuleRuntime({
               initial: { height: 0, opacity: 0 },
               animate: { height: `auto`, opacity: 1 },
               exit: { height: 0, opacity: 0 },
-              className: `mt-3 overflow-hidden rounded-lg border border-slate-100 bg-slate-50 dark:border-slate-800 dark:bg-slate-900/60`,
+              className: `aah-academic-account-details mt-3 overflow-hidden rounded-lg border border-slate-100 bg-slate-50 dark:border-slate-800 dark:bg-slate-900/60`,
               children: (0, scope.W.jsxs)(`div`, {
                 className: `space-y-2 px-3 py-2.5`,
                 children: [
@@ -21262,14 +21232,14 @@ var appRuntime6 = createUiModuleRuntime({
                       className: `cursor-pointer font-medium text-ink-800 dark:text-ink-100`,
                       children: [
                         `本站共用签到流程 · `,
-                        R ? `学习流程回放` : ue ? `登录即签到` : ce?.checkin?.method && ce.checkin.method !== `auto` ? `本站适配` : `自动识别`
+                        R ? `学习流程回放` : ue ? `登录即签到` : ce?.checkin?.method === `relogin` ? `退出再登录` : ce?.checkin?.method && ce.checkin.method !== `auto` ? `本站适配` : `自动识别`
                       ]
                     }),
                     (0, scope.W.jsxs)(`p`, {
                       className: `mt-2 leading-relaxed`,
                       children: [
                         `先登录并确认账号 → `,
-                        R ? `执行本站已保存的签到流程` : ue ? `登录成功后直接视为签到完成，不再寻找签到按钮` : `自动完成签到；可从账号旁「学习本站流程」一次教会登录与签到`
+                        R ? `执行本站已保存的签到流程` : ue ? `登录成功后直接视为签到完成，不再寻找签到按钮` : ce?.checkin?.method === `relogin` ? `按本站退出设置退出，再重新登录并确认账号` : `自动完成签到；可从账号旁「学习本站流程」一次教会登录与签到`
                       ]
                     }),
                     (0, scope.W.jsx)(`p`, {

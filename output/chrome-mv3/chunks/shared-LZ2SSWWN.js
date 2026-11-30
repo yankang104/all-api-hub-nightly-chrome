@@ -57,7 +57,7 @@ import {
   uiExport_w,
   uiExport_x,
   uiExport_y
-} from "./shared-F6TUWDFP.js";
+} from "./shared-ZJBQWTJT.js";
 import {
   C,
   Ce,
@@ -1069,6 +1069,7 @@ var appRuntime8 = createUiModuleRuntime({
     "ko",
     "Ao",
     "jo",
+    "createSiteCheckinTypePatch",
     "Mo"
   ],
   publish(name, value) {
@@ -1377,7 +1378,11 @@ var appRuntime8 = createUiModuleRuntime({
     scope.Na = function Na(e) {
       return e === `login` ? `登录` : e === `both` ? `登录与签到` : e === `checkin` ? `签到` : `登录与签到`;
     };
-    scope.Pa = function Pa(e) {
+    scope.Pa = function Pa(e, checkinMethod) {
+      if (checkinMethod === `relogin`)
+        return `本站已有退出设置。已登录时先退出，再用本账号登录。登录成功后，打开个人资料页确认身份，再点「结束学习」。学习会更新登录步骤和账号识别。保存后保留「退出再登录」方式。不用找签到按钮。不会保存账号或密码内容。`;
+      if (checkinMethod === `none`)
+        return `本站采用「登录即签到」。请手动登录。登录成功后，打开个人资料页确认身份，再点「结束学习」。不需要寻找签到按钮。保存后更新本站共用登录步骤和账号识别。不会保存这次输入的账号或密码内容。`;
       return e === `login` ? `本次请手动完成登录，再点「结束学习」。保存后更新本站共用登录配置，现有和新增账号使用各自凭据登录；不会保存这次输入的账号或密码内容。` : `本次请先手动登录，进入能显示当前账号的页面，再完成一次签到，最后点「结束学习」。保存后更新本站唯一的共用流程，现有和新增账号无需逐个学习；每个账号使用自己的凭据并确认自己的身份。`;
     };
     scope.Fa = function Fa({ guide: e }) {
@@ -1548,12 +1553,103 @@ var appRuntime8 = createUiModuleRuntime({
       let t = e.trim();
       return t.startsWith(`text=`) ? t.slice(5).trim() : t;
     };
-    scope.Mo = function Mo({ form: e, onChange: n2 }) {
-      let r = (0, scope.mn)(e), i2 = e.checkin?.workflow, a = i2 !== void 0, o2 = a || r ? (0, scope.Yn)(e, i2) : [], s = Array.isArray(i2?.steps) ? i2.steps : [], c3 = Array.isArray(i2?.route) ? i2.route : [], l = !r && e.checkin?.method === `none`, u2 = !r && !l && e.checkin?.method && e.checkin.method !== `auto`, d = e.checkin?.claimText ?? ``, f3 = e.checkin?.claimMinLength ?? (e.checkin?.method === `claim` ? 10 : 0), p = d.trim().length, m2 = r && JSON.stringify(i2 ?? {}).includes(`{{claimText}}`), h = m2 || e.checkin?.method === `claim` || !!d, g2 = p > 0 && p < f3;
+    scope.createSiteCheckinTypePatch = function createSiteCheckinTypePatch(site, selectedType) {
+      if (selectedType === `none`)
+        return {
+          method: `none`,
+          learnedLoginAsCheckin: true,
+          learnedLoginAsCheckinSource: `explicit`,
+          workflowReplayDisabled: true
+        };
+      if (selectedType === `relogin`) {
+        const savedCheckin = site.checkin ?? {}, sitePreset = (0, scope.vn)(site.loginUrl)?.preset.checkin, reloginPreset = sitePreset?.method === `relogin` ? sitePreset : {};
+        return {
+          ...reloginPreset,
+          ...savedCheckin,
+          method: `relogin`,
+          logoutApiUrl: savedCheckin.logoutApiUrl || reloginPreset.logoutApiUrl,
+          logoutMenuSelector: savedCheckin.logoutMenuSelector || reloginPreset.logoutMenuSelector,
+          logoutSelector: savedCheckin.logoutSelector || reloginPreset.logoutSelector,
+          logoutStorageKeys: savedCheckin.logoutStorageKeys ?? reloginPreset.logoutStorageKeys,
+          workflowReplayDisabled: true,
+          learnedLoginAsCheckin: void 0,
+          learnedLoginAsCheckinSource: void 0
+        };
+      }
+      return {
+        method: `auto`,
+        workflowReplayDisabled: true,
+        learnedLoginAsCheckin: void 0,
+        learnedLoginAsCheckinSource: void 0
+      };
+    };
+    scope.Mo = function Mo({ form: e, onChange: n2, checkinTypeEditingDisabled = false }) {
+      let r = (0, scope.mn)(e), i2 = e.checkin?.workflow, a = i2 !== void 0, o2 = a || r ? (0, scope.Yn)(e, i2) : [], s = Array.isArray(i2?.steps) ? i2.steps : [], c3 = Array.isArray(i2?.route) ? i2.route : [], l = !r && e.checkin?.method === `none`, reloginCheckin = e.checkin?.method === `relogin`, selectedCheckinType = reloginCheckin ? `relogin` : l ? `none` : `button`, u2 = !r && !l && !reloginCheckin && e.checkin?.method && e.checkin.method !== `auto`, d = e.checkin?.claimText ?? ``, f3 = e.checkin?.claimMinLength ?? (e.checkin?.method === `claim` ? 10 : 0), p = d.trim().length, m2 = r && JSON.stringify(i2 ?? {}).includes(`{{claimText}}`), h = m2 || e.checkin?.method === `claim` || !!d, g2 = p > 0 && p < f3;
       return (0, scope.W.jsxs)(`section`, {
         "aria-label": `签到设置`,
         className: `space-y-3`,
         children: [
+          (0, scope.W.jsx)(scope.Q, {
+            label: `签到类型`,
+            hint: checkinTypeEditingDisabled ? `更改签到类型或退出设置前，请先结束或放弃本次学习` : `本站账号共用。先保存签到类型，再开始学习。`,
+            children: (0, scope.W.jsxs)(`select`, {
+              "aria-label": `签到类型`,
+              className: scope.$,
+              disabled: checkinTypeEditingDisabled,
+              value: selectedCheckinType,
+              onChange: (event) => n2((0, scope.createSiteCheckinTypePatch)(e, event.target.value)),
+              children: [
+                (0, scope.W.jsx)(`option`, { value: `button`, children: `点击签到按钮` }),
+                (0, scope.W.jsx)(`option`, { value: `none`, children: `登录即签到` }),
+                (0, scope.W.jsx)(`option`, { value: `relogin`, children: `退出再登录` })
+              ]
+            })
+          }),
+          reloginCheckin && (0, scope.W.jsxs)(`div`, {
+            className: `space-y-3`,
+            children: [
+              (0, scope.W.jsx)(`p`, {
+                className: `text-[11px] leading-relaxed text-ink-800/60 dark:text-ink-100/50`,
+                children: `填写退出接口或退出按钮选择器。学习会更新登录步骤，退出动作使用这里的设置。`
+              }),
+              (0, scope.W.jsx)(scope.Q, {
+                label: `退出接口`,
+                hint: `填写本站退出接口，或在下方填写退出按钮选择器。`,
+                children: (0, scope.W.jsx)(`input`, {
+                  "aria-label": `签到退出接口`,
+                  className: scope.$,
+                  disabled: checkinTypeEditingDisabled,
+                  placeholder: `/api/user/logout`,
+                  value: e.checkin.logoutApiUrl ?? ``,
+                  onChange: (event) => n2({ logoutApiUrl: event.target.value })
+                })
+              }),
+              (0, scope.W.jsx)(scope.Q, {
+                label: `退出菜单选择器（可选）`,
+                hint: `退出按钮藏在菜单中时填写。使用退出接口时可留空。`,
+                children: (0, scope.W.jsx)(`input`, {
+                  "aria-label": `退出菜单选择器`,
+                  className: scope.$,
+                  disabled: checkinTypeEditingDisabled,
+                  placeholder: `.account-menu`,
+                  value: e.checkin.logoutMenuSelector ?? ``,
+                  onChange: (event) => n2({ logoutMenuSelector: event.target.value })
+                })
+              }),
+              (0, scope.W.jsx)(scope.Q, {
+                label: `退出按钮选择器`,
+                hint: `填写页面上退出按钮的位置。使用退出接口时可留空。`,
+                children: (0, scope.W.jsx)(`input`, {
+                  "aria-label": `退出按钮选择器`,
+                  className: scope.$,
+                  disabled: checkinTypeEditingDisabled,
+                  placeholder: `text=退出登录`,
+                  value: e.checkin.logoutSelector ?? ``,
+                  onChange: (event) => n2({ logoutSelector: event.target.value })
+                })
+              })
+            ]
+          }),
           (0, scope.W.jsxs)(`div`, {
             className: `space-y-2`,
             children: [
@@ -1568,12 +1664,12 @@ var appRuntime8 = createUiModuleRuntime({
                     className: `flex items-center gap-2 text-xs font-semibold text-brand-700 dark:text-brand-300`,
                     children: [
                       (0, scope.W.jsx)(scope.t, { className: `size-4 shrink-0` }),
-                      r ? `已学会本站流程，自动回放` : l ? `登录即签到（本站没有签到按钮）` : u2 ? `沿用本站已有的签到适配` : `自动识别签到`
+                      r ? `已学会本站流程，自动回放` : reloginCheckin ? `退出再登录` : l ? `登录即签到（本站没有签到按钮）` : u2 ? `沿用本站已有的签到适配` : `自动识别签到`
                     ]
                   }),
                   (0, scope.W.jsx)(`p`, {
                     className: `mt-1.5 text-[11px] leading-relaxed text-ink-800/70 dark:text-ink-100/60`,
-                    children: r ? `按学习时记录的页面路线与操作顺序执行，遇到页面改版会自动兜底查找。` : l ? `登录成功后即视为完成签到，不再寻找签到按钮。` : u2 ? `沿用本站已有的按钮、接口或专用签到适配；不会套用学习记录。` : `在本站自动寻找签到入口与今日状态；学到流程后会自动改为回放。`
+                    children: r ? `按学习时记录的页面路线与操作顺序执行，遇到页面改版会自动兜底查找。` : reloginCheckin ? `使用本站退出设置退出，再重新登录并确认账号。不需要寻找签到按钮。` : l ? `登录成功后即视为完成签到，不再寻找签到按钮。` : u2 ? `沿用本站已有的按钮、接口或专用签到适配；不会套用学习记录。` : `在本站自动寻找签到入口与今日状态；学到流程后会自动改为回放。`
                   }),
                   (0, scope.W.jsxs)(`ol`, {
                     className: `mt-2 space-y-2 text-[11px] leading-relaxed text-ink-800/75 dark:text-ink-100/70`,
@@ -1595,14 +1691,14 @@ var appRuntime8 = createUiModuleRuntime({
                             children: `② 完成签到`
                           }),
                           (0, scope.W.jsx)(`br`, {}),
-                          r ? `按本站保存的页面路线与操作顺序执行，不使用其它站点的流程。` : l ? `登录成功后直接视为本次签到完成，不再执行额外的签到按钮或接口操作。` : u2 ? `沿用本站已有的按钮、接口或专用签到适配；不会自动套用学习记录。` : `按本站适配和当前页面寻找签到入口、按钮及今日状态，不执行旧学习记录。`
+                          r ? `按本站保存的页面路线与操作顺序执行，不使用其它站点的流程。` : reloginCheckin ? `使用本站退出设置退出，再重新登录并确认账号。` : l ? `登录成功后直接视为本次签到完成，不再执行额外的签到按钮或接口操作。` : u2 ? `沿用本站已有的按钮、接口或专用签到适配；不会自动套用学习记录。` : `按本站适配和当前页面寻找签到入口、按钮及今日状态，不执行旧学习记录。`
                         ]
                       })
                     ]
                   }),
                   (0, scope.W.jsx)(`p`, {
                     className: `mt-2 text-[11px] leading-relaxed text-ink-800/50 dark:text-ink-100/40`,
-                    children: `找不到入口时会滚动查找，遇到验证时先处理验证，当天已签到则按已完成收尾。「登录即签到」由你明确选择，未找到按钮不会自行切换。要更新本站共用流程，在任一账号旁点「学习本站流程」再演示一次即可。`
+                    children: reloginCheckin ? `学习时先退出，再用本账号登录。打开个人资料页确认身份，最后点「结束学习」。退出动作沿用上面的设置。` : l ? `学习时完成登录。打开个人资料页确认身份，再点「结束学习」。不需要点击签到按钮。` : `找不到入口时会滚动查找，遇到验证时先处理验证，当天已签到则按已完成收尾。「登录即签到」由你明确选择，未找到按钮不会自行切换。要更新本站共用流程，在任一账号旁点「学习本站流程」再演示一次即可。`
                   })
                 ]
               })
@@ -1615,7 +1711,7 @@ var appRuntime8 = createUiModuleRuntime({
                 className: `flex items-center gap-1.5 text-xs font-medium text-ink-900 dark:text-ink-50`,
                 children: [
                   (0, scope.W.jsx)(scope.pe, { className: `size-3.5 shrink-0` }),
-                  a || r ? `已保存签到流程` : `还没有学习签到流程`,
+                  a || r ? `已保存签到流程` : reloginCheckin ? `退出再登录的学习内容` : l ? `登录即签到的学习内容` : `还没有学习签到流程`,
                   a && !r && (0, scope.W.jsx)(`span`, {
                     className: `text-[10px] text-amber-700 dark:text-amber-400`,
                     children: `（未启用，仅保留记录）`
@@ -1628,7 +1724,7 @@ var appRuntime8 = createUiModuleRuntime({
               }),
               (0, scope.W.jsx)(`p`, {
                 className: `mt-1.5 text-[11px] leading-relaxed text-ink-800/60 dark:text-ink-100/50`,
-                children: a ? `任一账号重新学习都会更新本站共用流程，其他账号下次执行直接使用新流程。新增账号只需使用自己的凭据正常登录并确认身份，无需重新学习；也可切回自动识别，保留记录但不执行。` : `本站尚未录制时可以使用自动识别。需要录制时，在任一账号旁点「学习本站流程」，手动登录并完成一次签到后保存；本站其他账号无需重复学习。`
+                children: a ? `任一账号重新学习都会更新本站共用流程，其他账号下次执行直接使用新流程。新增账号只需使用自己的凭据正常登录并确认身份，无需重新学习；也可切回自动识别，保留记录但不执行。` : reloginCheckin ? `在任一账号旁点「学习本站流程」。先退出，再登录并确认账号，最后点「结束学习」。学习只更新登录步骤和账号识别，保留退出设置。` : l ? `在任一账号旁点「学习本站流程」。登录成功后确认账号，再点「结束学习」。本站其他账号共用登录步骤，各自使用自己的凭据。` : `本站尚未录制时可以使用自动识别。需要录制时，在任一账号旁点「学习本站流程」，手动登录并完成一次签到后保存；本站其他账号无需重复学习。`
               }),
               a && (0, scope.W.jsx)(`div`, {
                 className: `mt-2 flex flex-wrap gap-2`,
@@ -17915,7 +18011,9 @@ var appRuntime11 = createUiModuleRuntime({
       } = (0, scope.Ui)(), U = e === `sidepanel`, [pe2, me] = (0, scope.G.useState)(`overview`), he2 = e === `page`, _e2 = (0, scope.G.useMemo)(
         () => r.filter((e2) => e2.nameOnly !== true || e2.sourceLabel === `Clash Verge`).length,
         [r]
-      ), [ve, ye2] = (0, scope.G.useState)(false), [be, xe] = (0, scope.G.useState)(`add`), [Se, Ce2] = (0, scope.G.useState)(false), [we, Te2] = (0, scope.G.useState)(null), [Ee, Oe] = (0, scope.G.useState)(null), [ke, Ae] = (0, scope.G.useState)(false), [je2, Me2] = (0, scope.G.useState)(false), [Ne, Pe2] = (0, scope.G.useState)(false), [Ie, Le] = (0, scope.G.useState)(), [Re2, ze] = (0, scope.G.useState)(null), [Be, Ve] = (0, scope.G.useState)(false), [He2, We] = (0, scope.G.useState)(false), [Ge, Ke2] = (0, scope.G.useState)(/* @__PURE__ */ new Set()), [qe, Je2] = (0, scope.G.useState)(/* @__PURE__ */ new Set()), [Ye, Xe] = (0, scope.G.useState)(false), [Ze, Qe2] = (0, scope.G.useState)(null), [$e, et] = (0, scope.G.useState)(false), [tt, nt2] = (0, scope.G.useState)(null), [rt, it2] = (0, scope.G.useState)(null), [at, ot] = (0, scope.G.useState)(``), [st, ct] = (0, scope.ql)(), [lt, ut] = (0, scope.Wl)(), [dt, ft] = (0, scope.G.useState)(), pt = (0, scope.G.useRef)(false), [mt, ht] = (0, scope.G.useState)(false), [gt, _t] = (0, scope.G.useState)(() => /* @__PURE__ */ new Map()), [vt, bt] = (0, scope.G.useState)(() => /* @__PURE__ */ new Map()), [xt, St] = (0, scope.G.useState)(() => /* @__PURE__ */ new Map()), Ct = (0, scope.G.useRef)(/* @__PURE__ */ new Set());
+      ), [ve, ye2] = (0, scope.G.useState)(false), [be, xe] = (0, scope.G.useState)(`add`), [Se, Ce2] = (0, scope.G.useState)(false), [we, Te2] = (0, scope.G.useState)(null), [Ee, Oe] = (0, scope.G.useState)(null), [ke, Ae] = (0, scope.G.useState)(false), [je2, Me2] = (0, scope.G.useState)(false), [Ne, Pe2] = (0, scope.G.useState)(false), [Ie, Le] = (0, scope.G.useState)(), [Re2, ze] = (0, scope.G.useState)(null), [Be, Ve] = (0, scope.G.useState)(false), [He2, We] = (0, scope.G.useState)(false), [Ge, Ke2] = (0, scope.G.useState)(/* @__PURE__ */ new Set()), [qe, Je2] = (0, scope.G.useState)(/* @__PURE__ */ new Set()), [Ye, Xe] = (0, scope.G.useState)(false), [Ze, Qe2] = (0, scope.G.useState)(null), [$e, et] = (0, scope.G.useState)(false), [tt, nt2] = (0, scope.G.useState)(null), [rt, it2] = (0, scope.G.useState)(null), [at, ot] = (0, scope.G.useState)(``), [st, ct] = (0, scope.ql)(), [lt, ut] = (0, scope.Wl)(), [dt, ft] = (0, scope.G.useState)(), pt = (0, scope.G.useRef)(false), [mt, ht] = (0, scope.G.useState)(false), [gt, _t] = (0, scope.G.useState)(() => /* @__PURE__ */ new Map()), [vt, bt] = (0, scope.G.useState)(() => /* @__PURE__ */ new Map()), [xt, St] = (0, scope.G.useState)(() => /* @__PURE__ */ new Map()), [savingCheckinTypeSiteIds, setSavingCheckinTypeSiteIds] = (0, scope.G.useState)(
+        () => /* @__PURE__ */ new Set()
+      ), Ct = (0, scope.G.useRef)(/* @__PURE__ */ new Set());
       (0, scope.G.useEffect)(() => {
         p();
         let e2 = (e3) => {
@@ -17944,11 +18042,16 @@ var appRuntime11 = createUiModuleRuntime({
               r3.set(e3.accountId, {
                 eventCount: e3.eventCount,
                 kind: e3.kind ?? `checkin`,
+                checkinMethod: e3.checkinMethod,
                 ...e3.preview ? { preview: e3.preview } : {},
                 ...e3.guide ? { guide: e3.guide } : {},
                 ...e3.loginAsCheckinAvailable ? { loginAsCheckinAvailable: true } : {}
               });
-          _t((e3) => (0, scope.fu)(e3, r3) ? e3 : r3), Ct.current = new Set(r3.keys()), n3(r3.size > 0 ? 3e3 : 3e4);
+          _t(
+            (previousLearning) => (0, scope.fu)(previousLearning, r3) && [...r3].every(
+              ([accountId, learning]) => previousLearning.get(accountId).checkinMethod === learning.checkinMethod
+            ) ? previousLearning : r3
+          ), Ct.current = new Set(r3.keys()), n3(r3.size > 0 ? 3e3 : 3e4);
         };
         return scope.su = () => {
           e2 || (t2 !== void 0 && window.clearTimeout(t2), r2());
@@ -18086,6 +18189,23 @@ var appRuntime11 = createUiModuleRuntime({
           n3.session.refreshToken ? `已抓取登录态${r2 ? `（${r2}）` : ``}，之后签到不用再登录` : `已抓取登录态${r2 ? `（${r2}）` : ``}，但站点没给 refresh token，过期后需重新抓取`
         );
       }
+      async function setAccountSiteCheckinType(accountId, checkinType) {
+        const account = n2.find((account2) => account2.id === accountId), site = t.find((site2) => site2.id === account.siteId);
+        setSavingCheckinTypeSiteIds((siteIds) => /* @__PURE__ */ new Set([...siteIds, site.id]));
+        try {
+          const checkinPatch = (0, scope.createSiteCheckinTypePatch)(site, checkinType);
+          await T(site.id, { checkin: { ...site.checkin, ...checkinPatch } });
+          J(`签到类型已保存，本站账号共用此类型`);
+        } catch (error) {
+          J(`签到类型保存失败：${error instanceof Error ? error.message : String(error)}`);
+        } finally {
+          setSavingCheckinTypeSiteIds((siteIds) => {
+            const remainingSiteIds = new Set(siteIds);
+            remainingSiteIds.delete(site.id);
+            return remainingSiteIds;
+          });
+        }
+      }
       async function Kt(e2, t2, n3) {
         let r2 = Ct.current.has(e2) ? await qt(e2) : void 0, i3 = await (0, scope.H)({
           type: `TOGGLE_LEARNING`,
@@ -18101,10 +18221,11 @@ var appRuntime11 = createUiModuleRuntime({
             return r3.set(e2, {
               eventCount: a2.eventCount,
               kind: a2.kind ?? t2,
+              checkinMethod: a2.checkinMethod,
               ...a2.preview ? { preview: a2.preview } : {}
             }), r3;
           }), Yt(e2), Jt(e2), (0, scope.su)?.(), J(
-            a2.kind === `login` ? `已开始学习登录：点开始 → 手动登录 → 点结束。只保存安全选择器，不保存账号或密码内容` : `已开始学习本站流程：一次演示里先手动登录 → 再完成一次签到 → 点结束；登录配置与签到步骤会一起保存。全程不要点「退出登录」`
+            a2.checkinMethod === `relogin` ? `已开始学习退出再登录。${(0, scope.Pa)(a2.kind, a2.checkinMethod)}` : a2.checkinMethod === `none` ? `已开始学习登录即签到。${(0, scope.Pa)(a2.kind, a2.checkinMethod)}` : a2.kind === `login` ? `已开始学习登录：点开始 → 手动登录 → 点结束。只保存安全选择器，不保存账号或密码内容` : `已开始学习本站流程：一次演示里先手动登录 → 再完成一次签到 → 点结束；登录配置与签到步骤会一起保存。全程不要点「退出登录」`
           );
         else if (a2?.saved) {
           let t3 = new Set(Ct.current);
@@ -18287,7 +18408,7 @@ var appRuntime11 = createUiModuleRuntime({
         children: (0, scope.W.jsx)(scope.ou, {
           children: (0, scope.W.jsxs)(`div`, {
             className: (0, scope.R)(
-              `min-h-screen bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-50`,
+              `aah-academic-app min-h-screen bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-50`,
               U && `min-h-full`
             ),
             "data-phase": mn,
@@ -18361,7 +18482,7 @@ var appRuntime11 = createUiModuleRuntime({
                     className: he2 && pe2 !== `overview` && pe2 !== `sites` || U && pe2 === `network` ? `hidden` : void 0,
                     children: (0, scope.W.jsxs)(`div`, {
                       className: (0, scope.R)(
-                        `relative z-10 mx-auto px-4 pt-5 pb-7 sm:px-5 sm:pt-6`,
+                        `aah-academic-workspace relative z-10 mx-auto px-4 pt-5 pb-7 sm:px-5 sm:pt-6`,
                         U ? `max-w-none px-3 pt-4 sm:px-3 sm:pt-4` : `w-full max-w-none`,
                         He2 && `pb-28`
                       ),
@@ -18371,16 +18492,10 @@ var appRuntime11 = createUiModuleRuntime({
                           animate: { opacity: 1, y: 0 },
                           transition: { type: `spring`, stiffness: 320, damping: 28, delay: 0.04 },
                           className: (0, scope.R)(
-                            `relative z-20 mb-5 flex flex-wrap items-center rounded-xl border border-slate-200 bg-white px-3.5 py-3.5 shadow-sm dark:border-slate-800 dark:bg-slate-950`,
-                            (q.running > 0 || q.attention > 0) && `border-blue-200 dark:border-blue-900`,
-                            U ? `gap-3` : `gap-4 sm:px-4 sm:py-4`
+                            `aah-academic-manager-heading relative z-20 mb-5 flex flex-wrap items-center`,
+                            U ? `gap-3` : `gap-4`
                           ),
                           children: [
-                            (0, scope.W.jsx)(`div`, {
-                              className: `grid size-10 shrink-0 place-items-center rounded-lg bg-blue-600 text-sm font-bold text-white shadow-sm shadow-blue-600/20`,
-                              "aria-hidden": `true`,
-                              children: `签`
-                            }),
                             (0, scope.W.jsxs)(`div`, {
                               className: `min-w-0 flex-1 sm:min-w-[260px]`,
                               children: [
@@ -18396,9 +18511,9 @@ var appRuntime11 = createUiModuleRuntime({
                                       ),
                                       children: `签到管理台`
                                     }),
-                                    (0, scope.W.jsxs)(`span`, {
+                                    U && (0, scope.W.jsxs)(`span`, {
                                       title: `当前扩展构建版本`,
-                                      className: `shrink-0 rounded-md bg-slate-900 px-1.5 py-0.5 text-[9px] font-semibold text-white dark:bg-slate-100 dark:text-slate-900`,
+                                      className: `aah-academic-build-label text-[9px] font-normal text-ink-800/50 dark:text-ink-100/50`,
                                       children: [`v`, scope.lu]
                                     }),
                                     (q.running > 0 || q.attention > 0) && (0, scope.W.jsxs)(scope.w.span, {
@@ -18442,21 +18557,18 @@ var appRuntime11 = createUiModuleRuntime({
                                 }),
                                 (0, scope.W.jsx)(`p`, {
                                   className: `mt-1 text-[10px] text-ink-800/45 dark:text-ink-100/40`,
-                                  children: `进入站点页并展开站点，可单独签到或学习流程；总览页顶部可设置定时签到。`
+                                  children: `展开站点可执行签到或学习流程。使用「定时签到」设置自动执行时间。`
                                 })
                               ]
                             }),
                             (0, scope.W.jsxs)(`div`, {
                               className: (0, scope.R)(
-                                `flex w-full flex-wrap items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 p-1.5 dark:border-slate-800 dark:bg-slate-900/60`,
+                                `aah-academic-toolbar flex w-full flex-wrap items-center gap-2`,
                                 U ? `justify-start` : `justify-end lg:w-auto`
                               ),
                               children: [
-                                (0, scope.W.jsxs)(`label`, {
-                                  className: (0, scope.R)(
-                                    `relative min-w-[160px] flex-1`,
-                                    !U && `lg:w-56 lg:flex-none`
-                                  ),
+                                U && (0, scope.W.jsxs)(`label`, {
+                                  className: `relative min-w-[160px] flex-1`,
                                   children: [
                                     (0, scope.W.jsx)(scope.l, {
                                       className: `pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-ink-800/35 dark:text-ink-100/35`
@@ -18612,7 +18724,7 @@ var appRuntime11 = createUiModuleRuntime({
                                   }
                                 }
                               },
-                              className: `grid gap-4 lg:grid-cols-2`,
+                              className: `aah-academic-site-grid grid gap-4 lg:grid-cols-2`,
                               children: (0, scope.W.jsx)(scope.O, {
                                 mode: `popLayout`,
                                 children: Mt.map(
@@ -18651,6 +18763,8 @@ var appRuntime11 = createUiModuleRuntime({
                                       onMarkAccountDone: Wt,
                                       onCaptureSession: Gt,
                                       onLearnAccount: Kt,
+                                      onSetCheckinType: setAccountSiteCheckinType,
+                                      checkinTypeSaving: savingCheckinTypeSiteIds.has(e2.id),
                                       learningAccounts: gt,
                                       learningNotices: vt,
                                       learnedSteps: xt,
@@ -18728,6 +18842,9 @@ var appRuntime11 = createUiModuleRuntime({
                 open: ve,
                 mode: be,
                 editing: Ee,
+                checkinTypeEditingDisabled: n2.some(
+                  (account) => account.siteId === Ee?.id && gt.has(account.id)
+                ),
                 accountSetupRequested: Se,
                 sites: t,
                 proxies: r,

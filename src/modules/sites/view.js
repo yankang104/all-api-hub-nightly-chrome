@@ -1661,6 +1661,8 @@ export const appRuntime = createUiModuleRuntime({
       onMarkAccountDone: onMarkAccountDone,
       onCaptureSession: onCaptureSession,
       onLearnAccount: onLearnAccount,
+      onSetCheckinType: onSetCheckinType,
+      checkinTypeSaving: checkinTypeSaving,
       learningAccounts: learningAccounts,
       learningNotices: learningNotices,
       learnedSteps: learnedSteps,
@@ -1718,6 +1720,7 @@ export const appRuntime = createUiModuleRuntime({
           ? Math.round((statusCounts.done / accounts.length) * 100)
           : 0,
         checkinMethod = site.checkin?.method ?? `auto`,
+        checkinTypeEditingDisabled = accounts.some((account) => learningAccounts?.has(account.id)),
         siteAdapter = (0, scope.se)(site),
         checkinDescription = (0, scope.io)(site),
         siteBalance = (0, scope.F)(
@@ -1746,26 +1749,23 @@ export const appRuntime = createUiModuleRuntime({
             : null;
       return (0, scope.W.jsxs)(scope.w.section, {
         ref: siteRef,
+        'data-site-status': siteStatus,
         layout: `position`,
         initial: { opacity: 0, y: 10 },
         animate: { opacity: 1, y: 0 },
         exit: { opacity: 0, y: -8 },
         transition: { type: `spring`, stiffness: 320, damping: 30 },
         className: (0, scope.R)(
-          `relative overflow-hidden rounded-xl border bg-white transition-shadow duration-200 hover:shadow-sm motion-reduce:transition-none dark:bg-slate-950`,
+          `aah-academic-site relative overflow-hidden rounded-xl border bg-white dark:bg-slate-950`,
           (0, scope.co)(siteStatus),
           siteSelected && `ring-2 ring-rose-500/30`,
         ),
         children: [
-          (0, scope.W.jsx)(`span`, {
-            className: (0, scope.R)(`absolute inset-y-0 left-0 w-1`, (0, scope.lo)(siteStatus)),
-            'aria-hidden': `true`,
-          }),
           (0, scope.W.jsxs)(`header`, {
-            className: `border-b border-slate-100 px-4 py-3 dark:border-slate-800`,
+            className: `aah-academic-site-header border-b border-slate-100 px-4 py-3 dark:border-slate-800`,
             children: [
               (0, scope.W.jsxs)(`div`, {
-                className: `flex flex-wrap items-center gap-3`,
+                className: `aah-academic-site-heading flex flex-wrap items-center gap-3`,
                 children: [
                   selectionMode &&
                     (0, scope.W.jsx)(`button`, {
@@ -1788,17 +1788,17 @@ export const appRuntime = createUiModuleRuntime({
                     }),
                   (0, scope.W.jsx)(scope.ao, { site: site }),
                   (0, scope.W.jsxs)(`div`, {
-                    className: `min-w-[160px] flex-1`,
+                    className: `aah-academic-site-identity min-w-[160px] flex-1`,
                     children: [
                       (0, scope.W.jsxs)(`div`, {
-                        className: `flex flex-wrap items-center gap-2`,
+                        className: `aah-academic-site-meta flex flex-wrap items-center gap-2`,
                         children: [
                           (0, scope.W.jsx)(`a`, {
                             href: site.loginUrl,
                             target: `_blank`,
                             rel: `noreferrer noopener`,
                             title: `打开 ${site.name}`,
-                            className: `truncate text-sm font-semibold text-slate-950 hover:text-blue-600 dark:text-white dark:hover:text-blue-400`,
+                            className: `aah-academic-site-title truncate text-sm font-semibold text-slate-950 hover:text-blue-600 dark:text-white dark:hover:text-blue-400`,
                             children: site.name,
                           }),
                           (0, scope.W.jsx)(`span`, {
@@ -1808,9 +1808,11 @@ export const appRuntime = createUiModuleRuntime({
                                 ? `学习流程回放`
                                 : checkinMethod === `none`
                                   ? `登录即签到`
-                                  : checkinMethod === `auto`
-                                    ? `自动识别`
-                                    : `本站适配`,
+                                  : checkinMethod === `relogin`
+                                    ? `退出再登录`
+                                    : checkinMethod === `auto`
+                                      ? `自动识别`
+                                      : `本站适配`,
                           }),
                           proxy &&
                             (0, scope.W.jsxs)(`span`, {
@@ -1835,26 +1837,21 @@ export const appRuntime = createUiModuleRuntime({
                         className: `mt-0.5 truncate text-[11px] text-slate-500`,
                         children: (0, scope.Lt)(site.loginUrl),
                       }),
-                      (0, scope.W.jsxs)(`p`, {
-                        className: `mt-2 flex items-start gap-1.5 text-[11px] leading-relaxed text-slate-600 dark:text-slate-300`,
-                        children: [
-                          (0, scope.W.jsx)(`span`, {
-                            className: `mt-1.5 size-1.5 shrink-0 rounded-full bg-blue-500`,
-                          }),
-                          (0, scope.W.jsx)(`span`, { children: checkinDescription }),
-                        ],
+                      (0, scope.W.jsx)(`p`, {
+                        className: `aah-academic-site-description mt-2 text-[11px] leading-relaxed text-slate-600 dark:text-slate-300`,
+                        children: checkinDescription,
                       }),
                     ],
                   }),
                   !selectionMode &&
                     (0, scope.W.jsxs)(`div`, {
-                      className: `flex flex-wrap items-center gap-1.5`,
+                      className: `aah-academic-site-actions flex flex-wrap items-center gap-1.5`,
                       children: [
                         runnableAccountCount > 0 &&
                           (0, scope.W.jsxs)(`button`, {
                             type: `button`,
                             onClick: () => onRunAll(site.id),
-                            className: `inline-flex h-8 items-center gap-1 rounded-md bg-blue-600 px-2.5 text-[11px] font-semibold text-white hover:bg-blue-700`,
+                            className: `aah-academic-button aah-academic-site-run inline-flex h-8 items-center gap-1 rounded-md bg-blue-600 px-2.5 text-[11px] font-semibold text-white hover:bg-blue-700`,
                             children: [
                               (0, scope.W.jsx)(scope.m, { className: `size-3 fill-current` }),
                               `执行 `,
@@ -1866,7 +1863,7 @@ export const appRuntime = createUiModuleRuntime({
                             type: `button`,
                             onClick: () => onStopAll(site.id),
                             title: `停止本站正在执行和排队中的任务`,
-                            className: `inline-flex h-8 items-center gap-1 rounded-md bg-slate-100 px-2.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700`,
+                            className: `aah-academic-button aah-academic-site-stop inline-flex h-8 items-center gap-1 rounded-md bg-slate-100 px-2.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700`,
                             children: [
                               (0, scope.W.jsx)(scope.me, { className: `size-3` }),
                               `停止 `,
@@ -1886,7 +1883,7 @@ export const appRuntime = createUiModuleRuntime({
                           type: `button`,
                           title: `添加账号`,
                           onClick: () => onAddAccount(site.id),
-                          className: `inline-flex h-8 items-center gap-1.5 rounded-md border border-slate-200 bg-white px-2.5 text-[11px] font-medium text-slate-700 transition-colors hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800`,
+                          className: `aah-academic-button aah-academic-site-add-account inline-flex h-8 items-center gap-1.5 rounded-md border border-slate-200 bg-white px-2.5 text-[11px] font-medium text-slate-700 transition-colors hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800`,
                           children: [
                             (0, scope.W.jsx)(scope._, { className: `size-3.5` }),
                             `添加账号`,
@@ -1949,7 +1946,7 @@ export const appRuntime = createUiModuleRuntime({
                   ],
                 }),
               (0, scope.W.jsxs)(`div`, {
-                className: `mt-3 flex items-center gap-3`,
+                className: `aah-academic-site-progress mt-3 flex items-center gap-3`,
                 children: [
                   (0, scope.W.jsx)(`div`, {
                     className: `h-1.5 flex-1 overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800`,
@@ -1969,7 +1966,7 @@ export const appRuntime = createUiModuleRuntime({
                 ],
               }),
               (0, scope.W.jsxs)(`div`, {
-                className: `mt-2 flex flex-wrap items-center gap-1.5 text-[10px] font-medium`,
+                className: `aah-academic-site-counts mt-2 flex flex-wrap items-center gap-1.5 text-[10px] font-medium`,
                 children: [
                   (0, scope.W.jsx)(scope.so, {
                     icon: (0, scope.W.jsx)(scope.t, {}),
@@ -2013,7 +2010,7 @@ export const appRuntime = createUiModuleRuntime({
                       'aria-expanded': accountsExpanded,
                       disabled: !!collapseDisabledReason,
                       onClick: () => setAccountsCollapsed((collapsed) => !collapsed),
-                      className: `ml-auto inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-slate-600 ring-1 ring-slate-200 transition-colors hover:bg-slate-100 hover:text-slate-900 disabled:cursor-not-allowed disabled:opacity-45 dark:text-slate-300 dark:ring-slate-700 dark:hover:bg-slate-900 dark:hover:text-white`,
+                      className: `aah-academic-site-toggle ml-auto inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-slate-600 ring-1 ring-slate-200 transition-colors hover:bg-slate-100 hover:text-slate-900 disabled:cursor-not-allowed disabled:opacity-45 dark:text-slate-300 dark:ring-slate-700 dark:hover:bg-slate-900 dark:hover:text-white`,
                       children: [
                         (0, scope.W.jsx)(scope.w.span, {
                           animate: { rotate: accountsExpanded ? 180 : 0 },
@@ -2040,7 +2037,7 @@ export const appRuntime = createUiModuleRuntime({
                 exit: { height: 0, opacity: 0 },
                 className: `overflow-hidden`,
                 children: (0, scope.W.jsxs)(`div`, {
-                  className: `divide-y divide-slate-100 dark:divide-slate-800`,
+                  className: `aah-academic-site-accounts divide-y divide-slate-100 dark:divide-slate-800`,
                   children: [
                     (0, scope.W.jsx)(scope.O, {
                       mode: `popLayout`,
@@ -2081,6 +2078,9 @@ export const appRuntime = createUiModuleRuntime({
                             onRetry: onRetryAccount,
                             onMarkDone: onMarkAccountDone,
                             onLearn: onLearnAccount,
+                            onSetCheckinType: onSetCheckinType,
+                            checkinTypeSaving: checkinTypeSaving,
+                            checkinTypeEditingDisabled: checkinTypeEditingDisabled,
                             learning: learningDetails,
                             learningNotice: learningNotices?.get(account.id),
                             learnedSteps: learnedSteps?.get(account.id),
@@ -2106,7 +2106,7 @@ export const appRuntime = createUiModuleRuntime({
                       (0, scope.W.jsxs)(`button`, {
                         type: `button`,
                         onClick: () => onAddAccount(site.id),
-                        className: `m-3 flex w-[calc(100%-1.5rem)] items-center justify-center gap-2 rounded-lg border border-dashed border-slate-300 py-3 text-xs text-slate-500 hover:border-blue-400 hover:text-blue-600 dark:border-slate-700`,
+                        className: `aah-academic-site-empty m-3 flex w-[calc(100%-1.5rem)] items-center justify-center gap-2 rounded-lg border border-dashed border-slate-300 py-3 text-xs text-slate-500 hover:border-blue-400 hover:text-blue-600 dark:border-slate-700`,
                         children: [
                           (0, scope.W.jsx)(scope._, { className: `size-3.5` }),
                           `添加本站账号`,
@@ -2121,17 +2121,19 @@ export const appRuntime = createUiModuleRuntime({
     };
     scope.io = function io(site) {
       return (0, scope.mn)(site)
-        ? `通用登录 → 核对当前账号 → 执行已保存签到流程 · 本站账号共用，可重新学习`
+        ? `登录并确认账号后，执行本站已保存流程。`
         : site.checkin?.method === `none`
-          ? `通用登录 → 登录成功即完成签到 · 不再寻找签到按钮 · 可重新学习`
-          : site.checkin?.method && site.checkin.method !== `auto`
-            ? `通用登录 → 确认账号 → 按本站已有适配完成签到 · 可学习`
-            : `通用登录 → 确认账号 → 自动识别签到 · 可一次学习登录与签到`;
+          ? `登录成功即完成签到。`
+          : site.checkin?.method === `relogin`
+            ? `先退出当前登录，再用本账号登录并确认身份。`
+            : site.checkin?.method && site.checkin.method !== `auto`
+              ? `登录并确认账号后，使用本站签到方式。`
+              : `登录并确认账号后，自动查找签到入口。`;
     };
     scope.ao = function ao({ site: site }) {
       let siteInitial = site.name.trim().slice(0, 1).toUpperCase();
       return (0, scope.W.jsx)(`span`, {
-        className: `grid size-10 shrink-0 place-items-center overflow-hidden rounded-lg bg-slate-100 text-sm font-bold text-slate-600 ring-1 ring-inset ring-slate-200 dark:bg-slate-900 dark:text-slate-300 dark:ring-slate-800`,
+        className: `aah-academic-site-icon grid size-10 shrink-0 place-items-center overflow-hidden rounded-lg bg-slate-100 text-sm font-bold text-slate-600 dark:bg-slate-900 dark:text-slate-300`,
         children: (0, scope.W.jsx)(scope.no, {
           site: site,
           className: `size-5 rounded`,
@@ -3627,6 +3629,7 @@ export const appRuntime = createUiModuleRuntime({
       open: open,
       mode: mode,
       editing: editing,
+      checkinTypeEditingDisabled: checkinTypeEditingDisabled = !1,
       accountSetupRequested: accountSetupRequested,
       sites: sites,
       proxies: proxies,
@@ -3809,8 +3812,12 @@ export const appRuntime = createUiModuleRuntime({
                           }),
                         ],
                       }),
+                    (0, scope.W.jsx)(scope.Mo, {
+                      form: form,
+                      onChange: updateCheckin,
+                      checkinTypeEditingDisabled: checkinTypeEditingDisabled,
+                    }),
                     (0, scope.W.jsx)(scope.Ro, { form: form, onChange: updateForm }),
-                    (0, scope.W.jsx)(scope.Mo, { form: form, onChange: updateCheckin }),
                     (0, scope.W.jsx)(scope.zo, {
                       form: form,
                       advanced: advanced,

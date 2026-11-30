@@ -400,11 +400,12 @@ function cd(e, t) {
       : `请登录`;
 }
 
-function ld(e) {
-  let t = e.kind === `login`,
+function ld(e, checkinMethod) {
+  let loginAsCheckinLearning = checkinMethod === `none`,
+    t = e.kind === `login` || loginAsCheckinLearning,
     n = t ? 2 : 4,
     r = t
-      ? e.stage === `done`
+      ? (loginAsCheckinLearning ? e.login && e.signedIn : e.stage === `done`)
         ? 2
         : 1
       : e.stage === `login`
@@ -424,10 +425,19 @@ function ld(e) {
   return {
     step: r,
     total: n,
-    title: `${i} ${cd(e.kind, e.stage)}${a ? `，可以点「结束学习」了` : ``}`,
-    hint: !t && e.loginAsCheckinAvailable ? `${o}；${bgLearningState.od}` : o,
+    title: loginAsCheckinLearning
+      ? `登录即签到：登录成功并确认账号后，点「结束学习」`
+      : `${i} ${cd(e.kind, e.stage)}${a ? `，可以点「结束学习」了` : ``}`,
+    hint:
+      checkinMethod === `relogin`
+        ? `已登录时先退出，再用本账号登录。登录成功后打开个人资料页确认身份，再点「结束学习」。不用找签到按钮。`
+        : loginAsCheckinLearning
+          ? `手动登录后，打开个人资料页确认当前账号，再点「结束学习」。本站已设为「登录即签到」，不用找签到按钮。`
+          : !t && e.loginAsCheckinAvailable
+            ? `${o}；${bgLearningState.od}`
+            : o,
     steps: s,
-    ...(e.logout ? { warning: bgLearningState.id } : {}),
+    ...(e.logout && checkinMethod !== `relogin` ? { warning: bgLearningState.id } : {}),
   };
 }
 
@@ -2480,11 +2490,14 @@ async function Im(e, i, o = {}) {
         { ok: !1, error: `学习页面加载失败：${e instanceof Error ? e.message : String(e)}` }
       );
     }
+  const checkinMethod = u.checkin?.method ?? `auto`,
+    learningKind = checkinMethod === `relogin` ? `login` : (i ?? `checkin`);
   let _ = {
     runId: bgPlatformState.createPrefixedId(`learn`),
     accountId: e,
     siteId: u.id,
-    kind: i ?? `checkin`,
+    kind: learningKind,
+    checkinMethod,
     tabId: m,
     createdAt: Date.now(),
     events: [],
@@ -2516,7 +2529,9 @@ async function Im(e, i, o = {}) {
     y
       ? {
           ok: !0,
-          feature: { learning: { active: !0, eventCount: 0, tabId: m, kind: i ?? `checkin` } },
+          feature: {
+            learning: { active: !0, eventCount: 0, tabId: m, kind: learningKind, checkinMethod },
+          },
         }
       : (await Vm(_), { ok: !1, error: `学习页面尚未准备好，未开始录制；请等待页面加载完成后重试` })
   );
@@ -2549,6 +2564,14 @@ async function Rm(e, t, n) {
         .catch(() => void 0)
     )?.ok === !0 && (i = !0);
   return i;
+}
+
+async function resumeLearningNavigation(tabId, url) {
+  const learningSession = await bgPlatformState.n.get(bgLearningState.a(tabId), null);
+  if (!learningSession) return !1;
+  const siteOrigin = await Pm(learningSession);
+  if (!rp(url, siteOrigin)) return !1;
+  return Rm(tabId, learningSession, siteOrigin);
 }
 
 async function zm(e, t) {
@@ -2634,8 +2657,9 @@ async function Hm() {
         tabId: e.tabId,
         eventCount: e.events.length,
         kind: e.kind ?? `checkin`,
+        checkinMethod: e.checkinMethod,
         active: !0,
-        guide: ld($u(e.events, e.kind ?? `checkin`)),
+        guide: ld($u(e.events, e.kind ?? `checkin`), e.checkinMethod),
         ...(ed(e.events, e.kind ?? `checkin`) ? { loginAsCheckinAvailable: !0 } : {}),
         ...(e.preview ? { preview: e.preview } : {}),
       })),
@@ -3180,6 +3204,7 @@ export function initializeBackgroundLearning(step) {
 export const learningService = Object.freeze({
   toggle: (...args) => Im(...args),
   cancel: (...args) => Um(...args),
+  resumeNavigation: (tabId, url) => bgPlatformState.X(() => resumeLearningNavigation(tabId, url)),
   getState: (...args) => Hm(...args),
   recordEvent: (...args) => Wm(...args),
   recordIdentity: (...args) => recordLearningIdentity(...args),

@@ -1,0 +1,701 @@
+.aah-academic-manager {
+  --academic-background: #f3f5ef;
+  --academic-paper: #fffefa;
+  --academic-ink: #293b2f;
+  --academic-muted: #74816f;
+  --academic-line: #e0e6d9;
+  --academic-accent: #345b43;
+  --academic-on-accent: #fffefa;
+  --academic-soft: #ebf1e7;
+  --academic-topbar: rgb(248 249 244 / 96%);
+  --color-white: #fffefa;
+  --color-slate-50: #f7f9f3;
+  --color-slate-100: #edf1e7;
+  --color-slate-200: #dee5d6;
+  --color-slate-300: #c4cfbb;
+  --color-slate-400: #95a38b;
+  --color-slate-500: #74816b;
+  --color-slate-600: #59694f;
+  --color-slate-700: #414f39;
+  --color-slate-800: #2d3b29;
+  --color-slate-900: #1e2b20;
+  --color-slate-950: #142017;
+  --color-ink-50: #f7f9f3;
+  --color-ink-100: #edf1e7;
+  --color-ink-700: #414f39;
+  --color-ink-800: #2d3b29;
+  --color-ink-900: #1e2b20;
+  --color-ink-950: #142017;
+  --color-brand-400: #86a381;
+  --color-brand-500: #527851;
+  --color-brand-600: #345b43;
+  --color-blue-50: #edf3e9;
+  --color-blue-100: #dce9d6;
+  --color-blue-200: #c2d7ba;
+  --color-blue-300: #a5c29c;
+  --color-blue-400: #86a87c;
+  --color-blue-500: #64895e;
+  --color-blue-600: #426b48;
+  --color-blue-700: #345b43;
+  --color-blue-800: #294936;
+  --color-blue-900: #203c2c;
+  --color-blue-950: #152c20;
+  min-width: 320px;
+  margin: 0;
+  background: var(--academic-background);
+  color: var(--academic-ink);
+  font-family:
+    Inter,
+    ui-sans-serif,
+    system-ui,
+    -apple-system,
+    BlinkMacSystemFont,
+    'Segoe UI',
+    'Microsoft YaHei',
+    sans-serif;
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+.aah-academic-manager .aah-academic-app,
+.aah-academic-manager .aah-academic-shell {
+  min-width: 0;
+  background: var(--academic-background);
+  color: var(--academic-ink);
+}
+
+.aah-academic-manager .aah-academic-topbar {
+  min-height: 76px;
+  gap: 12px 20px;
+  padding: 14px max(24px, calc((100vw - 1240px) / 2));
+  border-color: var(--academic-line);
+  background: var(--academic-topbar);
+  backdrop-filter: blur(14px);
+}
+
+.aah-academic-manager .aah-academic-brand {
+  min-width: 0;
+  max-width: 230px;
+  gap: 10px;
+}
+
+.aah-academic-manager .aah-academic-brand-mark {
+  width: 34px;
+  height: 34px;
+  border-radius: 8px;
+  background: var(--academic-accent);
+  color: var(--academic-on-accent);
+}
+
+.aah-academic-manager .aah-academic-brand-copy {
+  max-width: 184px;
+}
+
+.aah-academic-manager .aah-academic-brand-copy strong {
+  color: var(--academic-ink);
+  font-family: Georgia, 'Noto Serif SC', 'Songti SC', SimSun, serif;
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.aah-academic-manager .aah-academic-brand-copy small {
+  overflow: hidden;
+  margin-top: 3px;
+  color: var(--academic-muted);
+  font-size: 10px;
+  line-height: 1.4;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.aah-academic-manager .aah-academic-navigation {
+  flex: 1 1 360px;
+  gap: 3px;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--academic-line) transparent;
+}
+
+.aah-academic-manager .aah-academic-nav-button {
+  min-height: 36px;
+  gap: 5px;
+  padding: 7px 9px;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  background: transparent;
+  color: var(--academic-muted);
+  font-size: 12px;
+}
+
+.aah-academic-manager .aah-academic-nav-button:hover,
+.aah-academic-manager .aah-academic-nav-button[aria-current='page'] {
+  border-bottom-color: var(--academic-accent);
+  color: var(--academic-accent);
+}
+
+.aah-academic-manager .aah-academic-search {
+  flex: 0 1 210px;
+}
+
+.aah-academic-manager .aah-academic-search input {
+  height: 34px;
+  border-color: var(--academic-line);
+  border-radius: 7px;
+  background: var(--academic-paper);
+  color: var(--academic-ink);
+  font-size: 12px;
+}
+
+.aah-academic-manager .aah-academic-search input::placeholder {
+  color: var(--academic-muted);
+  opacity: 0.9;
+}
+
+.aah-academic-manager .aah-academic-search > svg {
+  color: var(--academic-muted);
+}
+
+.aah-academic-manager .aah-academic-header-status {
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.aah-academic-manager .aah-academic-header-status > span {
+  font-size: 11px;
+}
+
+.aah-academic-manager .aah-academic-main {
+  width: 100%;
+  max-width: 1240px;
+  margin: 0 auto;
+  padding: 28px 24px 40px;
+}
+
+.aah-academic-manager .aah-academic-workspace {
+  min-width: 0;
+}
+
+.aah-academic-manager .aah-academic-main .aah-academic-workspace {
+  max-width: none;
+  padding: 0;
+}
+
+.aah-academic-manager .aah-academic-manager-heading {
+  gap: 18px;
+  margin-bottom: 24px;
+}
+
+.aah-academic-manager .aah-academic-manager-heading h1 {
+  color: var(--academic-ink);
+  font-family: Georgia, 'Noto Serif SC', 'Songti SC', SimSun, serif;
+  font-size: clamp(22px, 2.2vw, 28px);
+  font-weight: 600;
+  line-height: 1.35;
+  letter-spacing: 0.02em;
+}
+
+.aah-academic-manager .aah-academic-manager-heading p {
+  color: var(--academic-muted);
+  font-size: 12px;
+}
+
+.aah-academic-manager .aah-academic-toolbar {
+  gap: 8px;
+}
+
+.aah-academic-manager .aah-academic-toolbar button {
+  min-height: 34px;
+  border-radius: 7px;
+  font-size: 12px;
+  box-shadow: none;
+}
+
+.aah-academic-manager .aah-academic-toolbar .action-btn-accent:not(.action-btn-danger) {
+  border: 1px solid var(--academic-accent);
+  background: var(--academic-accent);
+  color: var(--academic-on-accent);
+}
+
+.aah-academic-manager
+  .aah-academic-toolbar
+  .action-btn-accent:not(.action-btn-danger):hover:not(:disabled) {
+  background: color-mix(in srgb, var(--academic-accent) 90%, var(--academic-ink));
+}
+
+.aah-academic-manager .aah-academic-toolbar .action-btn-primary:not(.action-btn-danger) {
+  border: 1px solid var(--academic-line);
+  background: var(--academic-paper);
+  color: var(--academic-accent);
+}
+
+.aah-academic-manager
+  .aah-academic-toolbar
+  .action-btn-primary:not(.action-btn-danger):hover:not(:disabled) {
+  border-color: var(--academic-accent);
+  background: var(--academic-soft);
+}
+
+.aah-academic-manager .aah-academic-toolbar .action-btn::after,
+.aah-academic-manager .aah-academic-toolbar .launch-mode-switch::before,
+.aah-academic-manager .aah-academic-toolbar .launch-mode-switch::after {
+  display: none;
+  content: none;
+}
+
+.aah-academic-manager .aah-academic-toolbar .action-btn-energy,
+.aah-academic-manager .aah-academic-toolbar .launch-mode-active-plate {
+  display: none;
+}
+
+.aah-academic-manager .aah-academic-toolbar .action-btn-icon,
+.aah-academic-manager .aah-academic-toolbar .launch-mode-icon {
+  animation: none;
+  will-change: auto;
+}
+
+.aah-academic-manager .aah-academic-toolbar .launch-mode-switch {
+  height: auto;
+  min-height: 36px;
+  padding: 3px;
+  border: 1px solid var(--academic-line);
+  border-radius: 7px;
+  background: var(--academic-paper);
+  color: var(--academic-ink);
+  box-shadow: none;
+}
+
+.aah-academic-manager .aah-academic-toolbar .launch-mode-caption {
+  color: var(--academic-muted);
+  font-size: 11px;
+  font-weight: 500;
+}
+
+.aah-academic-manager .aah-academic-toolbar .launch-mode-option {
+  height: 28px;
+  min-height: 28px;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--academic-muted);
+  box-shadow: none;
+}
+
+.aah-academic-manager
+  .aah-academic-toolbar
+  .launch-mode-option:not(.launch-mode-option-active):hover:not(:disabled) {
+  background: var(--academic-soft);
+  color: var(--academic-ink);
+}
+
+.aah-academic-manager .aah-academic-toolbar .launch-mode-option:focus-visible {
+  outline-color: var(--academic-accent);
+}
+
+.aah-academic-manager .aah-academic-toolbar .launch-mode-option-active {
+  background: var(--academic-accent);
+  color: var(--academic-on-accent);
+}
+
+.aah-academic-manager .aah-academic-toolbar .launch-mode-option-active .launch-mode-icon {
+  color: inherit;
+  filter: none;
+}
+
+.aah-academic-manager .aah-academic-summary-card {
+  min-height: 100px;
+  gap: 12px;
+  padding: 16px;
+  border-color: var(--academic-line);
+  border-radius: 9px;
+  background: var(--academic-paper);
+  box-shadow: none;
+}
+
+.aah-academic-manager .aah-academic-summary-icon {
+  width: 30px;
+  height: 30px;
+  border-radius: 7px;
+}
+
+.aah-academic-manager .aah-academic-summary-label {
+  color: var(--academic-muted);
+  font-size: 12px;
+}
+
+.aah-academic-manager .aah-academic-summary-value {
+  margin-top: 5px;
+  color: var(--academic-ink);
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: 25px;
+  font-weight: 500;
+}
+
+.aah-academic-manager .aah-academic-summary-detail {
+  margin-top: 6px;
+  color: var(--academic-muted);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.aah-academic-manager .aah-academic-site-grid {
+  gap: 18px;
+  align-items: start;
+}
+
+.aah-academic-manager .aah-academic-site {
+  min-width: 0;
+  border-radius: 10px;
+  background: var(--academic-paper);
+  box-shadow: 0 2px 8px rgb(41 59 47 / 3%);
+}
+
+.aah-academic-manager .aah-academic-site-header {
+  padding: 17px 18px 14px;
+  border-bottom-color: var(--academic-line);
+}
+
+.aah-academic-manager .aah-academic-site-heading {
+  gap: 12px;
+  align-items: flex-start;
+}
+
+.aah-academic-manager .aah-academic-site-icon {
+  width: 36px;
+  height: 36px;
+  border: 1px solid var(--academic-line);
+  border-radius: 8px;
+  background: var(--academic-soft);
+  color: var(--academic-accent);
+}
+
+.aah-academic-manager .aah-academic-site-identity {
+  min-width: 0;
+  flex: 1 1 180px;
+}
+
+.aah-academic-manager .aah-academic-site-meta {
+  gap: 6px;
+}
+
+.aah-academic-manager .aah-academic-site-title {
+  max-width: 100%;
+  color: var(--academic-ink);
+  font-family: Georgia, 'Noto Serif SC', 'Songti SC', SimSun, serif;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.aah-academic-manager .aah-academic-site-title:hover {
+  color: var(--academic-accent);
+}
+
+.aah-academic-manager .aah-academic-site-meta > span {
+  font-size: 11px;
+}
+
+.aah-academic-manager .aah-academic-site-description {
+  margin-top: 7px;
+  color: var(--academic-muted);
+  font-size: 12px;
+  line-height: 1.65;
+}
+
+.aah-academic-manager .aah-academic-site-actions {
+  gap: 6px;
+  margin-left: auto;
+}
+
+.aah-academic-manager .aah-academic-button {
+  min-height: 31px;
+  gap: 5px;
+  padding: 5px 10px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.4;
+  box-shadow: none;
+}
+
+.aah-academic-manager .aah-academic-account-run,
+.aah-academic-manager .aah-academic-site-run {
+  border-color: var(--academic-accent);
+  background: var(--academic-accent);
+  color: var(--academic-on-accent);
+}
+
+.aah-academic-manager .aah-academic-account-run:hover,
+.aah-academic-manager .aah-academic-site-run:hover {
+  filter: brightness(1.12);
+}
+
+.aah-academic-manager .aah-academic-account-learn,
+.aah-academic-manager .aah-academic-site-add-account {
+  border-color: var(--academic-line);
+  background: var(--academic-paper);
+  color: var(--academic-accent);
+}
+
+.aah-academic-manager .aah-academic-account-learn:hover,
+.aah-academic-manager .aah-academic-site-add-account:hover {
+  border-color: var(--academic-accent);
+  background: var(--academic-soft);
+}
+
+.aah-academic-manager .aah-academic-site-stop {
+  border-color: var(--academic-line);
+  background: var(--academic-soft);
+  color: var(--academic-ink);
+}
+
+.aah-academic-manager .aah-academic-site-progress {
+  margin-top: 14px;
+  gap: 12px;
+}
+
+.aah-academic-manager .aah-academic-site-counts {
+  gap: 6px;
+  margin-top: 10px;
+  font-size: 11px;
+}
+
+.aah-academic-manager .aah-academic-site-toggle {
+  border-radius: 5px;
+  font-size: 11px;
+}
+
+.aah-academic-manager .aah-academic-site-accounts > * + * {
+  border-top-color: var(--academic-line);
+}
+
+.aah-academic-manager .aah-academic-site-empty {
+  border-color: var(--academic-line);
+  color: var(--academic-muted);
+  font-size: 12px;
+}
+
+.aah-academic-manager .aah-academic-site-empty:hover {
+  border-color: var(--academic-accent);
+  color: var(--academic-accent);
+}
+
+.aah-academic-manager .aah-academic-account {
+  padding: 15px 16px;
+}
+
+.aah-academic-manager .aah-academic-account:hover {
+  background: color-mix(in srgb, var(--academic-soft) 55%, transparent);
+}
+
+.aah-academic-manager .aah-academic-account-main {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 10px 12px;
+}
+
+.aah-academic-manager .aah-academic-account-summary {
+  min-width: 0;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.aah-academic-manager .aah-academic-account-title {
+  color: var(--academic-ink);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.aah-academic-manager .aah-academic-account-note {
+  color: var(--academic-muted);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.aah-academic-manager .aah-academic-account-meta {
+  gap: 5px;
+  margin-top: 6px;
+}
+
+.aah-academic-manager .aah-academic-account-meta > span,
+.aah-academic-manager .aah-academic-account-proxy {
+  font-size: 11px;
+}
+
+.aah-academic-manager .aah-academic-account-status {
+  margin-top: 2px;
+}
+
+.aah-academic-manager .aah-academic-account-actions {
+  grid-column: 1 / -1;
+  max-width: none;
+  gap: 5px;
+  align-items: center;
+}
+
+.aah-academic-manager .aah-academic-account-primary-actions {
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-right: auto;
+}
+
+.aah-academic-manager .aah-academic-account-details {
+  border-color: var(--academic-line);
+  border-radius: 7px;
+  background: var(--academic-soft);
+}
+
+.aah-academic-manager .aah-academic-learning-panel,
+.aah-academic-manager .aah-academic-learning-notice {
+  padding: 10px 12px;
+  border: 1px solid var(--academic-line);
+  border-radius: 7px;
+  background: var(--academic-soft);
+  font-size: 12px;
+  line-height: 1.65;
+}
+
+.aah-academic-manager .aah-modal-panel {
+  border: 1px solid var(--academic-line);
+  border-radius: 12px;
+  background: var(--academic-paper);
+  color: var(--academic-ink);
+  box-shadow: 0 16px 60px rgb(20 32 23 / 16%);
+}
+
+.aah-academic-manager .aah-modal-header,
+.aah-academic-manager .aah-modal-footer {
+  border-color: var(--academic-line);
+}
+
+@media (max-width: 1140px) {
+  .aah-academic-manager .aah-academic-topbar {
+    gap: 10px 16px;
+  }
+
+  .aah-academic-manager .aah-academic-brand {
+    margin-right: auto;
+  }
+
+  .aah-academic-manager .aah-academic-navigation {
+    order: 4;
+    flex-basis: 100%;
+    padding-top: 4px;
+    border-top: 1px solid var(--academic-line);
+  }
+}
+
+@media (max-width: 700px) {
+  .aah-academic-manager .aah-academic-topbar {
+    padding: 12px 16px 8px;
+  }
+
+  .aah-academic-manager .aah-academic-brand {
+    max-width: calc(100% - 92px);
+  }
+
+  .aah-academic-manager .aah-academic-search {
+    order: 3;
+    flex-basis: 100%;
+  }
+
+  .aah-academic-manager .aah-academic-header-status {
+    max-width: 120px;
+  }
+
+  .aah-academic-manager .aah-academic-navigation {
+    gap: 4px;
+  }
+
+  .aah-academic-manager .aah-academic-nav-button {
+    min-height: 37px;
+    padding: 7px 10px;
+  }
+
+  .aah-academic-manager .aah-academic-main {
+    padding: 20px 16px 28px;
+  }
+
+  .aah-academic-manager .aah-academic-manager-heading {
+    gap: 14px;
+    margin-bottom: 20px;
+  }
+
+  .aah-academic-manager .aah-academic-toolbar {
+    gap: 7px;
+  }
+
+  .aah-academic-manager .aah-academic-summary-card {
+    min-height: 96px;
+    gap: 9px;
+    padding: 13px;
+  }
+
+  .aah-academic-manager .aah-academic-site-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 14px;
+  }
+}
+
+@media (max-width: 480px) {
+  .aah-academic-manager .aah-academic-brand-copy {
+    max-width: 184px;
+  }
+
+  .aah-academic-manager .aah-academic-site-header {
+    padding: 15px 14px 12px;
+  }
+
+  .aah-academic-manager .aah-academic-site-actions {
+    flex-basis: 100%;
+    margin-left: 0;
+  }
+
+  .aah-academic-manager .aah-academic-account {
+    padding: 14px 12px;
+  }
+
+  .aah-academic-manager .aah-academic-account-main {
+    gap: 10px 8px;
+  }
+
+  .aah-academic-manager .aah-academic-account-actions {
+    justify-content: flex-start;
+  }
+
+  .aah-academic-manager .aah-academic-account-primary-actions {
+    flex-basis: 100%;
+    margin-right: 0;
+    margin-bottom: 2px;
+  }
+
+  .aah-academic-manager .aah-academic-learning-panel,
+  .aah-academic-manager .aah-academic-learning-notice {
+    overflow-wrap: anywhere;
+  }
+}
+
+@media (prefers-color-scheme: dark) {
+  .aah-academic-manager {
+    --academic-background: #141c17;
+    --academic-paper: #1c2820;
+    --academic-ink: #e5eadf;
+    --academic-muted: #a4b29b;
+    --academic-line: #344331;
+    --academic-accent: #a7c7a3;
+    --academic-on-accent: #132418;
+    --academic-soft: #26382a;
+    --academic-topbar: rgb(24 34 27 / 96%);
+    color-scheme: dark;
+  }
+
+  .aah-academic-manager .aah-academic-account-run:hover,
+  .aah-academic-manager .aah-academic-site-run:hover {
+    filter: brightness(0.92);
+  }
+
+  .aah-academic-manager .aah-academic-site {
+    box-shadow: none;
+  }
+}

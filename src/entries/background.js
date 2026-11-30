@@ -12,6 +12,7 @@ import {
 import {
   initializeBackgroundLearning,
   handleLearningMessage,
+  learningService,
 } from '../modules/learning/service.js';
 import {
   bgCheckinState,
@@ -254,9 +255,12 @@ export function initializeBackgroundEntry(step) {
                       (await bgCheckinState.fm(t, n, bgCheckinState.Go(r, e.url))));
               })();
           }),
-          chrome.tabs.onUpdated.addListener((e, t, n) => {
-            (t.status === `loading` || t.url) &&
-              bgCheckinState.sm(e, t.url ?? n.url, n.openerTabId);
+          chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
+            const pageUrl = changeInfo.url ?? tab.url;
+            (changeInfo.status === `loading` || changeInfo.url) &&
+              bgCheckinState.sm(tabId, pageUrl, tab.openerTabId);
+            if (changeInfo.status === `complete`)
+              return learningService.resumeNavigation(tabId, pageUrl);
           }),
           chrome.action.onClicked.addListener(() => {
             (async () => {

@@ -336,11 +336,13 @@ export function createLearningAutoContent(__contentScope) {
         : `请登录`;
   }
 
-  function Bm(e) {
-    let t = e.kind === `login`,
+  function Bm(e, checkinMethod) {
+    let reloginLearning = checkinMethod === `relogin`,
+      loginAsCheckinLearning = checkinMethod === `none`,
+      t = e.kind === `login` || loginAsCheckinLearning,
       n = t ? 2 : 4,
       r = t
-        ? e.stage === `done`
+        ? (loginAsCheckinLearning ? e.login && e.signedIn : e.stage === `done`)
           ? 2
           : 1
         : e.stage === `login`
@@ -360,10 +362,22 @@ export function createLearningAutoContent(__contentScope) {
     return {
       step: r,
       total: n,
-      title: `${i} ${(0, __contentScope.zm)(e.kind, e.stage)}${a ? `，可以点「结束学习」了` : ``}`,
-      hint: !t && e.loginAsCheckinAvailable ? `${o}；${__contentScope.Lm}` : o,
+      title: reloginLearning
+        ? a
+          ? `已录到登录动作，请确认账号身份后结束学习`
+          : `请退出后，用本账号登录`
+        : loginAsCheckinLearning
+          ? `登录即签到：登录成功并确认账号后，点「结束学习」`
+          : `${i} ${(0, __contentScope.zm)(e.kind, e.stage)}${a ? `，可以点「结束学习」了` : ``}`,
+      hint: reloginLearning
+        ? `已登录时先退出。再用本账号登录。登录成功后，打开个人资料页确认身份。最后点「结束学习」。退出是本次学习的正常步骤。保留「退出再登录」方式。`
+        : loginAsCheckinLearning
+          ? `手动登录后，打开个人资料页确认当前账号，再点「结束学习」。本站已设为「登录即签到」，不用找签到按钮。`
+          : !t && e.loginAsCheckinAvailable
+            ? `${o}；${__contentScope.Lm}`
+            : o,
       steps: s,
-      ...(e.logout ? { warning: __contentScope.Fm } : {}),
+      ...(e.logout && !reloginLearning ? { warning: __contentScope.Fm } : {}),
     };
   }
 
@@ -978,11 +992,12 @@ export function createLearningAutoContent(__contentScope) {
       r = `checkin`,
       i = [],
       a = null,
+      checkinMethod,
       identityController,
       identityStatus = '自动查找当前用户的身份，也可点选页面中的身份字段',
       identityPicking = null;
     function o() {
-      return (0, __contentScope.Bm)((0, __contentScope.jm)(i, r));
+      return (0, __contentScope.Bm)((0, __contentScope.jm)(i, r), checkinMethod);
     }
     function s() {
       if (!n()) return null;
@@ -994,7 +1009,10 @@ export function createLearningAutoContent(__contentScope) {
     }
     return {
       begin(e) {
-        ((r = e.kind ?? `checkin`), (i = [...e.events]), s()?.update(o()));
+        ((r = e.kind ?? `checkin`),
+          (checkinMethod = e.checkinMethod),
+          (i = [...e.events]),
+          s()?.update(o()));
       },
       push(e) {
         (i.push(e), s()?.update(o()));
@@ -1658,6 +1676,7 @@ export function createLearningAutoContent(__contentScope) {
                 document.addEventListener(`change`, this.onInput, !0),
                 document.addEventListener(`keydown`, this.onKeyDown, !0),
                 document.addEventListener(`submit`, this.onSubmit, !0),
+                document.addEventListener(`visibilitychange`, this.onVisibilityChange),
                 document.addEventListener(`pointerdown`, this.onPointerDown, !0),
                 document.addEventListener(`pointerup`, this.onPointerUp, !0),
                 document.addEventListener(`mousedown`, this.onPointerDown, !0),
@@ -1666,6 +1685,7 @@ export function createLearningAutoContent(__contentScope) {
                 window.addEventListener(`scroll`, this.onScroll, !0),
                 window.addEventListener(`popstate`, this.recordNavigation),
                 window.addEventListener(`hashchange`, this.recordNavigation),
+                window.addEventListener(`pagehide`, this.onPageHide),
                 this.restoreHistory.push(this.wrap(`pushState`), this.wrap(`replaceState`)),
                 (this.navigationTimer = setInterval(this.recordNavigation, 200)),
                 this.recordNavigation());
@@ -1682,6 +1702,7 @@ export function createLearningAutoContent(__contentScope) {
                   document.removeEventListener(`change`, this.onInput, !0),
                   document.removeEventListener(`keydown`, this.onKeyDown, !0),
                   document.removeEventListener(`submit`, this.onSubmit, !0),
+                  document.removeEventListener(`visibilitychange`, this.onVisibilityChange),
                   document.removeEventListener(`pointerdown`, this.onPointerDown, !0),
                   document.removeEventListener(`pointerup`, this.onPointerUp, !0),
                   document.removeEventListener(`mousedown`, this.onPointerDown, !0),
@@ -1689,7 +1710,8 @@ export function createLearningAutoContent(__contentScope) {
                   document.removeEventListener(`scroll`, this.onScroll, !0),
                   window.removeEventListener(`scroll`, this.onScroll, !0),
                   window.removeEventListener(`popstate`, this.recordNavigation),
-                  window.removeEventListener(`hashchange`, this.recordNavigation));
+                  window.removeEventListener(`hashchange`, this.recordNavigation),
+                  window.removeEventListener(`pagehide`, this.onPageHide));
                 for (let e of this.restoreHistory) e();
                 this.restoreHistory.length = 0;
               }
@@ -1710,6 +1732,12 @@ export function createLearningAutoContent(__contentScope) {
                 this.flushScroll());
               for (let t of e) t();
             }
+            onPageHide = () => {
+              this.flushPending();
+            };
+            onVisibilityChange = () => {
+              if (document.visibilityState === `hidden`) this.flushPending();
+            };
             onScroll = (e) => {
               this.attached &&
                 (this.recordNavigation(),
@@ -1865,8 +1893,8 @@ export function createLearningAutoContent(__contentScope) {
             recordLoginSubmission(password, key) {
               const path = (0, __contentScope.bg)(),
                 at = Date.now();
-              if (!this.rememberLoginSubmission(password, path, at)) return;
               this.flushPending();
+              if (!this.rememberLoginSubmission(password, path, at)) return;
               this.onEvent({
                 type: `fill`,
                 selector: (0, __contentScope._g)(password, this.isPersonal),
@@ -2081,8 +2109,10 @@ export function createLearningAutoContent(__contentScope) {
                 m = (0, __contentScope.hg)(n, e.clientX, e.clientY),
                 h = this.pointerUp?.holdMs ?? (this.pointerDown ? l - this.pointerDown.at : void 0),
                 g;
-              if (c === `submit` && !lotteryAction && !this.rememberLoginSubmission(n, a, l))
-                return;
+              if (c === `submit` && !lotteryAction) {
+                this.flushPending();
+                if (!this.rememberLoginSubmission(n, a, l)) return;
+              }
               e.detail >= 2
                 ? (g = `double`)
                 : e.button === 2

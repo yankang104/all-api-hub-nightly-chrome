@@ -68,263 +68,171 @@ export const sharedUiRuntime = createUiModuleRuntime({
       });
     };
     scope.Om = function Om({
-      view: e,
-      onViewChange: t,
-      search: n,
-      onSearchChange: i,
-      status: a,
-      children: o,
-      shellVisible: s = !0,
+      view,
+      onViewChange,
+      search,
+      onSearchChange,
+      status,
+      children,
+      shellVisible = !0,
     }) {
-      if (!s) return (0, scope.O.jsx)(scope.O.Fragment, { children: o });
-      let c = e === `settings` ? `设置` : (scope.Dm.find((t) => t.id === e)?.label ?? `总览`);
+      if (!shellVisible) return (0, scope.O.jsx)(scope.O.Fragment, { children });
+      const navigationItems = [...scope.Dm, { id: `settings`, label: `设置`, icon: scope.T }];
       return (0, scope.O.jsxs)(`div`, {
-        className: `flex min-h-screen bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-50`,
+        className: `aah-academic-shell min-h-screen text-slate-900 dark:text-slate-50`,
         children: [
           (0, scope.O.jsx)(`a`, {
             href: `#main-content`,
             className: `fixed left-1/2 top-2 z-[70] -translate-x-1/2 -translate-y-[180%] rounded-lg bg-ink-900 px-3.5 py-2 text-xs font-semibold text-white shadow-lg transition-transform focus-visible:translate-y-0 dark:bg-white dark:text-ink-900`,
             children: `跳到主要内容`,
           }),
-          (0, scope.O.jsxs)(`aside`, {
-            'aria-label': `侧边导航`,
-            className: `sticky top-0 z-20 flex h-screen w-[68px] shrink-0 flex-col border-r border-slate-200 bg-white px-2 py-4 lg:w-[228px] lg:px-3 dark:border-slate-800 dark:bg-slate-950`,
+          (0, scope.O.jsxs)(`header`, {
+            className: `aah-academic-topbar sticky top-0 z-20 flex flex-wrap items-center border-b border-slate-200 dark:border-slate-800`,
             children: [
               (0, scope.O.jsxs)(`div`, {
-                className: `mb-5 flex items-center gap-2.5 px-1 lg:px-2`,
+                className: `aah-academic-brand flex shrink-0 items-center gap-2.5`,
                 children: [
                   (0, scope.O.jsx)(`span`, {
-                    className: `grid size-9 shrink-0 place-items-center rounded-lg bg-blue-600 text-white shadow-sm shadow-blue-600/25`,
+                    className: `aah-academic-brand-mark grid size-9 shrink-0 place-items-center rounded-lg text-white`,
                     'aria-hidden': `true`,
                     children: (0, scope.O.jsx)(scope.w, { className: `size-4`, strokeWidth: 2.5 }),
                   }),
                   (0, scope.O.jsxs)(`span`, {
-                    className: `hidden min-w-0 lg:block`,
+                    className: `aah-academic-brand-copy min-w-0`,
                     children: [
                       (0, scope.O.jsx)(`strong`, {
-                        className: `block truncate text-sm font-bold tracking-tight`,
-                        children: `签到管理台`,
+                        className: `block truncate text-sm font-semibold tracking-tight`,
+                        children: `自助签到中转站`,
                       }),
-                      (0, scope.O.jsx)(`span`, {
-                        className: `block truncate text-[10px] text-ink-800/50 dark:text-ink-100/45`,
-                        children: `Nightly workspace`,
+                      (0, scope.O.jsxs)(`small`, {
+                        title: status.version,
+                        className: `block text-[10px] text-ink-800/50 dark:text-ink-100/45`,
+                        children: [`API HUB · v`, status.version],
                       }),
                     ],
                   }),
                 ],
               }),
-              (0, scope.O.jsx)(`p`, {
-                className: `mb-2 hidden px-2 text-[10px] font-semibold uppercase tracking-wider text-ink-800/35 lg:block dark:text-ink-100/30`,
-                children: `工作台`,
-              }),
               (0, scope.O.jsx)(`nav`, {
-                className: `flex flex-col gap-1`,
+                className: `aah-academic-navigation flex min-w-0 items-center`,
                 'aria-label': `主导航`,
-                children: scope.Dm.map(({ id: n, label: r, icon: i }) => {
-                  let o = e === n;
-                  return (0, scope.O.jsxs)(
+                children: navigationItems.map(({ id: viewId, label, icon: NavigationIcon }) =>
+                  (0, scope.O.jsxs)(
                     `button`,
                     {
                       type: `button`,
-                      'aria-current': o ? `page` : void 0,
-                      'aria-label': r,
-                      title: r,
-                      onClick: () => t(n),
-                      className: (0, scope.$)(
-                        `relative flex h-9 w-full items-center justify-center gap-2.5 rounded-lg text-xs font-medium transition-colors lg:justify-start lg:px-2.5`,
-                        o
-                          ? `bg-blue-50 text-blue-700 dark:bg-blue-950/40 dark:text-blue-300`
-                          : `text-ink-800/60 hover:bg-slate-100 hover:text-ink-900 dark:text-ink-100/55 dark:hover:bg-slate-900 dark:hover:text-ink-50`,
-                      ),
+                      'aria-current': view === viewId ? `page` : void 0,
+                      'aria-label': label,
+                      title: label,
+                      onClick: () => onViewChange(viewId),
+                      className: `aah-academic-nav-button inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap text-xs font-medium transition-colors`,
                       children: [
-                        o &&
-                          (0, scope.O.jsx)(`span`, {
-                            'aria-hidden': `true`,
-                            className: `absolute left-0 top-1/2 h-4 w-[3px] -translate-y-1/2 rounded-r bg-blue-600`,
-                          }),
-                        (0, scope.O.jsx)(i, { className: `size-4 shrink-0` }),
-                        (0, scope.O.jsx)(`span`, {
-                          className: `hidden truncate lg:block`,
-                          children: r,
-                        }),
-                        n === `records` &&
-                          a.done > 0 &&
-                          (0, scope.O.jsx)(`em`, {
-                            className: `ml-auto hidden rounded bg-slate-100 px-1.5 py-0.5 text-[9px] font-bold not-italic text-ink-800/55 lg:block dark:bg-slate-800 dark:text-ink-100/50`,
-                            children: a.done,
-                          }),
+                        (0, scope.O.jsx)(NavigationIcon, { className: `size-3.5 shrink-0` }),
+                        (0, scope.O.jsx)(`span`, { children: label }),
                       ],
                     },
-                    n,
-                  );
-                }),
-              }),
-              (0, scope.O.jsx)(`div`, { className: `flex-1` }),
-              (0, scope.O.jsx)(`nav`, {
-                className: `mt-4 flex flex-col gap-1`,
-                'aria-label': `系统导航`,
-                children: (0, scope.O.jsxs)(`button`, {
-                  type: `button`,
-                  'aria-current': e === `settings` ? `page` : void 0,
-                  'aria-label': `设置`,
-                  title: `设置`,
-                  onClick: () => t(`settings`),
-                  className: (0, scope.$)(
-                    `flex h-9 w-full items-center justify-center gap-2.5 rounded-lg text-xs font-medium transition-colors lg:justify-start lg:px-2.5`,
-                    e === `settings`
-                      ? `bg-blue-50 text-blue-700 dark:bg-blue-950/40 dark:text-blue-300`
-                      : `text-ink-800/60 hover:bg-slate-100 hover:text-ink-900 dark:text-ink-100/55 dark:hover:bg-slate-900`,
+                    viewId,
                   ),
-                  children: [
-                    (0, scope.O.jsx)(scope.T, { className: `size-4 shrink-0` }),
-                    (0, scope.O.jsx)(`span`, {
-                      className: `hidden truncate lg:block`,
-                      children: `设置`,
-                    }),
-                  ],
-                }),
+                ),
+              }),
+              (0, scope.O.jsxs)(`label`, {
+                className: `aah-academic-search relative flex min-w-0 items-center`,
+                children: [
+                  (0, scope.O.jsx)(scope.d, {
+                    'aria-hidden': `true`,
+                    className: `pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-ink-800/35 dark:text-ink-100/35`,
+                  }),
+                  (0, scope.O.jsx)(`input`, {
+                    value: search,
+                    onChange: (event) => onSearchChange(event.target.value),
+                    placeholder: `搜索站点、账号或备注`,
+                    'aria-label': `搜索站点、账号或备注`,
+                    className: `h-9 w-full rounded-lg border border-black/8 bg-white pl-8 pr-3 text-[11px] text-ink-900 outline-none placeholder:text-ink-800/35 focus:border-brand-500/50 focus:ring-2 focus:ring-brand-500/15 dark:border-white/10 dark:bg-slate-900 dark:text-ink-50`,
+                  }),
+                ],
               }),
               (0, scope.O.jsxs)(`div`, {
-                className: `mt-3 flex items-center justify-center gap-2 rounded-lg border border-slate-200 px-2 py-2 text-[10px] text-ink-800/50 lg:justify-start dark:border-slate-800 dark:text-ink-100/45`,
+                className: `aah-academic-header-status flex items-center gap-1.5`,
                 children: [
-                  (0, scope.O.jsx)(`span`, {
-                    'aria-hidden': `true`,
-                    className: `size-1.5 shrink-0 rounded-full bg-mint-500`,
-                  }),
-                  (0, scope.O.jsx)(`span`, {
-                    className: `hidden truncate lg:block`,
-                    children: `后台服务正常`,
-                  }),
+                  status.running > 0 &&
+                    (0, scope.O.jsxs)(`span`, {
+                      className: `inline-flex items-center gap-1 rounded-full bg-blue-50 px-2 py-1 text-[10px] font-semibold text-blue-700 dark:bg-blue-950/40 dark:text-blue-300`,
+                      children: [
+                        (0, scope.O.jsx)(scope.Ju, {
+                          className: `size-2.5`,
+                          'aria-hidden': `true`,
+                        }),
+                        `执行中 `,
+                        status.running,
+                      ],
+                    }),
+                  status.attention > 0 &&
+                    (0, scope.O.jsxs)(`span`, {
+                      className: `inline-flex items-center gap-1 rounded-full bg-cyan-50 px-2 py-1 text-[10px] font-semibold text-cyan-700 dark:bg-cyan-950/40 dark:text-cyan-300`,
+                      children: [
+                        (0, scope.O.jsx)(scope._, {
+                          className: `size-2.5`,
+                          'aria-hidden': `true`,
+                        }),
+                        `需处理 `,
+                        status.attention,
+                      ],
+                    }),
                   (0, scope.O.jsxs)(`span`, {
-                    className: `ml-auto hidden shrink-0 lg:block`,
-                    children: [`v`, a.version],
+                    className: `inline-flex items-center gap-1 rounded-full bg-mint-50 px-2 py-1 text-[10px] font-semibold text-mint-700 dark:bg-mint-600/15 dark:text-mint-300`,
+                    children: [
+                      (0, scope.O.jsx)(scope.r, {
+                        className: `size-2.5`,
+                        'aria-hidden': `true`,
+                      }),
+                      status.done,
+                      `/`,
+                      status.total,
+                    ],
                   }),
                 ],
               }),
             ],
           }),
-          (0, scope.O.jsxs)(`div`, {
-            className: `flex min-w-0 flex-1 flex-col`,
-            children: [
-              (0, scope.O.jsxs)(`header`, {
-                className: `sticky top-0 z-10 flex flex-wrap items-center gap-3 border-b border-slate-200 bg-white/85 px-4 py-3 backdrop-blur lg:px-6 dark:border-slate-800 dark:bg-slate-950/85`,
-                children: [
-                  (0, scope.O.jsxs)(`nav`, {
-                    'aria-label': `面包屑`,
-                    className: `flex items-center gap-2 text-[11px] text-ink-800/45 dark:text-ink-100/40`,
-                    children: [
-                      (0, scope.O.jsx)(`span`, { children: `工作台` }),
-                      (0, scope.O.jsx)(`span`, { 'aria-hidden': `true`, children: `/` }),
-                      (0, scope.O.jsx)(`strong`, {
-                        className: `font-semibold text-ink-900 dark:text-ink-50`,
-                        children: c,
-                      }),
-                    ],
-                  }),
-                  (0, scope.O.jsxs)(`label`, {
-                    className: `relative order-last w-full min-w-0 flex-1 lg:order-none lg:ml-auto lg:w-auto lg:max-w-sm lg:flex-none`,
-                    children: [
-                      (0, scope.O.jsx)(scope.d, {
-                        'aria-hidden': `true`,
-                        className: `pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-ink-800/35 dark:text-ink-100/35`,
-                      }),
-                      (0, scope.O.jsx)(`input`, {
-                        value: n,
-                        onChange: (e) => i(e.target.value),
-                        placeholder: `搜索站点、账号或备注`,
-                        'aria-label': `搜索站点、账号或备注`,
-                        className: `h-9 w-full rounded-lg border border-black/8 bg-slate-50 pr-16 pl-8 text-[11px] text-ink-900 outline-none placeholder:text-ink-800/35 focus:border-brand-500/50 focus:ring-2 focus:ring-brand-500/15 dark:border-white/10 dark:bg-slate-900 dark:text-ink-50`,
-                      }),
-                      (0, scope.O.jsxs)(`kbd`, {
-                        className: `pointer-events-none absolute right-2 top-1/2 flex -translate-y-1/2 items-center gap-0.5 rounded border border-slate-200 bg-white px-1.5 py-0.5 text-[9px] text-ink-800/45 dark:border-slate-700 dark:bg-slate-800 dark:text-ink-100/40`,
-                        children: [(0, scope.O.jsx)(scope.D, { className: `size-2.5` }), `K`],
-                      }),
-                    ],
-                  }),
-                  (0, scope.O.jsxs)(`div`, {
-                    className: `ml-auto flex items-center gap-1.5 lg:ml-0`,
-                    children: [
-                      a.running > 0 &&
-                        (0, scope.O.jsxs)(`span`, {
-                          className: `inline-flex items-center gap-1 rounded-full bg-blue-50 px-2 py-1 text-[10px] font-bold text-blue-700 dark:bg-blue-950/40 dark:text-blue-300`,
-                          children: [
-                            (0, scope.O.jsx)(scope.Ju, {
-                              className: `size-2.5`,
-                              'aria-hidden': `true`,
-                            }),
-                            `执行中 `,
-                            a.running,
-                          ],
-                        }),
-                      a.attention > 0 &&
-                        (0, scope.O.jsxs)(`span`, {
-                          className: `inline-flex items-center gap-1 rounded-full bg-cyan-50 px-2 py-1 text-[10px] font-bold text-cyan-700 dark:bg-cyan-950/40 dark:text-cyan-300`,
-                          children: [
-                            (0, scope.O.jsx)(scope._, {
-                              className: `size-2.5`,
-                              'aria-hidden': `true`,
-                            }),
-                            `需处理 `,
-                            a.attention,
-                          ],
-                        }),
-                      (0, scope.O.jsxs)(`span`, {
-                        className: `hidden items-center gap-1 rounded-full bg-mint-50 px-2 py-1 text-[10px] font-bold text-mint-700 sm:inline-flex dark:bg-mint-600/15 dark:text-mint-300`,
-                        children: [
-                          (0, scope.O.jsx)(scope.r, {
-                            className: `size-2.5`,
-                            'aria-hidden': `true`,
-                          }),
-                          a.done,
-                          `/`,
-                          a.total,
-                        ],
-                      }),
-                    ],
-                  }),
-                ],
-              }),
-              (0, scope.O.jsx)(`main`, {
-                id: `main-content`,
-                tabIndex: -1,
-                className: `min-w-0 flex-1 px-4 py-5 outline-none lg:px-6`,
-                children: o,
-              }),
-            ],
+          (0, scope.O.jsx)(`main`, {
+            id: `main-content`,
+            tabIndex: -1,
+            className: `aah-academic-main min-w-0 outline-none`,
+            children,
           }),
         ],
       });
     };
-    scope.jm = function jm({ label: e, value: t, detail: n, tone: r, icon: i }) {
+    scope.jm = function jm({ label, value, detail, tone, icon: SummaryIcon }) {
       return (0, scope.O.jsxs)(`article`, {
-        className: `relative flex min-h-24 items-start gap-3 overflow-hidden rounded-xl border border-slate-200 bg-white p-4 shadow-sm transition-shadow hover:shadow-md dark:border-slate-800 dark:bg-slate-950`,
+        className: `aah-academic-summary-card relative flex min-h-24 items-start gap-3 overflow-hidden rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-950`,
         children: [
           (0, scope.O.jsx)(`span`, {
             className: (0, scope.$)(
-              `grid size-8 shrink-0 place-items-center rounded-lg`,
+              `aah-academic-summary-icon grid size-8 shrink-0 place-items-center rounded-lg`,
               {
                 blue: `bg-blue-50 text-blue-700 dark:bg-blue-950/40 dark:text-blue-300`,
                 mint: `bg-mint-50 text-mint-700 dark:bg-mint-600/15 dark:text-mint-300`,
                 amber: `bg-amber-50 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300`,
                 coral: `bg-rose-50 text-rose-700 dark:bg-rose-950/40 dark:text-rose-300`,
-              }[r],
+              }[tone],
             ),
-            children: (0, scope.O.jsx)(i, { className: `size-4` }),
+            children: (0, scope.O.jsx)(SummaryIcon, { className: `size-4` }),
           }),
           (0, scope.O.jsxs)(`div`, {
             className: `min-w-0`,
             children: [
               (0, scope.O.jsx)(`span`, {
-                className: `block text-[10px] text-ink-800/55 dark:text-ink-100/50`,
-                children: e,
+                className: `aah-academic-summary-label block text-[10px] text-ink-800/55 dark:text-ink-100/50`,
+                children: label,
               }),
               (0, scope.O.jsx)(`strong`, {
-                className: `mt-0.5 block text-xl font-semibold leading-none tracking-tight text-ink-900 tabular-nums dark:text-ink-50`,
-                children: t,
+                className: `aah-academic-summary-value mt-0.5 block text-xl font-semibold leading-none tracking-tight text-ink-900 tabular-nums dark:text-ink-50`,
+                children: value,
               }),
               (0, scope.O.jsx)(`small`, {
-                className: `mt-1 block text-[10px] text-ink-800/50 dark:text-ink-100/45`,
-                children: n,
+                className: `aah-academic-summary-detail mt-1 block text-[10px] text-ink-800/50 dark:text-ink-100/45`,
+                children: detail,
               }),
             ],
           }),

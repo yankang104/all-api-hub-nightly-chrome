@@ -36,6 +36,7 @@ function browserFixture(seed = {}, { checkinControlSeen = true } = {}) {
   const session = {};
   const tabs = new Set([1, 2]);
   const tabUrls = new Map();
+  const messages = [];
   let nextTabId = 10;
   const proxy = { value: { mode: 'system' }, clears: 0, rejectControl: false };
   const event = () => ({ addListener() {}, removeListener() {} });
@@ -107,7 +108,10 @@ function browserFixture(seed = {}, { checkinControlSeen = true } = {}) {
       },
       query: async () => [],
       remove: async (id) => tabs.delete(id),
-      sendMessage: async () => ({ ok: true, checkinControlSeen }),
+      async sendMessage(tabId, request, options) {
+        messages.push(structuredClone({ tabId, request, options }));
+        return { ok: true, checkinControlSeen };
+      },
       onCreated: event(),
       onUpdated: event(),
       onRemoved: event(),
@@ -152,8 +156,64 @@ function browserFixture(seed = {}, { checkinControlSeen = true } = {}) {
     },
   });
   vm.runInContext(backgroundBundle.outputFiles[0].text, context, { timeout: 10000 });
-  return { services: module.exports, local, session, proxy, tabs, tabUrls };
+  return { services: module.exports, local, session, proxy, tabs, tabUrls, messages };
 }
+
+test('learning: a login redirect resumes learning before a previous check-in task', async () => {
+  const site = {
+    id: 'learning-navigation-site',
+    name: 'Learning Navigation Site',
+    loginUrl: 'https://learning-navigation.test/login',
+    selectors: {},
+    checkin: { method: 'auto' },
+  };
+  const fixture = browserFixture({
+    sites: [site],
+    accounts: [{ id: 'alice', siteId: site.id, username: 'alice' }],
+  });
+  fixture.session['learn:1'] = {
+    tabId: 1,
+    runId: 'learn-login-redirect',
+    siteId: site.id,
+    accountId: 'alice',
+    kind: 'both',
+    createdAt: Date.now(),
+    events: [
+      {
+        type: 'click',
+        selector: '#login',
+        label: '登录',
+        loginAction: 'submit',
+        path: '/login',
+        at: 1,
+      },
+    ],
+  };
+  fixture.session['task:1'] = {
+    tabId: 1,
+    runId: 'previous-checkin',
+    siteId: site.id,
+    accountId: 'alice',
+    username: 'alice',
+    site,
+    stage: 'login',
+    steps: [],
+    createdAt: Date.now(),
+  };
+  fixture.tabUrls.set(1, 'https://learning-navigation.test/profile');
+  const reply = await fixture.services.checkinService.handleMessage(
+    { type: 'GET_TASK' },
+    {
+      id: 'test-extension',
+      tab: { id: 1, url: 'https://learning-navigation.test/profile' },
+      frameId: 0,
+      url: 'https://learning-navigation.test/profile',
+    },
+  );
+  assert.equal(reply.ok, true, reply.error);
+  assert.equal(reply.task, null);
+  assert.deepEqual(plain(reply.feature.learningSession), fixture.session['learn:1']);
+});
 
 test('sites: Agent Router never adds an identity endpoint and migrates only its legacy preset', () => {
   const fixture = browserFixture();
@@ -551,6 +611,296 @@ for (const [method, provider, label] of [
     assert.deepEqual(task.site.checkin, plain(updatedSite.checkin));
   });
 }
+
+test('learning: planned relogin logout requests login while ordinary learning keeps its logout warning', async () => {
+  const fixture = browserFixture();
+  fixture.session['learn:1'] = {
+    tabId: 1,
+    runId: 'learn-planned-logout',
+    siteId: 'relogin-site',
+    accountId: 'teacher',
+    kind: 'login',
+    checkinMethod: 'relogin',
+    createdAt: Date.now(),
+    events: [{ type: 'click', selector: '#logout', label: '退出登录', path: '/profile', at: 1 }],
+  };
+  const reloginState = await fixture.services.learningService.getState();
+  assert.equal(reloginState.ok, true, reloginState.error);
+  const reloginGuide = reloginState.feature.learningSessions[0].guide;
+  assert.equal(reloginGuide.warning, undefined);
+  assert.match(reloginGuide.hint, /先退出.*本账号登录/);
+  assert.match(reloginGuide.hint, /个人资料页/);
+  assert.match(reloginGuide.hint, /不用找签到按钮/);
+  fixture.session['learn:1'].checkinMethod = 'auto';
+  const ordinaryState = await fixture.services.learningService.getState();
+  assert.equal(ordinaryState.ok, true, ordinaryState.error);
+  const ordinaryGuide = ordinaryState.feature.learningSessions[0].guide;
+  assert.equal(ordinaryGuide.warning, fixture.services.bgLearningState.id);
+  assert.match(ordinaryGuide.warning, /退出登录/);
+});
+
+for (const [siteName, loginUrl, profilePath] of [
+  ['Agent Router', 'https://agentrouter.org/login', '/console/personal'],
+  ['custom relogin site', 'https://custom-relogin.test/login', '/profile'],
+]) {
+  for (const loginMethod of ['form', 'oauth']) {
+    test(`learning: ${siteName} learns ${loginMethod} login without changing its relogin check-in`, async () => {
+      const site = {
+        id: 'relogin-learning-site',
+        name: siteName,
+        loginUrl,
+        loginMethod: 'auto',
+        selectors: { username: '#old-user', password: '#old-password', submit: '#old-submit' },
+        checkin: {
+          method: 'relogin',
+          url: '/console',
+          logoutApiUrl: '/api/user/logout',
+          logoutStorageKeys: ['user', 'token', 'access_token'],
+          logoutMenuSelector: '#account-menu',
+          logoutSelector: '#logout-action',
+        },
+      };
+      const fixture = browserFixture(
+        {
+          sites: [site],
+          accounts: [
+            {
+              id: 'teacher',
+              siteId: site.id,
+              username: 'teacher',
+              password: 'teacher-password',
+              loginMethod: 'auto',
+              githubUsername: 'teacher-github',
+              githubPassword: 'teacher-github-password',
+            },
+            {
+              id: 'peer',
+              siteId: site.id,
+              username: 'peer',
+              password: 'peer-password',
+              loginMethod: 'oauth',
+              loginEntry: {
+                key: 'oauth:linuxdo',
+                method: 'oauth',
+                provider: 'linuxdo',
+                label: 'Linux DO',
+                matchText: '使用 Linux DO 登录',
+              },
+              githubUsername: 'peer-github',
+              githubPassword: 'peer-github-password',
+              identity: { userId: '202', source: 'visible' },
+            },
+          ],
+        },
+        { checkinControlSeen: false },
+      );
+      const checkinBefore = plain(fixture.local.sites[0].checkin);
+      const accountsBefore = plain(fixture.local.accounts);
+      const started = await fixture.services.learningService.toggle('teacher', 'both');
+      assert.equal(started.ok, true, started.error);
+      assert.equal(started.feature.learning.kind, 'login');
+      assert.equal(started.feature.learning.checkinMethod, 'relogin');
+      const tabId = started.feature.learning.tabId;
+      const sessionKey = `learn:${tabId}`;
+      const session = fixture.session[sessionKey];
+      assert.equal(session.kind, 'login');
+      assert.equal(session.checkinMethod, 'relogin');
+      const state = await fixture.services.learningService.getState();
+      assert.equal(state.feature.learningSessions[0].kind, 'login');
+      assert.equal(state.feature.learningSessions[0].checkinMethod, 'relogin');
+      const loginEvents =
+        loginMethod === 'form'
+          ? [
+              {
+                type: 'fill',
+                selector: '#learned-username',
+                label: '用户名',
+                fieldRole: 'username',
+                hasValue: true,
+                path: '/login',
+                at: 1,
+              },
+              {
+                type: 'fill',
+                selector: '#learned-password',
+                label: '密码',
+                fieldRole: 'password',
+                hasValue: true,
+                path: '/login',
+                at: 2,
+              },
+              {
+                type: 'click',
+                selector: '#learned-submit',
+                label: '登录',
+                loginAction: 'submit',
+                path: '/login',
+                at: 3,
+              },
+            ]
+          : [
+              {
+                type: 'click',
+                selector: '#learned-oauth',
+                label: '使用 Google 登录',
+                loginAction: 'oauth',
+                path: '/login',
+                at: 3,
+              },
+            ];
+      const sender = { tab: { id: tabId }, frameId: 0, url: loginUrl };
+      for (const event of loginEvents) {
+        const recorded = await fixture.services.learningService.recordEvent(
+          event,
+          sender,
+          session.runId,
+        );
+        assert.equal(recorded.ok, true, recorded.error);
+      }
+      const profileUrl = new URL(profilePath, loginUrl).href;
+      fixture.tabUrls.set(tabId, profileUrl);
+      sender.url = profileUrl;
+      const navigation = await fixture.services.learningService.recordEvent(
+        { type: 'navigation', path: profilePath, at: 4 },
+        sender,
+        session.runId,
+      );
+      assert.equal(navigation.ok, true, navigation.error);
+      const identity = await fixture.services.learningService.recordIdentity(
+        {
+          path: profilePath,
+          stable: true,
+          selectedFields: ['userId'],
+          identity: { userId: '101', username: 'teacher', source: 'visible' },
+          identitySource: {
+            pagePath: profilePath,
+            pageFields: { userId: '#learned-profile-id' },
+            pageFieldRules: { userId: { kind: 'text', prefix: 'ID: ' } },
+          },
+        },
+        sender,
+        session.runId,
+      );
+      assert.equal(identity.ok, true, identity.error);
+      const saved = await fixture.services.learningService.toggle('teacher', 'login');
+      assert.equal(saved.ok, true, saved.error);
+      assert.deepEqual(plain(saved.feature.learning.savedKinds), ['login']);
+      assert.equal(saved.feature.learning.kind, 'login');
+      assert.equal(saved.feature.learning.checkinSavedAs, undefined);
+      assert.equal(fixture.session[sessionKey], undefined);
+      const updatedSite = fixture.local.sites[0];
+      assert.equal(updatedSite.loginMethod, loginMethod);
+      assert.deepEqual(plain(updatedSite.checkin), checkinBefore);
+      assert.equal(updatedSite.identitySource.pagePath, profilePath);
+      assert.equal(updatedSite.identitySource.pageFields.userId, '#learned-profile-id');
+      if (loginMethod === 'form')
+        assert.deepEqual(plain(updatedSite.selectors), {
+          username: '#learned-username',
+          password: '#learned-password',
+          submit: '#learned-submit',
+        });
+      else assert.equal(updatedSite.oauthButtonSelector, '#learned-oauth');
+      assert.equal(fixture.local.accounts[0].identity.userId, '101');
+      assert.deepEqual(plain(fixture.local.accounts[1]), accountsBefore[1]);
+      const { identity: savedIdentity, ...teacherAfter } = fixture.local.accounts[0];
+      assert.equal(savedIdentity.userId, '101');
+      assert.deepEqual(plain(teacherAfter), accountsBefore[0]);
+    });
+  }
+}
+
+for (const checkinMethod of ['button', 'auto']) {
+  test(`learning: ${checkinMethod} check-in keeps ordinary workflow learning`, async () => {
+    const site = {
+      id: 'ordinary-learning-site',
+      name: 'Ordinary Site',
+      loginUrl: 'https://ordinary-learning.test/login',
+      selectors: {},
+      checkin: { method: checkinMethod, url: '/profile', buttonSelector: '#claim' },
+    };
+    const fixture = browserFixture({
+      sites: [site],
+      accounts: [{ id: 'teacher', siteId: site.id, username: 'teacher' }],
+    });
+    const checkinBefore = plain(fixture.local.sites[0].checkin);
+    const started = await fixture.services.learningService.toggle('teacher', 'both');
+    assert.equal(started.ok, true, started.error);
+    assert.equal(started.feature.learning.kind, 'both');
+    assert.equal(started.feature.learning.checkinMethod, checkinMethod);
+    const session = fixture.session[`learn:${started.feature.learning.tabId}`];
+    assert.equal(session.kind, 'both');
+    assert.equal(session.checkinMethod, checkinMethod);
+    const canceled = await fixture.services.learningService.cancel('teacher');
+    assert.equal(canceled.ok, true, canceled.error);
+    assert.deepEqual(plain(fixture.local.sites[0].checkin), checkinBefore);
+  });
+}
+
+test('learning: each saved check-in type starts its own learning mode for the whole site', async () => {
+  const site = {
+    id: 'type-selection-site',
+    name: 'Type Selection Site',
+    loginUrl: 'https://type-selection.test/login',
+    selectors: {},
+    checkin: {
+      method: 'button',
+      logoutApiUrl: '/api/user/logout',
+      logoutMenuSelector: '#account-menu',
+      logoutSelector: '#logout-action',
+    },
+  };
+  const fixture = browserFixture({
+    sites: [
+      site,
+      {
+        id: 'separate-site',
+        name: 'Separate Site',
+        loginUrl: 'https://separate.test/login',
+        selectors: {},
+        checkin: { method: 'button' },
+      },
+    ],
+    accounts: [
+      { id: 'teacher', siteId: site.id, username: 'teacher', password: 'teacher-password' },
+      { id: 'peer', siteId: site.id, username: 'peer', password: 'peer-password' },
+    ],
+  });
+  const accountsBefore = plain(fixture.local.accounts);
+  const separateSiteBefore = plain(fixture.local.sites[1]);
+  for (const method of ['none', 'relogin', 'auto']) {
+    await fixture.services.siteService.update(site.id, {
+      checkin: {
+        ...site.checkin,
+        method,
+        workflowReplayDisabled: true,
+        ...(method === 'none'
+          ? { learnedLoginAsCheckin: true, learnedLoginAsCheckinSource: 'explicit' }
+          : {}),
+      },
+    });
+    const savedSite = (await fixture.services.siteService.list()).find(
+      (candidate) => candidate.id === site.id,
+    );
+    assert.equal(savedSite.checkin.method, method);
+    const accountId = method === 'relogin' ? 'peer' : 'teacher';
+    const started = await fixture.services.learningService.toggle(accountId, 'both');
+    assert.equal(started.ok, true, started.error);
+    assert.equal(started.feature.learning.checkinMethod, method);
+    assert.equal(started.feature.learning.kind, method === 'relogin' ? 'login' : 'both');
+    if (method === 'none') {
+      const state = await fixture.services.learningService.getState();
+      const guide = state.feature.learningSessions[0].guide;
+      assert.equal(guide.total, 2);
+      assert.match(guide.title, /登录即签到/);
+      assert.match(guide.hint, /不用找签到按钮/);
+      assert.doesNotMatch(guide.hint, /请完成一次签到/);
+    }
+    const canceled = await fixture.services.learningService.cancel(accountId);
+    assert.equal(canceled.ok, true, canceled.error);
+    assert.deepEqual(plain(fixture.local.accounts), accountsBefore);
+    assert.deepEqual(plain(fixture.local.sites[1]), separateSiteBefore);
+  }
+});
 
 function formIdentityFixture() {
   const site = {
@@ -1957,6 +2307,63 @@ function identityLearningFixture({ identity, username = 'alice' } = {}) {
     fixture.services.learningService.recordIdentity(observation, fixture.sender, 'learn-identity');
   return fixture;
 }
+
+test('learning: reconnecting a page after login keeps the recorded session and steps', async () => {
+  const fixture = identityLearningFixture();
+  fixture.tabUrls.set(1, 'https://identity.test/login');
+  const beforeNavigation = structuredClone(fixture.session['learn:1']);
+  fixture.tabUrls.set(1, 'https://identity.test/profile');
+  const resumed = await fixture.services.learningService.resumeNavigation(
+    1,
+    'https://identity.test/profile',
+  );
+  assert.equal(resumed, true);
+  assert.deepEqual(fixture.messages, [
+    {
+      tabId: 1,
+      request: { type: 'LEARN_MODE', learning: beforeNavigation },
+      options: { frameId: 0 },
+    },
+  ]);
+  assert.deepEqual(fixture.session['learn:1'], beforeNavigation);
+});
+
+test('learning: reconnecting another site or a tab without learning sends no recording request', async () => {
+  const fixture = identityLearningFixture();
+  const beforeNavigation = structuredClone(fixture.session['learn:1']);
+  const foreignPage = await fixture.services.learningService.resumeNavigation(
+    1,
+    'https://foreign.test/profile',
+  );
+  const unrecordedTab = await fixture.services.learningService.resumeNavigation(
+    2,
+    'https://identity.test/profile',
+  );
+  assert.equal(foreignPage, false);
+  assert.equal(unrecordedTab, false);
+  assert.equal(fixture.messages.length, 0);
+  assert.deepEqual(fixture.session['learn:1'], beforeNavigation);
+  assert.equal(fixture.session['learn:2'], undefined);
+});
+
+test('learning: navigation queued after ending learning cannot restart the recording', async () => {
+  const fixture = identityLearningFixture();
+  const canceled = fixture.services.learningService.handleMessage(
+    { type: 'CANCEL_LEARNING', accountId: 'alice' },
+    { id: 'test-extension', url: 'chrome-extension://test-extension/options.html' },
+  );
+  const resumed = fixture.services.learningService.resumeNavigation(
+    1,
+    'https://identity.test/profile',
+  );
+  const [cancellationResult, navigationResult] = await Promise.all([canceled, resumed]);
+  assert.equal(cancellationResult.ok, true, cancellationResult.error);
+  assert.equal(navigationResult, false);
+  assert.equal(fixture.session['learn:1'], undefined);
+  assert.equal(fixture.messages.length, 1);
+  assert.equal(fixture.messages[0].request.type, 'LEARN_MODE');
+  assert.equal(fixture.messages[0].request.learning, null);
+});
 
 test('learning: a selected field becomes a shared site rule and an independent first account binding', async () => {
   const fixture = identityLearningFixture();

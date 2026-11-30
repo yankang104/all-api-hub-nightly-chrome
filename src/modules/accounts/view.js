@@ -446,6 +446,9 @@ export const appRuntime = createUiModuleRuntime({
       onMarkDone: j,
       onCaptureSession: M,
       onLearn: N,
+      onSetCheckinType,
+      checkinTypeEditingDisabled = !1,
+      checkinTypeSaving = !1,
       learning: P,
       onCancelLearn: F,
       learningNotice: re,
@@ -472,6 +475,15 @@ export const appRuntime = createUiModuleRuntime({
         Te = t === `done`,
         Ee = t !== `done` && t !== `running`,
         De = !P && !we && !_,
+        learningCheckinMethod = P?.checkinMethod ?? r,
+        reloginLearning = learningCheckinMethod === `relogin`,
+        loginAsCheckinLearning = learningCheckinMethod === `none`,
+        checkinTypeLabel = reloginLearning
+          ? `退出再登录`
+          : loginAsCheckinLearning
+            ? `登录即签到`
+            : `点击签到按钮`,
+        checkinTypeLocked = !!P || checkinTypeEditingDisabled,
         Oe = f?.method || r,
         ke = (0, scope.Ki)(Oe),
         Ae = (0, scope.ea)(n),
@@ -553,17 +565,17 @@ export const appRuntime = createUiModuleRuntime({
           animate: { opacity: 1, x: 0 },
           exit: { opacity: 0, x: 6 },
           className: (0, scope.R)(
-            `border-l-2 px-3 py-3 transition-colors hover:bg-slate-50 dark:hover:bg-slate-900/50`,
+            `aah-academic-account border-l-2 px-3 py-3 transition-colors hover:bg-slate-50 dark:hover:bg-slate-900/50`,
             (0, scope.Wa)(t),
             oe && `bg-rose-50 dark:bg-rose-950/20`,
           ),
           children: [
             (0, scope.W.jsxs)(`div`, {
-              className: `flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2 sm:flex-nowrap sm:gap-3`,
+              className: `aah-academic-account-main flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2 sm:flex-nowrap sm:gap-3`,
               children: [
                 (0, scope.W.jsxs)(`div`, {
                   'data-account-summary': !0,
-                  className: `flex min-w-0 basis-full items-start gap-3 sm:basis-auto sm:flex-1 sm:items-center`,
+                  className: `aah-academic-account-summary flex min-w-0 basis-full items-start gap-3 sm:basis-auto sm:flex-1 sm:items-center`,
                   children: [
                     L &&
                       (0, scope.W.jsx)(`button`, {
@@ -587,13 +599,13 @@ export const appRuntime = createUiModuleRuntime({
                       }),
                     (0, scope.W.jsx)(scope.ja, { status: t, name: e.label || e.username }),
                     (0, scope.W.jsxs)(`div`, {
-                      className: `min-w-0 flex-1`,
+                      className: `aah-academic-account-identity min-w-0 flex-1`,
                       children: [
                         (0, scope.W.jsxs)(`div`, {
                           className: `flex min-w-0 items-center gap-2`,
                           children: [
                             (0, scope.W.jsx)(`strong`, {
-                              className: `truncate text-sm text-slate-900 dark:text-white`,
+                              className: `aah-academic-account-title truncate text-sm text-slate-900 dark:text-white`,
                               title: e.label || e.username,
                               children: e.label || e.username,
                             }),
@@ -657,11 +669,11 @@ export const appRuntime = createUiModuleRuntime({
                           !P &&
                           De &&
                           (0, scope.W.jsx)(`p`, {
-                            className: `mt-1 text-[11px] leading-relaxed text-slate-500`,
-                            children: `先手动登录，再完成一次签到，最后点「结束学习」；若本站登录成功后即算签到、没有签到按钮，登录后改点「登录即签到」。全程不要点「退出登录」。`,
+                            className: `aah-academic-account-note mt-1 text-[11px] leading-relaxed text-slate-500`,
+                            children: `学习一次，本站账号共用。每个账号使用自己的登录信息。`,
                           }),
                         (0, scope.W.jsxs)(`div`, {
-                          className: `mt-1 flex flex-wrap gap-1`,
+                          className: `aah-academic-account-meta mt-1 flex flex-wrap gap-1`,
                           children: [
                             i &&
                               (0, scope.W.jsxs)(scope.Ma, {
@@ -743,7 +755,7 @@ export const appRuntime = createUiModuleRuntime({
                         !L &&
                           H &&
                           (0, scope.W.jsxs)(`div`, {
-                            className: `mt-1.5 flex min-w-0 items-center gap-1.5`,
+                            className: `aah-academic-account-proxy mt-1.5 flex min-w-0 items-center gap-1.5`,
                             children: [
                               (0, scope.W.jsx)(scope.x, {
                                 className: `size-3 shrink-0 text-slate-400`,
@@ -829,7 +841,10 @@ export const appRuntime = createUiModuleRuntime({
                   disabled: L || !Se,
                   onClick: () => Se && C(e.id),
                   title: Se ? `执行${ke.noun}` : (0, scope.Ji)(t, Oe),
-                  className: (0, scope.R)(`shrink-0 rounded-full`, Se && `cursor-pointer`),
+                  className: (0, scope.R)(
+                    `aah-academic-account-status shrink-0 rounded-full`,
+                    Se && `cursor-pointer`,
+                  ),
                   children: (0, scope.W.jsx)(scope.Qi, {
                     status: t,
                     evidence: Ae ?? void 0,
@@ -839,33 +854,83 @@ export const appRuntime = createUiModuleRuntime({
                 !L &&
                   (0, scope.W.jsxs)(`div`, {
                     'data-account-actions': !0,
-                    className: `flex min-w-0 flex-1 flex-wrap items-center justify-end gap-1.5 sm:max-w-[18rem] sm:flex-none`,
+                    className: `aah-academic-account-actions flex min-w-0 flex-1 flex-wrap items-center justify-end gap-1.5 sm:max-w-[18rem] sm:flex-none`,
                     children: [
                       (Se || (N && (P || De))) &&
                         (0, scope.W.jsxs)(`div`, {
-                          className: `flex items-center gap-1 rounded-lg bg-slate-100/80 p-1 dark:bg-slate-900/80`,
+                          className: `aah-academic-account-primary-actions flex items-center gap-1`,
                           children: [
                             Se &&
-                              (0, scope.W.jsx)(scope.za, {
-                                label: `执行${ke.noun}`,
+                              (0, scope.W.jsxs)(scope.w.button, {
+                                type: `button`,
                                 title: `执行${ke.noun}`,
-                                accent: !0,
+                                'aria-label': `执行${ke.noun}`,
+                                className: `aah-academic-button aah-academic-account-run inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-2 text-[11px] font-medium text-blue-600 hover:bg-blue-50 dark:text-blue-400 dark:hover:bg-blue-950/40`,
                                 onClick: () => C(e.id),
-                                children: (0, scope.W.jsx)(scope.m, {
-                                  className: `size-3.5 fill-current`,
-                                }),
+                                children: [
+                                  (0, scope.W.jsx)(scope.m, {
+                                    className: `size-3.5 fill-current`,
+                                  }),
+                                  `执行${ke.noun}`,
+                                ],
                               }),
                             N &&
                               (P || De) &&
-                              (0, scope.W.jsx)(scope.za, {
-                                label: P ? `结束学习` : `学习本站流程`,
-                                title: P
-                                  ? `结束学习并保存${(P.kind ?? `both`) === `both` ? `登录与签到` : P.kind === `login` ? `登录` : `签到`}流程`
-                                  : `学习或更新本站共用流程：先手动登录，再完成一次签到，最后点「结束学习」。本站现有和新增账号都使用保存后的流程；每个账号使用自己的凭据与身份，不需要逐个学习`,
+                              (0, scope.W.jsxs)(scope.w.button, {
+                                type: `button`,
+                                disabled: checkinTypeSaving,
+                                title:
+                                  reloginLearning || loginAsCheckinLearning
+                                    ? (0, scope.Pa)(P?.kind, learningCheckinMethod)
+                                    : P
+                                      ? `结束学习并保存${(P.kind ?? `both`) === `both` ? `登录与签到` : P.kind === `login` ? `登录` : `签到`}流程`
+                                      : `学习或更新本站共用流程：先手动登录，再完成一次签到，最后点「结束学习」。本站现有和新增账号都使用保存后的流程；每个账号使用自己的凭据与身份，不需要逐个学习`,
+                                'aria-label': P ? `结束学习` : `学习本站流程`,
+                                className: `aah-academic-button aah-academic-account-learn inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-2 text-[11px] font-medium text-blue-600 hover:bg-blue-50 disabled:cursor-wait disabled:opacity-60 dark:text-blue-400 dark:hover:bg-blue-950/40`,
                                 onClick: () => N(e.id, P ? (P.kind ?? `both`) : `both`),
-                                accent: !0,
-                                children: (0, scope.W.jsx)(scope.pe, { className: `size-3.5` }),
+                                children: [
+                                  (0, scope.W.jsx)(scope.pe, { className: `size-3.5` }),
+                                  P ? `结束学习` : `学习本站流程`,
+                                ],
                               }),
+                          ],
+                        }),
+                      onSetCheckinType &&
+                        (0, scope.W.jsxs)(`label`, {
+                          className: `inline-flex max-w-full shrink-0 items-center gap-1 text-[11px] text-slate-500 dark:text-slate-400`,
+                          children: [
+                            `签到类型`,
+                            (0, scope.W.jsxs)(`select`, {
+                              'aria-label': `签到类型`,
+                              'data-account-checkin-type': learningCheckinMethod ?? `auto`,
+                              title: checkinTypeSaving
+                                ? `正在保存本站签到类型`
+                                : checkinTypeLocked
+                                  ? `更改类型请先结束或放弃本站正在进行的学习`
+                                  : `选择本站共用签到类型。选择后立即保存`,
+                              disabled: checkinTypeLocked || checkinTypeSaving,
+                              value: reloginLearning
+                                ? `relogin`
+                                : loginAsCheckinLearning
+                                  ? `none`
+                                  : `button`,
+                              onChange: (event) => onSetCheckinType(e.id, event.target.value),
+                              className: `h-7 max-w-[9rem] rounded-md border border-slate-200 bg-white px-1 text-[11px] text-slate-700 disabled:cursor-not-allowed disabled:opacity-60 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200`,
+                              children: [
+                                (0, scope.W.jsx)(`option`, {
+                                  value: `button`,
+                                  children: `点击签到按钮`,
+                                }),
+                                (0, scope.W.jsx)(`option`, {
+                                  value: `none`,
+                                  children: `登录即签到`,
+                                }),
+                                (0, scope.W.jsx)(`option`, {
+                                  value: `relogin`,
+                                  children: `退出再登录`,
+                                }),
+                              ],
+                            }),
                           ],
                         }),
                       ie &&
@@ -949,7 +1014,7 @@ export const appRuntime = createUiModuleRuntime({
             P &&
               (0, scope.W.jsxs)(`div`, {
                 'data-learning-panel': !0,
-                className: `mt-2 space-y-1 rounded-lg bg-violet-50 px-2.5 py-2 text-[11px] leading-relaxed dark:bg-violet-950/40`,
+                className: `aah-academic-learning-panel mt-2 space-y-1 rounded-lg bg-violet-50 px-2.5 py-2 text-[11px] leading-relaxed dark:bg-violet-950/40`,
                 children: [
                   (0, scope.W.jsxs)(`p`, {
                     className: `flex items-center gap-1.5 font-medium text-violet-700 dark:text-violet-300`,
@@ -962,6 +1027,15 @@ export const appRuntime = createUiModuleRuntime({
                       ` 个动作`,
                     ],
                   }),
+                  (0, scope.W.jsxs)(`p`, {
+                    'data-learning-checkin-type': learningCheckinMethod ?? `auto`,
+                    className: `text-slate-500`,
+                    children: [
+                      `签到类型：`,
+                      checkinTypeLabel,
+                      `。更改类型请先结束或放弃本次学习。`,
+                    ],
+                  }),
                   (0, scope.W.jsx)(scope.Fa, { guide: P.guide }),
                   (0, scope.W.jsx)(scope.Ra, {
                     title: `正在记录的动作`,
@@ -970,14 +1044,19 @@ export const appRuntime = createUiModuleRuntime({
                   }),
                   (0, scope.W.jsx)(`p`, {
                     className: `text-slate-500`,
-                    children: P.guide?.hint ?? (0, scope.Pa)(P.kind),
+                    children:
+                      reloginLearning || loginAsCheckinLearning
+                        ? (0, scope.Pa)(P.kind, learningCheckinMethod)
+                        : (P.guide?.hint ?? (0, scope.Pa)(P.kind, learningCheckinMethod)),
                   }),
                   P.guide?.warning &&
                     (0, scope.W.jsx)(`p`, {
                       className: `text-amber-700 dark:text-amber-400`,
                       children: P.guide.warning,
                     }),
-                  P.loginAsCheckinAvailable &&
+                  !reloginLearning &&
+                    !loginAsCheckinLearning &&
+                    P.loginAsCheckinAvailable &&
                     N &&
                     (0, scope.W.jsx)(`div`, {
                       className: `pt-0.5`,
@@ -1004,7 +1083,7 @@ export const appRuntime = createUiModuleRuntime({
               re.lines.length > 0 &&
               (0, scope.W.jsxs)(`div`, {
                 'data-learning-notice': re.verdict,
-                className: `mt-1 rounded-lg bg-slate-100 px-2 py-1.5 text-[11px] leading-relaxed dark:bg-slate-800/70`,
+                className: `aah-academic-learning-notice mt-1 rounded-lg bg-slate-100 px-2 py-1.5 text-[11px] leading-relaxed dark:bg-slate-800/70`,
                 children: [
                   (0, scope.W.jsx)(`p`, {
                     className: `mb-1 font-medium text-slate-700 dark:text-slate-200`,
@@ -1035,7 +1114,7 @@ export const appRuntime = createUiModuleRuntime({
                   initial: { height: 0, opacity: 0 },
                   animate: { height: `auto`, opacity: 1 },
                   exit: { height: 0, opacity: 0 },
-                  className: `mt-3 overflow-hidden rounded-lg border border-slate-100 bg-slate-50 dark:border-slate-800 dark:bg-slate-900/60`,
+                  className: `aah-academic-account-details mt-3 overflow-hidden rounded-lg border border-slate-100 bg-slate-50 dark:border-slate-800 dark:bg-slate-900/60`,
                   children: (0, scope.W.jsxs)(`div`, {
                     className: `space-y-2 px-3 py-2.5`,
                     children: [
@@ -2677,9 +2756,11 @@ export const appRuntime = createUiModuleRuntime({
                             ? `学习流程回放`
                             : ue
                               ? `登录即签到`
-                              : ce?.checkin?.method && ce.checkin.method !== `auto`
-                                ? `本站适配`
-                                : `自动识别`,
+                              : ce?.checkin?.method === `relogin`
+                                ? `退出再登录`
+                                : ce?.checkin?.method && ce.checkin.method !== `auto`
+                                  ? `本站适配`
+                                  : `自动识别`,
                         ],
                       }),
                       (0, scope.W.jsxs)(`p`, {
@@ -2690,7 +2771,9 @@ export const appRuntime = createUiModuleRuntime({
                             ? `执行本站已保存的签到流程`
                             : ue
                               ? `登录成功后直接视为签到完成，不再寻找签到按钮`
-                              : `自动完成签到；可从账号旁「学习本站流程」一次教会登录与签到`,
+                              : ce?.checkin?.method === `relogin`
+                                ? `按本站退出设置退出，再重新登录并确认账号`
+                                : `自动完成签到；可从账号旁「学习本站流程」一次教会登录与签到`,
                         ],
                       }),
                       (0, scope.W.jsx)(`p`, {

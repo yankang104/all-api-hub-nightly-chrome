@@ -2624,19 +2624,14 @@ export async function handleCheckinMessage(e, i) {
     case `GET_TASK`: {
       let e = i.tab?.id;
       if (e == null) return { ok: !0, task: null };
-      if (!bgProxiesState.Xn(i.frameId)) {
-        let t = await bgPlatformState.n.get(bgLearningState.a(e), null);
-        return t && (await bgLearningState.Fm(t, i))
-          ? { ok: !0, task: null, feature: { learningSession: t } }
+      const learningSession = await bgPlatformState.n.get(bgLearningState.a(e), null);
+      if (learningSession)
+        return (await bgLearningState.Fm(learningSession, i))
+          ? { ok: !0, task: null, feature: { learningSession } }
           : { ok: !0, task: null };
-      }
+      if (!bgProxiesState.Xn(i.frameId)) return { ok: !0, task: null };
       let t = await bgCheckinState.V.get(e);
-      if (!t?.runId) {
-        let t = await bgPlatformState.n.get(bgLearningState.a(e), null);
-        return t && (await bgLearningState.Fm(t, i))
-          ? { ok: !0, task: null, feature: { learningSession: t } }
-          : { ok: !0, task: await wm(e, i.url ?? i.tab?.url, i.tab?.openerTabId) };
-      }
+      if (!t?.runId) return { ok: !0, task: await wm(e, i.url ?? i.tab?.url, i.tab?.openerTabId) };
       if (!(await manualWaitLeaseActive(t))) {
         await Mh({
           tabId: e,

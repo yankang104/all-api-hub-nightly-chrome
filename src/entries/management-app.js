@@ -79,6 +79,9 @@ export const appRuntime = createUiModuleRuntime({
         [gt, _t] = (0, scope.G.useState)(() => new Map()),
         [vt, bt] = (0, scope.G.useState)(() => new Map()),
         [xt, St] = (0, scope.G.useState)(() => new Map()),
+        [savingCheckinTypeSiteIds, setSavingCheckinTypeSiteIds] = (0, scope.G.useState)(
+          () => new Set(),
+        ),
         Ct = (0, scope.G.useRef)(new Set());
       ((0, scope.G.useEffect)(() => {
         p();
@@ -116,11 +119,20 @@ export const appRuntime = createUiModuleRuntime({
                   r.set(e.accountId, {
                     eventCount: e.eventCount,
                     kind: e.kind ?? `checkin`,
+                    checkinMethod: e.checkinMethod,
                     ...(e.preview ? { preview: e.preview } : {}),
                     ...(e.guide ? { guide: e.guide } : {}),
                     ...(e.loginAsCheckinAvailable ? { loginAsCheckinAvailable: !0 } : {}),
                   });
-              (_t((e) => ((0, scope.fu)(e, r) ? e : r)),
+              (_t((previousLearning) =>
+                (0, scope.fu)(previousLearning, r) &&
+                [...r].every(
+                  ([accountId, learning]) =>
+                    previousLearning.get(accountId).checkinMethod === learning.checkinMethod,
+                )
+                  ? previousLearning
+                  : r,
+              ),
                 (Ct.current = new Set(r.keys())),
                 n(r.size > 0 ? 3e3 : 3e4));
             };
@@ -313,6 +325,24 @@ export const appRuntime = createUiModuleRuntime({
             : `已抓取登录态${r ? `（${r}）` : ``}，但站点没给 refresh token，过期后需重新抓取`,
         );
       }
+      async function setAccountSiteCheckinType(accountId, checkinType) {
+        const account = n.find((account) => account.id === accountId),
+          site = t.find((site) => site.id === account.siteId);
+        setSavingCheckinTypeSiteIds((siteIds) => new Set([...siteIds, site.id]));
+        try {
+          const checkinPatch = (0, scope.createSiteCheckinTypePatch)(site, checkinType);
+          await T(site.id, { checkin: { ...site.checkin, ...checkinPatch } });
+          J(`签到类型已保存，本站账号共用此类型`);
+        } catch (error) {
+          J(`签到类型保存失败：${error instanceof Error ? error.message : String(error)}`);
+        } finally {
+          setSavingCheckinTypeSiteIds((siteIds) => {
+            const remainingSiteIds = new Set(siteIds);
+            remainingSiteIds.delete(site.id);
+            return remainingSiteIds;
+          });
+        }
+      }
       async function Kt(e, t, n) {
         let r = Ct.current.has(e) ? await qt(e) : void 0,
           i = await (0, scope.H)({
@@ -331,6 +361,7 @@ export const appRuntime = createUiModuleRuntime({
                 r.set(e, {
                   eventCount: a.eventCount,
                   kind: a.kind ?? t,
+                  checkinMethod: a.checkinMethod,
                   ...(a.preview ? { preview: a.preview } : {}),
                 }),
                 r
@@ -340,9 +371,13 @@ export const appRuntime = createUiModuleRuntime({
             Jt(e),
             (0, scope.su)?.(),
             J(
-              a.kind === `login`
-                ? `已开始学习登录：点开始 → 手动登录 → 点结束。只保存安全选择器，不保存账号或密码内容`
-                : `已开始学习本站流程：一次演示里先手动登录 → 再完成一次签到 → 点结束；登录配置与签到步骤会一起保存。全程不要点「退出登录」`,
+              a.checkinMethod === `relogin`
+                ? `已开始学习退出再登录。${(0, scope.Pa)(a.kind, a.checkinMethod)}`
+                : a.checkinMethod === `none`
+                  ? `已开始学习登录即签到。${(0, scope.Pa)(a.kind, a.checkinMethod)}`
+                  : a.kind === `login`
+                    ? `已开始学习登录：点开始 → 手动登录 → 点结束。只保存安全选择器，不保存账号或密码内容`
+                    : `已开始学习本站流程：一次演示里先手动登录 → 再完成一次签到 → 点结束；登录配置与签到步骤会一起保存。全程不要点「退出登录」`,
             ));
         else if (a?.saved) {
           let t = new Set(Ct.current);
@@ -589,7 +624,7 @@ export const appRuntime = createUiModuleRuntime({
         children: (0, scope.W.jsx)(scope.ou, {
           children: (0, scope.W.jsxs)(`div`, {
             className: (0, scope.R)(
-              `min-h-screen bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-50`,
+              `aah-academic-app min-h-screen bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-50`,
               U && `min-h-full`,
             ),
             'data-phase': mn,
@@ -674,7 +709,7 @@ export const appRuntime = createUiModuleRuntime({
                         : void 0,
                     children: (0, scope.W.jsxs)(`div`, {
                       className: (0, scope.R)(
-                        `relative z-10 mx-auto px-4 pt-5 pb-7 sm:px-5 sm:pt-6`,
+                        `aah-academic-workspace relative z-10 mx-auto px-4 pt-5 pb-7 sm:px-5 sm:pt-6`,
                         U ? `max-w-none px-3 pt-4 sm:px-3 sm:pt-4` : `w-full max-w-none`,
                         He && `pb-28`,
                       ),
@@ -684,17 +719,10 @@ export const appRuntime = createUiModuleRuntime({
                           animate: { opacity: 1, y: 0 },
                           transition: { type: `spring`, stiffness: 320, damping: 28, delay: 0.04 },
                           className: (0, scope.R)(
-                            `relative z-20 mb-5 flex flex-wrap items-center rounded-xl border border-slate-200 bg-white px-3.5 py-3.5 shadow-sm dark:border-slate-800 dark:bg-slate-950`,
-                            (q.running > 0 || q.attention > 0) &&
-                              `border-blue-200 dark:border-blue-900`,
-                            U ? `gap-3` : `gap-4 sm:px-4 sm:py-4`,
+                            `aah-academic-manager-heading relative z-20 mb-5 flex flex-wrap items-center`,
+                            U ? `gap-3` : `gap-4`,
                           ),
                           children: [
-                            (0, scope.W.jsx)(`div`, {
-                              className: `grid size-10 shrink-0 place-items-center rounded-lg bg-blue-600 text-sm font-bold text-white shadow-sm shadow-blue-600/20`,
-                              'aria-hidden': `true`,
-                              children: `签`,
-                            }),
                             (0, scope.W.jsxs)(`div`, {
                               className: `min-w-0 flex-1 sm:min-w-[260px]`,
                               children: [
@@ -710,11 +738,12 @@ export const appRuntime = createUiModuleRuntime({
                                       ),
                                       children: `签到管理台`,
                                     }),
-                                    (0, scope.W.jsxs)(`span`, {
-                                      title: `当前扩展构建版本`,
-                                      className: `shrink-0 rounded-md bg-slate-900 px-1.5 py-0.5 text-[9px] font-semibold text-white dark:bg-slate-100 dark:text-slate-900`,
-                                      children: [`v`, scope.lu],
-                                    }),
+                                    U &&
+                                      (0, scope.W.jsxs)(`span`, {
+                                        title: `当前扩展构建版本`,
+                                        className: `aah-academic-build-label text-[9px] font-normal text-ink-800/50 dark:text-ink-100/50`,
+                                        children: [`v`, scope.lu],
+                                      }),
                                     (q.running > 0 || q.attention > 0) &&
                                       (0, scope.W.jsxs)(scope.w.span, {
                                         initial: { opacity: 0, scale: 0.8 },
@@ -761,44 +790,42 @@ export const appRuntime = createUiModuleRuntime({
                                 }),
                                 (0, scope.W.jsx)(`p`, {
                                   className: `mt-1 text-[10px] text-ink-800/45 dark:text-ink-100/40`,
-                                  children: `进入站点页并展开站点，可单独签到或学习流程；总览页顶部可设置定时签到。`,
+                                  children: `展开站点可执行签到或学习流程。使用「定时签到」设置自动执行时间。`,
                                 }),
                               ],
                             }),
                             (0, scope.W.jsxs)(`div`, {
                               className: (0, scope.R)(
-                                `flex w-full flex-wrap items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 p-1.5 dark:border-slate-800 dark:bg-slate-900/60`,
+                                `aah-academic-toolbar flex w-full flex-wrap items-center gap-2`,
                                 U ? `justify-start` : `justify-end lg:w-auto`,
                               ),
                               children: [
-                                (0, scope.W.jsxs)(`label`, {
-                                  className: (0, scope.R)(
-                                    `relative min-w-[160px] flex-1`,
-                                    !U && `lg:w-56 lg:flex-none`,
-                                  ),
-                                  children: [
-                                    (0, scope.W.jsx)(scope.l, {
-                                      className: `pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-ink-800/35 dark:text-ink-100/35`,
-                                    }),
-                                    (0, scope.W.jsx)(`input`, {
-                                      value: at,
-                                      onChange: (e) => ot(e.target.value),
-                                      placeholder: `搜索站点、账号或备注`,
-                                      'aria-label': `搜索站点、账号或备注`,
-                                      className: `h-8 w-full rounded-md border border-black/8 bg-white py-1 pl-8 pr-7 text-[11px] text-ink-900 outline-none placeholder:text-ink-800/35 focus:border-brand-500/50 focus:ring-2 focus:ring-brand-500/15 dark:border-white/10 dark:bg-ink-900 dark:text-ink-50 dark:placeholder:text-ink-100/30`,
-                                    }),
-                                    at &&
-                                      (0, scope.W.jsx)(`button`, {
-                                        type: `button`,
-                                        onClick: () => ot(``),
-                                        'aria-label': `清空搜索`,
-                                        className: `absolute right-1.5 top-1/2 -translate-y-1/2 rounded p-0.5 text-ink-800/40 hover:bg-black/5 hover:text-ink-800 dark:text-ink-100/40 dark:hover:bg-white/10 dark:hover:text-ink-100`,
-                                        children: (0, scope.W.jsx)(scope.h, {
-                                          className: `size-3`,
-                                        }),
+                                U &&
+                                  (0, scope.W.jsxs)(`label`, {
+                                    className: `relative min-w-[160px] flex-1`,
+                                    children: [
+                                      (0, scope.W.jsx)(scope.l, {
+                                        className: `pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-ink-800/35 dark:text-ink-100/35`,
                                       }),
-                                  ],
-                                }),
+                                      (0, scope.W.jsx)(`input`, {
+                                        value: at,
+                                        onChange: (e) => ot(e.target.value),
+                                        placeholder: `搜索站点、账号或备注`,
+                                        'aria-label': `搜索站点、账号或备注`,
+                                        className: `h-8 w-full rounded-md border border-black/8 bg-white py-1 pl-8 pr-7 text-[11px] text-ink-900 outline-none placeholder:text-ink-800/35 focus:border-brand-500/50 focus:ring-2 focus:ring-brand-500/15 dark:border-white/10 dark:bg-ink-900 dark:text-ink-50 dark:placeholder:text-ink-100/30`,
+                                      }),
+                                      at &&
+                                        (0, scope.W.jsx)(`button`, {
+                                          type: `button`,
+                                          onClick: () => ot(``),
+                                          'aria-label': `清空搜索`,
+                                          className: `absolute right-1.5 top-1/2 -translate-y-1/2 rounded p-0.5 text-ink-800/40 hover:bg-black/5 hover:text-ink-800 dark:text-ink-100/40 dark:hover:bg-white/10 dark:hover:text-ink-100`,
+                                          children: (0, scope.W.jsx)(scope.h, {
+                                            className: `size-3`,
+                                          }),
+                                        }),
+                                    ],
+                                  }),
                                 (0, scope.W.jsx)(scope.Vl, {
                                   value: lt,
                                   onChange: (e) => {
@@ -941,7 +968,7 @@ export const appRuntime = createUiModuleRuntime({
                                           },
                                         },
                                       },
-                                      className: `grid gap-4 lg:grid-cols-2`,
+                                      className: `aah-academic-site-grid grid gap-4 lg:grid-cols-2`,
                                       children: (0, scope.W.jsx)(scope.O, {
                                         mode: `popLayout`,
                                         children: Mt.map(({ site: e, accounts: i }) =>
@@ -980,6 +1007,8 @@ export const appRuntime = createUiModuleRuntime({
                                               onMarkAccountDone: Wt,
                                               onCaptureSession: Gt,
                                               onLearnAccount: Kt,
+                                              onSetCheckinType: setAccountSiteCheckinType,
+                                              checkinTypeSaving: savingCheckinTypeSiteIds.has(e.id),
                                               learningAccounts: gt,
                                               learningNotices: vt,
                                               learnedSteps: xt,
@@ -1071,6 +1100,9 @@ export const appRuntime = createUiModuleRuntime({
                 open: ve,
                 mode: be,
                 editing: Ee,
+                checkinTypeEditingDisabled: n.some(
+                  (account) => account.siteId === Ee?.id && gt.has(account.id),
+                ),
                 accountSetupRequested: Se,
                 sites: t,
                 proxies: r,
