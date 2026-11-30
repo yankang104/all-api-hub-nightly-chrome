@@ -309,6 +309,207 @@ test('identity learning: a configured page token location authenticates the live
   assert.doesNotMatch(JSON.stringify(current.identitySource), /current-page-token-value/);
 });
 
+test('identity evidence: the current page Bearer header authenticates a rejected Cookie request', async () => {
+  const diagnostics = [];
+  const runtime = fixture({
+    observed: {
+      source: 'observed-candidate',
+      identitySource: { endpoint: '/api/user/self' },
+      authorization: 'Bearer current-memory-session-token',
+    },
+    reply: (request) =>
+      request.headers.Authorization === 'Bearer current-memory-session-token'
+        ? { body: { success: true, data: { id: 299, username: '3306' } } }
+        : { status: 401, body: { success: false } },
+  });
+  const identity = await runtime.api.readIdentity(runtime.site, undefined, {
+    discover: true,
+    serverOnly: true,
+    diagnostics,
+  });
+  assert.equal(identity.userId, '299');
+  assert.equal(identity.source, 'api');
+  assert.equal(runtime.requests.length, 2);
+  assert.equal(runtime.requests[0].headers.Authorization, undefined);
+  assert.equal(runtime.requests[1].headers.Authorization, 'Bearer current-memory-session-token');
+  assert.equal(runtime.requests[1].credentials, 'include');
+  assert.equal(runtime.requests[1].method, 'GET');
+  assert.equal(runtime.requests[1].cache, 'no-store');
+  assert.equal(runtime.requests[1].redirect, 'error');
+  assert.match(diagnostics.join('\n'), /网页本轮登录令牌.*已独立读取当前用户资料/);
+  assert.doesNotMatch(
+    JSON.stringify({
+      identity,
+      site: runtime.site,
+      transports: [...runtime.scope.identityProbeHints.values()],
+      diagnostics,
+    }),
+    /current-memory-session-token/,
+  );
+});
+
+test('identity evidence: page Bearer confirmation rereads the current token and server account', async () => {
+  let currentToken = 'Bearer first-memory-session-token';
+  let currentId = 299;
+  let candidateReads = 0;
+  const runtime = fixture({
+    identitySource: null,
+    observed: () => {
+      candidateReads += 1;
+      return {
+        source: 'observed-candidate',
+        identitySource: { endpoint: '/api/user/self' },
+        authorization: currentToken,
+      };
+    },
+    reply: (request) =>
+      request.headers.Authorization === currentToken
+        ? { body: { data: { id: currentId } } }
+        : { status: 401 },
+  });
+  assert.equal((await runtime.api.readIdentity(runtime.site)).userId, '299');
+  currentToken = 'Bearer second-memory-session-token';
+  currentId = 300;
+  const second = await runtime.api.readIdentity(runtime.site);
+  assert.equal(second.userId, '300');
+  assert.equal(runtime.api.compareIdentity(second, '3306', '299', {}).match, 'mismatch');
+  assert.equal(candidateReads, 4);
+  assert.equal(runtime.requests.length, 4);
+  assert.equal(runtime.requests[3].headers.Authorization, currentToken);
+  assert.deepEqual(plain([...runtime.scope.identityProbeHints.values()]), [
+    { endpoint: '/api/user/self', mode: 'observed' },
+  ]);
+});
+
+test('identity evidence: a cleared page token cannot be restored from transport hints or profile text', async () => {
+  let candidate = {
+    source: 'observed-candidate',
+    identitySource: { endpoint: '/api/user/self' },
+    authorization: 'Bearer cleared-memory-session-token',
+  };
+  const runtime = fixture({
+    observed: () => candidate,
+    document: page({ fields: [field('用户 ID', 'user-id', '299')] }),
+    reply: (request) =>
+      request.headers.Authorization ? { body: { data: { id: 299 } } } : { status: 401 },
+  });
+  assert.equal((await runtime.api.readIdentity(runtime.site)).userId, '299');
+  candidate = null;
+  const identity = await runtime.api.readIdentity(runtime.site);
+  assert.equal(identity.sessionRejected, true);
+  assert.ok(identity.identityPending);
+  assert.equal(runtime.requests.length, 3);
+  assert.equal(runtime.requests[2].headers.Authorization, undefined);
+});
+
+test('identity evidence: explicit account Token rejection cannot adopt the page Bearer session', async () => {
+  const runtime = fixture({
+    observed: {
+      source: 'observed-candidate',
+      identitySource: { endpoint: '/api/user/self' },
+      authorization: 'Bearer another-page-account-token',
+    },
+    reply: (request) =>
+      request.headers.Authorization === 'Bearer another-page-account-token'
+        ? { body: { data: { id: 300 } } }
+        : { status: 401 },
+  });
+  assert.equal(await runtime.api.readIdentity(runtime.site, 'explicit-account-token'), null);
+  assert.equal(runtime.requests.length, 1);
+  assert.equal(runtime.requests[0].credentials, 'omit');
+  assert.equal(runtime.requests[0].headers.Authorization, 'Bearer explicit-account-token');
+});
+
+test('identity evidence: a page token is not applied to another saved or foreign endpoint', async () => {
+  for (const endpoint of [
+    '/account/current',
+    'https://foreign.test/api/user/self',
+    '/api/user/self?account=other',
+  ]) {
+    const runtime = fixture({
+      observed: {
+        source: 'observed-candidate',
+        identitySource: { endpoint },
+        authorization: 'Bearer unrelated-memory-session-token',
+      },
+    });
+    assert.ok((await runtime.api.readIdentity(runtime.site)).identityPending);
+    assert.equal(runtime.requests.length, 1);
+    assert.equal(runtime.requests[0].url, 'https://site.test/api/user/self');
+    assert.equal(runtime.requests[0].headers.Authorization, undefined);
+  }
+});
+
+test('identity evidence: a saved absolute endpoint uses only its matching live page token', async () => {
+  const runtime = fixture({
+    identitySource: { endpoint: 'https://site.test/api/user/self' },
+    observed: {
+      source: 'observed-candidate',
+      identitySource: { endpoint: '/api/user/self' },
+      authorization: 'Bearer absolute-endpoint-session-token',
+    },
+    reply: (request) =>
+      request.headers.Authorization ? { body: { data: { id: 299 } } } : { status: 401 },
+  });
+  assert.equal((await runtime.api.readIdentity(runtime.site)).userId, '299');
+  assert.equal(runtime.requests.length, 2);
+  assert.equal(runtime.requests[1].url, 'https://site.test/api/user/self');
+});
+
+test('identity evidence: rejected page Bearer sessions never fall back to a visible old account', async () => {
+  const diagnostics = [];
+  const runtime = fixture({
+    document: page({ fields: [field('用户 ID', 'user-id', '299')] }),
+    observed: {
+      source: 'observed-candidate',
+      identitySource: { endpoint: '/api/user/self' },
+      authorization: 'Bearer rejected-memory-session-token',
+    },
+  });
+  const identity = await runtime.api.readIdentity(runtime.site, undefined, { diagnostics });
+  assert.equal(identity.sessionRejected, true);
+  assert.ok(identity.identityPending);
+  assert.equal(identity.userId, undefined);
+  assert.equal(runtime.requests.length, 2);
+  assert.match(diagnostics.join('\n'), /网页本轮登录令牌.*HTTP 401/);
+});
+
+test('identity evidence: a Cookie rejection rereads a page token that arrived after the first candidate', async () => {
+  let authorization;
+  const runtime = fixture({
+    identitySource: null,
+    observed: () => ({
+      source: 'observed-candidate',
+      identitySource: { endpoint: '/api/user/self' },
+      ...(authorization ? { authorization } : {}),
+    }),
+    reply: (request) => {
+      if (request.headers.Authorization) return { body: { data: { id: 299, username: '3306' } } };
+      authorization = 'Bearer newly-arrived-session-token';
+      return { status: 401 };
+    },
+  });
+  const identity = await runtime.api.readIdentity(runtime.site);
+  assert.equal(identity.userId, '299');
+  assert.equal(runtime.requests.length, 2);
+  assert.equal(runtime.requests[1].headers.Authorization, authorization);
+});
+
+test('identity evidence: an unfinished observed request is pending after Cookie refusal', async () => {
+  const runtime = fixture({
+    observed: {
+      source: 'observed-candidate',
+      identitySource: { endpoint: '/api/user/self' },
+      pending: true,
+    },
+    document: page({ fields: [field('用户 ID', 'user-id', '299')] }),
+  });
+  const identity = await runtime.api.readIdentity(runtime.site);
+  assert.match(identity.identityPending, /网站本轮账号请求仍在进行/);
+  assert.equal(identity.sessionRejected, undefined);
+  assert.equal(identity.userId, undefined);
+});
+
 test('identity evidence: a successful name-only Token response is not discarded after Cookie rejection', async () => {
   const runtime = fixture({
     identitySource: { endpoint: '/whoami', tokenKey: 'page-token' },

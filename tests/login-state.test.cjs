@@ -21,8 +21,13 @@ vm.runInNewContext(bundle.outputFiles[0].text, {
 });
 const { LoginStateResolver, classifyLoginState } = moduleObject.exports;
 const user = (userId, source = 'api') => ({ userId, source, username: 'current-user' });
+const pageSuccessControls = [
+  ['successIndicator', 'success_indicator'],
+  ['logoutControl', 'logout_control'],
+  ['checkinControl', 'checkin_control'],
+];
 
-function resolver({ identities = [], pages = [{ sameOrigin: true }], onRead } = {}) {
+function resolver({ identities = [], pages = [{ sameOrigin: true }], onRead, readMs = 0 } = {}) {
   let now = 0;
   let identityReads = 0;
   let pageReads = 0;
@@ -30,6 +35,7 @@ function resolver({ identities = [], pages = [{ sameOrigin: true }], onRead } = 
     readPage: () => pages[Math.min(pageReads++, pages.length - 1)],
     readIdentity: async (site, options) => {
       onRead?.(options);
+      now += readMs;
       return identities[Math.min(identityReads++, identities.length - 1)];
     },
     sleep: async (ms) => {
@@ -53,6 +59,136 @@ test('login state: OAuth returning to the same page confirms two fresh server id
   assert.equal(state.reason, 'stable_api_identity');
   assert.equal(fixture.identityReads(), 2);
   assert.equal(fixture.now(), 300);
+});
+
+test('login state: page success controls preserve stable current-user details', () => {
+  for (const [control] of pageSuccessControls) {
+    const current = {
+      ...user('42'),
+      endpoint: '/api/user/me',
+      email: 'current@example.test',
+    };
+    const state = classifyLoginState({ sameOrigin: true, [control]: true }, [user('42'), current]);
+    assert.equal(state.status, 'authenticated', control);
+    assert.equal(state.reason, 'stable_api_identity', control);
+    assert.equal(state.identity, current, control);
+    assert.equal(state.identity.userId, '42', control);
+    assert.equal(state.identity.email, 'current@example.test', control);
+  }
+});
+
+test('login state: page success controls wait for two independent current-user reads', async () => {
+  for (const [control] of pageSuccessControls) {
+    const current = { ...user('42'), endpoint: '/api/user/me' };
+    const fixture = resolver({
+      identities: [user('42'), current],
+      pages: [{ sameOrigin: true, [control]: true }],
+      onRead(options) {
+        assert.equal(options.serverOnly, true);
+      },
+    });
+    const state = await fixture.reader.wait({}, { serverOnly: true });
+    assert.equal(state.status, 'authenticated', control);
+    assert.equal(state.reason, 'stable_api_identity', control);
+    assert.equal(state.identity, current, control);
+    assert.equal(fixture.identityReads(), 2, control);
+    assert.equal(fixture.now(), 0, control);
+  }
+});
+
+test('login state: a page success control cannot count one identity read as two', async () => {
+  for (const [control] of pageSuccessControls) {
+    const candidate = classifyLoginState({ sameOrigin: true, [control]: true }, [user('42')]);
+    assert.equal(candidate.status, 'pending', control);
+    assert.equal(candidate.reason, 'identity_verifying', control);
+    const fixture = resolver({
+      identities: [user('42')],
+      pages: [{ sameOrigin: true, [control]: true }],
+      readMs: 300,
+    });
+    const state = await fixture.reader.wait({}, { timeoutMs: 300 });
+    assert.equal(state.status, 'pending', control);
+    assert.equal(state.reason, 'identity_unstable', control);
+    assert.equal(state.identity, undefined, control);
+    assert.equal(fixture.identityReads(), 1, control);
+  }
+});
+
+test('login state: changing identities remain pending with page success controls until two reads agree', async () => {
+  for (const [control] of pageSuccessControls) {
+    const changing = resolver({
+      identities: [user('42'), user('43'), user('44'), user('45')],
+      pages: [{ sameOrigin: true, [control]: true }],
+    });
+    const pending = await changing.reader.wait({}, { timeoutMs: 900 });
+    assert.equal(pending.status, 'pending', control);
+    assert.equal(pending.reason, 'identity_unstable', control);
+    assert.equal(pending.identity, undefined, control);
+    assert.equal(changing.identityReads(), 4, control);
+    const settled = resolver({
+      identities: [user('42'), user('43'), user('43')],
+      pages: [{ sameOrigin: true, [control]: true }],
+    });
+    const confirmed = await settled.reader.wait({}, { timeoutMs: 900 });
+    assert.equal(confirmed.status, 'authenticated', control);
+    assert.equal(confirmed.identity.userId, '43', control);
+    assert.equal(settled.identityReads(), 3, control);
+  }
+});
+
+test('login state: rejected current-user reads override page success controls and earlier identity details', async () => {
+  const detail = '当前用户接口拒绝当前会话；不采用页面保留的旧身份';
+  for (const [control] of pageSuccessControls) {
+    const fixture = resolver({
+      identities: [user('42'), { source: 'api', sessionRejected: true, identityPending: detail }],
+      pages: [{ sameOrigin: true, [control]: true }],
+    });
+    const state = await fixture.reader.wait({});
+    assert.equal(state.status, 'pending', control);
+    assert.equal(state.reason, 'session_probe_rejected', control);
+    assert.equal(state.identity, undefined, control);
+    assert.equal(fixture.identityReads(), 2, control);
+    let reads = 0;
+    const diagnostics = resolver({
+      identities: [user('42'), null],
+      pages: [{ sameOrigin: true, [control]: true }],
+      onRead(options) {
+        if (++reads === 2) options.diagnostics.push('身份接口 /api/user/me（当前会话）：HTTP 401');
+      },
+    });
+    const rejected = await diagnostics.reader.wait({
+      loginUrl: 'https://site.test/login',
+      identitySource: { endpoint: '/api/user/me' },
+    });
+    assert.equal(rejected.status, 'pending', control);
+    assert.equal(rejected.reason, 'session_probe_rejected', control);
+    assert.equal(rejected.identity, undefined, control);
+    assert.equal(diagnostics.identityReads(), 2, control);
+  }
+});
+
+test('login state: page success without live identity remains usable and never supplies cached account details', async () => {
+  for (const [control, reason] of pageSuccessControls) {
+    for (const identity of [null, user('42', 'storage')]) {
+      const fixture = resolver({
+        identities: [identity],
+        pages: [{ sameOrigin: true, [control]: true }],
+      });
+      const state = await fixture.reader.wait({});
+      assert.equal(state.status, 'authenticated', control);
+      assert.equal(state.reason, reason, control);
+      assert.equal(state.identity, undefined, control);
+      assert.equal(fixture.identityReads(), 1, control);
+      assert.equal(fixture.now(), 0, control);
+    }
+    const reader = new LoginStateResolver({
+      readPage: () => ({ sameOrigin: true, [control]: true }),
+    });
+    const state = await reader.wait({});
+    assert.equal(state.status, 'authenticated', control);
+    assert.equal(state.reason, reason, control);
+    assert.equal(state.identity, undefined, control);
+  }
 });
 
 test('login state: redirects, cached users, balance and display names cannot prove login', async () => {
@@ -348,4 +484,50 @@ test('login state: progress diagnostics need only push and preserve the configur
   assert.equal(state.reason, 'session_probe_rejected');
   assert.ok(messages.length > 0);
   assert.ok(messages.every((message) => message.endsWith('HTTP 401')));
+});
+
+test('login state: each wait reports a repeated missing identity diagnostic once', async () => {
+  const diagnostic = '尚未收到网站返回的当前用户资料，本站也未保存读取地址；不会猜测接口地址';
+  const diagnostics = [];
+  const fixture = resolver({
+    identities: [null],
+    onRead(options) {
+      options.diagnostics.push(diagnostic);
+      options.diagnostics.push(diagnostic);
+    },
+  });
+  const first = await fixture.reader.wait({}, { timeoutMs: 900, diagnostics });
+  assert.equal(first.reason, 'success_evidence_missing');
+  assert.equal(fixture.identityReads(), 3);
+  assert.deepEqual(diagnostics, [diagnostic]);
+
+  const second = await fixture.reader.wait({}, { timeoutMs: 900, diagnostics });
+  assert.equal(second.reason, 'success_evidence_missing');
+  assert.equal(fixture.identityReads(), 6);
+  assert.deepEqual(diagnostics, [diagnostic, diagnostic]);
+});
+
+test('login state: new diagnostics remain ordered and repeated probe reasons remain available', async () => {
+  const diagnostics = [];
+  const first = '身份接口 /api/user/me（当前会话）：HTTP 503';
+  const second = '身份接口 /api/user/me（当前会话）：未返回有效的当前用户字段';
+  let reads = 0;
+  const fixture = resolver({
+    identities: [null],
+    pages: [{ sameOrigin: true, accountShellVisible: true }],
+    onRead(options) {
+      options.diagnostics.push(reads++ === 0 ? first : second);
+    },
+  });
+  const state = await fixture.reader.wait(
+    {
+      loginUrl: 'https://site.test/login',
+      identitySource: { endpoint: '/api/user/me' },
+    },
+    { timeoutMs: 1200, diagnostics },
+  );
+  assert.equal(fixture.identityReads(), 4);
+  assert.deepEqual(diagnostics, [first, second]);
+  assert.equal(state.reason, 'identity_response_unusable');
+  assert.ok(state.detail.includes(second));
 });

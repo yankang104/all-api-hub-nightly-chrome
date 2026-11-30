@@ -703,23 +703,28 @@ export class SiteIdentityResolver {
       !!site.authBootstrap?.endpoint,
     ]);
     const savedTransport = this.transportHints.get(key);
-    const observed =
-      source?.endpoint || site.tokenConfig?.identityEndpoint ? null : await this.readObserved(site);
-    const observedEndpoint = (() => {
-      if (observed?.source !== 'observed-candidate') return null;
+    let observed =
+      source?.endpoint || site.tokenConfig?.identityEndpoint
+        ? null
+        : await this.readObserved(site, { timeoutMs: Math.max(0, deadline - Date.now()) });
+    const observedLocation = (candidate) => {
+      if (candidate?.source !== 'observed-candidate') return null;
       try {
-        const url = new URL(observed.identitySource?.endpoint, origin);
+        const url = new URL(candidate.identitySource?.endpoint, origin);
+        const configuredEndpoint = site.tokenConfig?.identityEndpoint || source?.endpoint;
         return url.origin === origin &&
           url.origin === new URL(site.loginUrl).origin &&
           !url.search &&
           !url.hash &&
-          discoverIdentityEndpoints([url.href], origin).includes(url.pathname)
+          (discoverIdentityEndpoints([url.href], origin).includes(url.pathname) ||
+            (configuredEndpoint && new URL(configuredEndpoint, origin).href === url.href))
           ? url.pathname
           : null;
       } catch {
         return null;
       }
-    })();
+    };
+    const observedEndpoint = observedLocation(observed);
     const reconcilePage = async (identity) => {
       if (!identity || explicitToken || identity.identityConflict) return identity;
       let page = this.readPage(site);
@@ -822,6 +827,7 @@ export class SiteIdentityResolver {
     const modes = {
       cookie: '当前会话',
       hint: '当前页面用户提示头',
+      observed: '网页本轮登录令牌',
       token: '本站 Token',
       bootstrap: '会话令牌引导',
     };
@@ -992,9 +998,27 @@ export class SiteIdentityResolver {
       }
       if (identity) return reconcilePage(identity);
     }
-    if (!explicitToken) {
+    if (!explicitToken && endpoints.length) {
       const identity = await readCookie();
       if (identity) return reconcilePage(identity);
+      observed = await this.readObserved(site, { timeoutMs: Math.max(0, deadline - Date.now()) });
+      const endpoint = observedLocation(observed);
+      if (
+        endpoint &&
+        observed.authorization &&
+        (endpoints.includes(endpoint) || endpoints.includes(new URL(endpoint, origin).href))
+      ) {
+        const identity = await read(
+          { Authorization: observed.authorization },
+          'include',
+          [endpoint],
+          'observed',
+        );
+        if (identity) {
+          trace(endpoint, modes.observed, '已独立读取当前用户资料');
+          return reconcilePage(identity);
+        }
+      }
     }
     if (authorization) {
       const identity = await read(
@@ -1023,7 +1047,12 @@ export class SiteIdentityResolver {
         if (identity) return reconcilePage(identity);
       }
     }
-    if (sessionRejected && !partial)
+    if (!explicitToken && observed?.pending)
+      return {
+        source: 'api',
+        identityPending: '网站本轮账号请求仍在进行，尚未取得可独立确认的当前账号',
+      };
+    if ((sessionRejected || (!explicitToken && observed?.sessionRejected)) && !partial)
       return explicitToken
         ? null
         : {

@@ -195,6 +195,7 @@ for (const base of ['', 'output/chrome-mv3']) {
     checkpointLoginForm = false,
     profileEntry = false,
     readIdentity,
+    resolveLoginState,
   } = {}) {
     const actions = {
       checkins: 0,
@@ -265,12 +266,17 @@ for (const base of ['', 'output/chrome-mv3']) {
       W: (site, url) => new URL(url).origin === new URL(site.loginUrl).origin,
       Gi: () => null,
       Dr: () => 'https://skybaby.us.ci',
-      xr: () => postLoginConfirmed,
+      xr: (site, log, options) => {
+        options.onResult(latestLoginState);
+        return postLoginConfirmed;
+      },
       br: async () => false,
       readLoginState: async () => {
-        latestLoginState = loginStates
-          ? loginStates[Math.min(actions.loginReads, loginStates.length - 1)]
-          : loginState;
+        latestLoginState = resolveLoginState
+          ? await resolveLoginState()
+          : loginStates
+            ? loginStates[Math.min(actions.loginReads, loginStates.length - 1)]
+            : loginState;
         actions.loginReads += 1;
         return latestLoginState;
       },
@@ -1175,6 +1181,104 @@ for (const base of ['', 'output/chrome-mv3']) {
     assert.equal(actions.oauthClicks, 0);
     assert.equal(actions.credentialFills, 0);
     assert.equal(actions.confirms, 1);
+  });
+
+  test(`${label}: an already verified login account reaches the saved check-in action without restarting identity collection`, async () => {
+    for (const stage of ['login', 'verify']) {
+      const { actions, result } = await replay({
+        stage,
+        loginState: {
+          status: 'authenticated',
+          reason: 'stable_api_identity',
+          detail: '当前用户接口连续确认本账号',
+          identity: { userId: '304', username: '3914', source: 'api' },
+        },
+        readIdentity: async () => null,
+        workflowPhases: ['before', 'action', 'result'],
+      });
+      assert.equal(result?.ok, true, result?.message);
+      assert.equal(actions.checkins, 1);
+      assert.equal(actions.confirms, 1);
+      assert.equal(actions.clears, 0);
+      assert.equal(actions.credentialFills, 0);
+      assert.equal(actions.identityReads, 2);
+      assert.deepEqual(actions.navigations, []);
+      assert.deepEqual(actions.handoffs, []);
+      assert.deepEqual(actions.operationOrder, ['confirm-identity', 'checkin']);
+      assert.deepEqual(actions.checkpoints, [null, null, null]);
+    }
+  });
+
+  test(`${label}: an already identified different login account cannot reach the saved check-in action`, async () => {
+    const { actions, result } = await replay({
+      stage: 'login',
+      loginState: {
+        status: 'authenticated',
+        reason: 'stable_api_identity',
+        detail: '当前用户接口连续确认其他账号',
+        identity: { userId: '303', username: 'other-account', source: 'api' },
+      },
+      samples: [{ userId: '304', source: 'api' }],
+    });
+    assert.equal(result, null);
+    assert.equal(actions.checkins, 0);
+    assert.equal(actions.confirms, 0);
+    assert.equal(actions.credentialFills, 0);
+    assert.equal(actions.clears, 1);
+  });
+
+  test(`${label}: a logged-in Bearer session completes account recognition and the saved check-in action`, async () => {
+    const { SiteIdentityResolver } = await import(
+      pathToFileURL(path.join(root, 'src/shared/account-identity.js')).href
+    );
+    const { LoginStateResolver } = await import(
+      pathToFileURL(path.join(root, 'src/shared/login-state.js')).href
+    );
+    const requests = [];
+    const site = {
+      id: 'skybaby',
+      loginUrl: 'https://skybaby.us.ci/login',
+      identitySource: { endpoint: '/api/user/self' },
+    };
+    const reader = new SiteIdentityResolver({
+      getOrigin: () => 'https://skybaby.us.ci',
+      readPage: () => null,
+      readObserved: async () => ({
+        source: 'observed-candidate',
+        identitySource: { endpoint: '/api/user/self' },
+        authorization: 'Bearer logged-in-checkin-session',
+      }),
+      fetch: async (url, options) => {
+        requests.push({ url, ...options });
+        return options.headers.Authorization === 'Bearer logged-in-checkin-session'
+          ? Response.json({ success: true, data: { id: 304, username: '3914' } })
+          : Response.json({ success: false }, { status: 401 });
+      },
+    });
+    const login = new LoginStateResolver({
+      readPage: () => ({ sameOrigin: true, successIndicator: true }),
+      readIdentity: (currentSite, options) => reader.read(currentSite, undefined, options),
+    });
+    const { actions, result } = await replay({
+      stage: 'login',
+      identitySource: site.identitySource,
+      workflowPhases: ['before', 'action', 'result'],
+      resolveLoginState: () => login.wait(site, { timeoutMs: 2000 }),
+      readIdentity: (currentSite, token, options) => reader.read(currentSite, token, options),
+    });
+    assert.equal(result?.ok, true, result?.message);
+    assert.equal(actions.checkins, 1);
+    assert.equal(actions.confirms, 1);
+    assert.equal(actions.clears, 0);
+    assert.equal(actions.credentialFills, 0);
+    assert.deepEqual(actions.navigations, []);
+    assert.deepEqual(actions.handoffs, []);
+    assert.deepEqual(actions.operationOrder, ['confirm-identity', 'checkin']);
+    assert.deepEqual(actions.checkpoints, [null, null, null]);
+    assert.equal(actions.identityReads, 2);
+    assert.ok(requests.some((request) => request.headers.Authorization));
+    assert.ok(requests.every((request) => request.url === 'https://skybaby.us.ci/api/user/self'));
+    assert.doesNotMatch(JSON.stringify(result), /logged-in-checkin-session/);
   });
 
   test(`${label}: an authenticated OAuth page clears its session and restarts login for a different bound user ID`, async () => {

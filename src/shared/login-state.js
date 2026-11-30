@@ -58,16 +58,6 @@ export function classifyLoginState(page = {}, samples = []) {
       '当前登录身份在连续读取中发生变化，暂不采用页面成功控件',
       current,
     );
-  if (page.successIndicator)
-    return result('authenticated', 'success_indicator', '命中可见的本站登录成功标志');
-  if (page.logoutControl)
-    return result(
-      'authenticated',
-      'logout_control',
-      `页面显示可见的退出登录控件${page.logoutSource ? `（${page.logoutSource}）` : ''}`,
-    );
-  if (page.checkinControl)
-    return result('authenticated', 'checkin_control', '页面显示本站配置的签到或已签到控件');
   if (
     ['api', 'visible'].includes(current?.source) &&
     stableIdentitySamples(samples.at(-2), current)
@@ -95,6 +85,16 @@ export function classifyLoginState(page = {}, samples = []) {
         : '已读到当前账号身份，正在重新读取以确认会话稳定',
       current,
     );
+  if (page.successIndicator)
+    return result('authenticated', 'success_indicator', '命中可见的本站登录成功标志');
+  if (page.logoutControl)
+    return result(
+      'authenticated',
+      'logout_control',
+      `页面显示可见的退出登录控件${page.logoutSource ? `（${page.logoutSource}）` : ''}`,
+    );
+  if (page.checkinControl)
+    return result('authenticated', 'checkin_control', '页面显示本站配置的签到或已签到控件');
   if (page.accountShellVisible)
     return result(
       'pending',
@@ -169,6 +169,7 @@ export class LoginStateResolver {
     } = {},
   ) {
     const deadline = this.now() + Math.max(0, timeoutMs);
+    const reportedDiagnostics = new Set();
     let samples = [];
     let lastIdentityReason;
     let lastProbeState;
@@ -198,7 +199,10 @@ export class LoginStateResolver {
             diagnostics: {
               push: (message) => {
                 messages.push(message);
-                diagnostics?.push?.(message);
+                if (!reportedDiagnostics.has(message)) {
+                  reportedDiagnostics.add(message);
+                  diagnostics?.push?.(message);
+                }
               },
             },
           });
@@ -216,12 +220,24 @@ export class LoginStateResolver {
           if (['identity_verifying', 'identity_unstable'].includes(state.reason))
             lastIdentityReason = state;
           if (state.status !== 'pending' || state.reason === 'oauth_pending') return state;
+          if (
+            state.reason === 'identity_verifying' &&
+            (page.successIndicator || page.logoutControl || page.checkinControl)
+          )
+            continue;
         } else {
           samples = [];
           state = classifyLoginState(this.readPage(site));
           lastProbeState = identityProbePendingState(site, messages) ?? lastProbeState;
           if (lastProbeState?.reason === 'session_probe_rejected') return lastProbeState;
           if (state.status !== 'pending' || state.reason === 'oauth_pending') return state;
+          if (
+            stopOnLoginForm &&
+            state.reason === 'login_entry_visible' &&
+            !lastIdentityReason &&
+            !lastProbeState
+          )
+            return state;
         }
       }
       if (this.now() >= deadline) {

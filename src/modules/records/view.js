@@ -1122,10 +1122,10 @@ export const appRuntime = createUiModuleRuntime({
             ],
           },
           [scope.Z.LOGIN_UNCONFIRMED]: {
-            title: `尚未确认登录完成`,
-            detail: `已经发起登录或第三方授权，但本轮尚未取得足够的当前会话证据。页面可能仍在授权、验证、加载或补充资料阶段。若网站刚返回的账号与页面个人资料不同，也不能确认当前账号。本账号本轮已停止签到；其他账号仍按队列原有规则处理。`,
+            title: `尚未确认当前登录账号`,
+            detail: `扩展尚未成功读取当前账号，或本轮尚未取得足够的当前会话证据。页面可能仍在授权、验证、加载或补充资料阶段。网页已经显示登录账号时，当前用户接口仍可能拒绝扩展请求，页面保留的旧身份不能用于确认本轮账号。若网站刚返回的账号与页面个人资料不同，也不能确认当前账号。本账号本轮已停止签到，并保留当前登录状态；其他账号仍按队列原有规则处理。`,
             nextActions: [
-              `切到本站标签页，确认第三方授权已经返回本站，并查看是否还需要验证码或补充资料`,
+              `若本站已经登录，刷新本站个人资料页，等待页面加载完成后重新执行；若仍在第三方授权页，先确认第三方授权已经返回本站，并完成页面要求的验证码或补充资料`,
               `展开账号详情，查看最后的核验原因；若账号信息不一致，先等页面加载完成，再核对页面显示的用户 ID 或唯一登录名后重新执行`,
               `若本站已经显示自己的用户 ID 或唯一登录名，可在「学习本站流程」的浮窗中点选该身份字段，保存本站共用的读取位置`,
             ],
@@ -1372,8 +1372,16 @@ export const appRuntime = createUiModuleRuntime({
             patterns: [/登录状态核验\[login_rejected\]/, /站点返回登录失败：/],
           },
           {
+            code: scope.Z.AUTH_EXPIRED,
+            patterns: [/(?:登录(?:状态|会话|态)?|会话)(?:已失效|已过期)/],
+          },
+          {
             code: scope.Z.LOGIN_UNCONFIRMED,
             patterns: [
+              /当前用户接口拒绝当前会话/,
+              /不采用页面保留的旧身份/,
+              /本轮未确认账号，已停止签到并保留当前登录状态/,
+              /(?:身份|当前用户)接口[^\n]*\bHTTP\s*401\b/i,
               /登录状态核验\[(?:oauth_pending|login_form_visible|login_entry_visible|success_evidence_missing|account_shell_unverified|session_token_missing|session_probe_rejected|identity_api_unavailable|identity_response_unusable|identity_sources_disagree)\]/,
               /网站(?:接口)?返回的当前账号与页面个人资料不同/,
               /OAuth\s*尚未返回本站/i,

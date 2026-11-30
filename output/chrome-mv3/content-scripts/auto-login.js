@@ -1792,16 +1792,18 @@
         !!site.authBootstrap?.endpoint
       ]);
       const savedTransport = this.transportHints.get(key);
-      const observed = source?.endpoint || site.tokenConfig?.identityEndpoint ? null : await this.readObserved(site);
-      const observedEndpoint = (() => {
-        if (observed?.source !== "observed-candidate") return null;
+      let observed = source?.endpoint || site.tokenConfig?.identityEndpoint ? null : await this.readObserved(site, { timeoutMs: Math.max(0, deadline - Date.now()) });
+      const observedLocation = (candidate) => {
+        if (candidate?.source !== "observed-candidate") return null;
         try {
-          const url = new URL(observed.identitySource?.endpoint, origin);
-          return url.origin === origin && url.origin === new URL(site.loginUrl).origin && !url.search && !url.hash && discoverIdentityEndpoints([url.href], origin).includes(url.pathname) ? url.pathname : null;
+          const url = new URL(candidate.identitySource?.endpoint, origin);
+          const configuredEndpoint = site.tokenConfig?.identityEndpoint || source?.endpoint;
+          return url.origin === origin && url.origin === new URL(site.loginUrl).origin && !url.search && !url.hash && (discoverIdentityEndpoints([url.href], origin).includes(url.pathname) || configuredEndpoint && new URL(configuredEndpoint, origin).href === url.href) ? url.pathname : null;
         } catch {
           return null;
         }
-      })();
+      };
+      const observedEndpoint = observedLocation(observed);
       const reconcilePage = async (identity) => {
         if (!identity || explicitToken || identity.identityConflict) return identity;
         let page = this.readPage(site);
@@ -1879,6 +1881,7 @@
       const modes = {
         cookie: "当前会话",
         hint: "当前页面用户提示头",
+        observed: "网页本轮登录令牌",
         token: "本站 Token",
         bootstrap: "会话令牌引导"
       };
@@ -2028,9 +2031,23 @@
         }
         if (identity) return reconcilePage(identity);
       }
-      if (!explicitToken) {
+      if (!explicitToken && endpoints.length) {
         const identity = await readCookie();
         if (identity) return reconcilePage(identity);
+        observed = await this.readObserved(site, { timeoutMs: Math.max(0, deadline - Date.now()) });
+        const endpoint = observedLocation(observed);
+        if (endpoint && observed.authorization && (endpoints.includes(endpoint) || endpoints.includes(new URL(endpoint, origin).href))) {
+          const identity2 = await read(
+            { Authorization: observed.authorization },
+            "include",
+            [endpoint],
+            "observed"
+          );
+          if (identity2) {
+            trace(endpoint, modes.observed, "已独立读取当前用户资料");
+            return reconcilePage(identity2);
+          }
+        }
       }
       if (authorization) {
         const identity = await read(
@@ -2059,7 +2076,12 @@
           if (identity) return reconcilePage(identity);
         }
       }
-      if (sessionRejected && !partial)
+      if (!explicitToken && observed?.pending)
+        return {
+          source: "api",
+          identityPending: "网站本轮账号请求仍在进行，尚未取得可独立确认的当前账号"
+        };
+      if ((sessionRejected || !explicitToken && observed?.sessionRejected) && !partial)
         return explicitToken ? null : {
           source: "api",
           sessionRejected: true,
@@ -4661,16 +4683,6 @@
         "当前登录身份在连续读取中发生变化，暂不采用页面成功控件",
         current
       );
-    if (page.successIndicator)
-      return result("authenticated", "success_indicator", "命中可见的本站登录成功标志");
-    if (page.logoutControl)
-      return result(
-        "authenticated",
-        "logout_control",
-        `页面显示可见的退出登录控件${page.logoutSource ? `（${page.logoutSource}）` : ""}`
-      );
-    if (page.checkinControl)
-      return result("authenticated", "checkin_control", "页面显示本站配置的签到或已签到控件");
     if (["api", "visible"].includes(current?.source) && stableIdentitySamples(samples.at(-2), current))
       return result(
         "authenticated",
@@ -4685,6 +4697,16 @@
         samples.length > 1 ? "当前登录身份尚未形成连续一致的有效样本" : "已读到当前账号身份，正在重新读取以确认会话稳定",
         current
       );
+    if (page.successIndicator)
+      return result("authenticated", "success_indicator", "命中可见的本站登录成功标志");
+    if (page.logoutControl)
+      return result(
+        "authenticated",
+        "logout_control",
+        `页面显示可见的退出登录控件${page.logoutSource ? `（${page.logoutSource}）` : ""}`
+      );
+    if (page.checkinControl)
+      return result("authenticated", "checkin_control", "页面显示本站配置的签到或已签到控件");
     if (page.accountShellVisible)
       return result(
         "pending",
@@ -4747,6 +4769,7 @@
       serverOnly = false
     } = {}) {
       const deadline = this.now() + Math.max(0, timeoutMs);
+      const reportedDiagnostics = /* @__PURE__ */ new Set();
       let samples = [];
       let lastIdentityReason;
       let lastProbeState;
@@ -4769,7 +4792,10 @@
               diagnostics: {
                 push: (message) => {
                   messages.push(message);
-                  diagnostics?.push?.(message);
+                  if (!reportedDiagnostics.has(message)) {
+                    reportedDiagnostics.add(message);
+                    diagnostics?.push?.(message);
+                  }
                 }
               }
             });
@@ -4788,12 +4814,16 @@
             if (["identity_verifying", "identity_unstable"].includes(state.reason))
               lastIdentityReason = state;
             if (state.status !== "pending" || state.reason === "oauth_pending") return state;
+            if (state.reason === "identity_verifying" && (page.successIndicator || page.logoutControl || page.checkinControl))
+              continue;
           } else {
             samples = [];
             state = classifyLoginState(this.readPage(site));
             lastProbeState = identityProbePendingState(site, messages) ?? lastProbeState;
             if (lastProbeState?.reason === "session_probe_rejected") return lastProbeState;
             if (state.status !== "pending" || state.reason === "oauth_pending") return state;
+            if (stopOnLoginForm && state.reason === "login_entry_visible" && !lastIdentityReason && !lastProbeState)
+              return state;
           }
         }
         if (this.now() >= deadline) {
@@ -7079,7 +7109,7 @@
     }
     async function qi(site, token, options = {}) {
       identityResolver ??= new SiteIdentityResolver({
-        readObserved: sessionEvidence ? (selected) => sessionEvidence.read(selected) : void 0,
+        readObserved: sessionEvidence ? (selected, options2) => sessionEvidence.read(selected, options2) : void 0,
         getFamily: (selected) => (0, __contentScope.$r)(selected).family,
         readStorage: (key, type) => (0, __contentScope.Ti)(key, type),
         readPage: (selected) => (0, __contentScope.Bi)(selected),
@@ -10936,6 +10966,11 @@
       }
       async function M(r2 = false) {
         let i2 = y();
+        if (!identityConfirmedThisRun && hasBoundIdentity() && lastLoginState?.status === `authenticated` && lastLoginState.identity) {
+          const observation = { identity: lastLoginState.identity }, verdict = de(observation, ce(observation)), gate = await je(observation, verdict);
+          if (!gate.proceed) return gate.result;
+          S.push(`已使用本轮登录时读取的账号资料，继续本站签到流程`);
+        }
         if ((0, __contentScope.p)(i2) && ((0, __contentScope.xm)(`${location.pathname}${location.hash}`) || (0, __contentScope.An)(i2) && !(0, __contentScope.ir)(i2))) {
           let e2 = await Me({ phase: `before` });
           if (e2) return e2.status === `failed` || e2.terminal ? C(e2.message) : null;
@@ -13290,6 +13325,7 @@
               ELEMENT_MISMATCH: `element-mismatch`,
               WORKFLOW_CONFIG: `workflow-config`,
               IDENTITY_UNCONFIRMED: `identity-unconfirmed`,
+              LOGIN_UNCONFIRMED: `login-unconfirmed`,
               AUTH_EXPIRED: `auth-expired`,
               SESSION_SWITCH_FAILED: `session-switch-failed`,
               SITE_UNAVAILABLE: `site-unavailable`,
@@ -13312,7 +13348,7 @@
         {
           order: 277,
           run() {
-            __contentScope.Q.SELECTOR_MISMATCH, __contentScope.Q.ELEMENT_MISMATCH, __contentScope.Q.WORKFLOW_CONFIG, __contentScope.Q.IDENTITY_UNCONFIRMED, __contentScope.Q.AUTH_EXPIRED, __contentScope.Q.SESSION_SWITCH_FAILED, __contentScope.Q.SITE_UNAVAILABLE, __contentScope.Q.SITE_REJECTED, __contentScope.Q.ACCESS_DENIED, __contentScope.Q.MANUAL_REQUIRED, __contentScope.Q.NO_CHECKIN_ENTRY, __contentScope.Q.PAGE_TIMEOUT, __contentScope.Q.OBSCURED, __contentScope.Q.CHECKIN_UNVERIFIED, __contentScope.Q.CHECKIN_NO_BASELINE, __contentScope.Q.CONTROL_DISABLED, __contentScope.Q.PROXY_UNREACHABLE, __contentScope.Q.NETWORK_FAILURE, __contentScope.Q.ALREADY_DONE, __contentScope.Q.UNKNOWN;
+            __contentScope.Q.SELECTOR_MISMATCH, __contentScope.Q.ELEMENT_MISMATCH, __contentScope.Q.WORKFLOW_CONFIG, __contentScope.Q.IDENTITY_UNCONFIRMED, __contentScope.Q.LOGIN_UNCONFIRMED, __contentScope.Q.AUTH_EXPIRED, __contentScope.Q.SESSION_SWITCH_FAILED, __contentScope.Q.SITE_UNAVAILABLE, __contentScope.Q.SITE_REJECTED, __contentScope.Q.ACCESS_DENIED, __contentScope.Q.MANUAL_REQUIRED, __contentScope.Q.NO_CHECKIN_ENTRY, __contentScope.Q.PAGE_TIMEOUT, __contentScope.Q.OBSCURED, __contentScope.Q.CHECKIN_UNVERIFIED, __contentScope.Q.CHECKIN_NO_BASELINE, __contentScope.Q.CONTROL_DISABLED, __contentScope.Q.PROXY_UNREACHABLE, __contentScope.Q.NETWORK_FAILURE, __contentScope.Q.ALREADY_DONE, __contentScope.Q.UNKNOWN;
           }
         },
         {
@@ -13393,6 +13429,24 @@
                   /无法安全切换.*账号/,
                   /退出操作没有真正结束会话/,
                   /退出后会话仍然有效/
+                ]
+              },
+              {
+                code: __contentScope.Q.AUTH_EXPIRED,
+                patterns: [
+                  /^[^\n]*(?:登录(?:状态|会话|态)?|会话)(?:已失效|已过期)/,
+                  /^[^\n]*登录接口[^\n]*\bHTTP\s*401\b/i,
+                  /^[^\n]*站点返回登录失败：[^\n]*(?:401|凭据有误|未登录|登录失效)/
+                ]
+              },
+              {
+                code: __contentScope.Q.LOGIN_UNCONFIRMED,
+                patterns: [
+                  /当前用户接口拒绝当前会话/,
+                  /不采用页面保留的旧身份/,
+                  /本轮未确认账号，已停止签到并保留当前登录状态/,
+                  /(?:身份|当前用户)接口[^\n]*\bHTTP\s*401\b/i,
+                  /登录状态核验\[session_probe_rejected\]/
                 ]
               },
               {
@@ -17226,24 +17280,40 @@ ${(document.body?.innerText ?? document.body?.textContent ?? ``).slice(0, 12e3)}
         return;
       const request = pending.get(event.data.requestId);
       if (!request) return;
+      if (event.data.pending === true) {
+        if (!request.waiting) {
+          request.waiting = true;
+          clearTimeout(request.timer);
+          request.timer = setTimeout(() => {
+            pending.delete(event.data.requestId);
+            request.resolve({ entries: [] });
+          }, request.timeoutMs + 150);
+        }
+        return;
+      }
       pending.delete(event.data.requestId);
       clearTimeout(request.timer);
-      request.resolve(event.data.entries);
+      request.resolve(event.data);
     });
     return {
       reset() {
         window2.postMessage({ channel, action: "reset" }, window2.location.origin);
       },
-      async read(site) {
+      async read(site, options = {}) {
         const requestId = `${prefix}:${++sequence}`;
-        const entries = await new Promise((resolve) => {
+        const timeoutMs = Math.min(options.timeoutMs ?? 1500, 1500);
+        const snapshot = await new Promise((resolve) => {
           const timer = setTimeout(() => {
             pending.delete(requestId);
-            resolve([]);
+            resolve({ entries: [] });
           }, 150);
-          pending.set(requestId, { resolve, timer });
-          window2.postMessage({ channel, action: "read", requestId }, window2.location.origin);
+          pending.set(requestId, { resolve, timer, timeoutMs });
+          window2.postMessage(
+            { channel, action: "read", requestId, timeoutMs },
+            window2.location.origin
+          );
         });
+        const entries = snapshot.entries;
         const siteOrigin = new URL(site.loginUrl).origin;
         const candidates = (Array.isArray(entries) ? entries.slice(0, 8) : []).filter((entry) => {
           if (!entry || typeof entry.endpoint !== "string" || entry.method !== "GET" || typeof entry.replayable !== "boolean")
@@ -17255,11 +17325,32 @@ ${(document.body?.innerText ?? document.body?.textContent ?? ``).slice(0, 12e3)}
             return false;
           }
         }).sort((left, right) => right.sequence - left.sequence);
-        const latest = candidates[0];
-        if (!latest) return null;
+        let latest = candidates[0];
+        const configuredEndpoint = site.tokenConfig?.identityEndpoint || readIdentitySource(site)?.endpoint;
+        if (configuredEndpoint && typeof snapshot.authorization === "string" && /^Bearer\s+\S+$/i.test(snapshot.authorization)) {
+          try {
+            const url = new URL(configuredEndpoint, siteOrigin);
+            if (url.origin === window2.location.origin && url.origin === siteOrigin && !url.username && !url.password && !url.search && !url.hash)
+              latest = {
+                endpoint: url.href,
+                authorization: snapshot.authorization,
+                replayable: false
+              };
+          } catch {
+          }
+        }
+        if (!latest)
+          return snapshot.sessionRejected || snapshot.pendingSession ? {
+            source: "observed-candidate",
+            ...snapshot.sessionRejected ? { sessionRejected: true } : {},
+            ...snapshot.pendingSession ? { pending: true } : {}
+          } : null;
         return {
           source: "observed-candidate",
-          identitySource: { endpoint: new URL(latest.endpoint).pathname }
+          identitySource: { endpoint: new URL(latest.endpoint).pathname },
+          ...latest.pending || snapshot.pendingSession ? { pending: true } : {},
+          ...snapshot.sessionRejected ? { sessionRejected: true } : {},
+          ...typeof latest.authorization === "string" && /^Bearer\s+\S+$/i.test(latest.authorization) ? { authorization: latest.authorization } : {}
         };
       }
     };

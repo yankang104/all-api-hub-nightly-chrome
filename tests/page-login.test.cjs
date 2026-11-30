@@ -234,6 +234,7 @@ function runtime({
   return {
     ...created,
     context,
+    now: () => now,
     site: {
       id: 'site-a',
       name: 'A',
@@ -830,6 +831,99 @@ test('login success: a footer login link does not suppress two fresh current-use
   assert.equal(state.status, 'authenticated');
   assert.equal(state.reason, 'stable_api_identity');
   assert.equal(reads, 2);
+});
+
+test('Agent Router relogin: an empty session starts GitHub login without waiting for the login timeout', async () => {
+  const fixture = runtime({
+    document: loginPage({ buttons: [new Button('使用 GitHub 继续')] }),
+  });
+  fixture.site.name = 'Agent Router';
+  fixture.site.checkin = { method: 'relogin' };
+  const identity = { userId: '299', username: 'github_191247', source: 'api' },
+    events = [],
+    handoffs = [],
+    readIdentity = fixture.scope.qi,
+    startedAt = fixture.now();
+  let loggedIn = false,
+    readsBeforeLogin = 0;
+  Object.assign(fixture.scope, {
+    U: async () => {},
+    Wp: () => null,
+    Lu: async () => ({ resolved: true, detected: false }),
+    zu: async () => ({ resolved: true, detected: false }),
+    Nu: () => null,
+    nr: () => null,
+    qi: async (...args) => {
+      if (loggedIn) return identity;
+      readsBeforeLogin += 1;
+      return readIdentity(...args);
+    },
+    mr: async () => {},
+    vr: async (site, log, hooks) => {
+      await hooks.beforeClick();
+      events.push({ type: 'oauth-click', at: fixture.now() });
+      loggedIn = true;
+      return true;
+    },
+    yr: async () => false,
+    za: async () => {
+      events.push({ type: 'balance', at: fixture.now() });
+      return null;
+    },
+  });
+  const result = await fixture.api.runTask(
+    {
+      accountId: 'agent-router-account',
+      username: 'github_191247',
+      effectiveLoginMethod: 'oauth',
+      accountIdentityUserId: '299',
+      siteAccountCount: 1,
+      site: fixture.site,
+      stage: 'relogin',
+      steps: [],
+    },
+    {
+      async markStage() {},
+      async needsUser(message) {
+        handoffs.push(message);
+      },
+      async saveIdentity(current) {
+        assert.equal(current.userId, '299');
+      },
+      async confirmIdentity() {
+        events.push({ type: 'identity-confirmed', at: fixture.now() });
+      },
+    },
+  );
+  assert.equal(result?.ok, true, result?.message);
+  assert.deepEqual(events[0], { type: 'oauth-click', at: startedAt });
+  assert.equal(readsBeforeLogin, 1);
+  assert.equal(
+    result.steps.filter((step) => /尚未收到网站返回的当前用户资料/.test(step)).length,
+    1,
+  );
+  assert.ok(
+    events.findIndex((event) => event.type === 'balance') >
+      events.findIndex((event) => event.type === 'identity-confirmed'),
+  );
+  assert.deepEqual(handoffs, []);
+});
+
+test('page login: waiting for an OAuth result retains its deadline while the entry stays visible', async () => {
+  const fixture = runtime({
+    document: loginPage({ buttons: [new Button('使用 GitHub 继续')] }),
+  });
+  fixture.scope.Nu = () => null;
+  fixture.scope.nr = () => null;
+  const diagnostics = [],
+    startedAt = fixture.now();
+  const state = await fixture.api.readLoginState(fixture.site, { timeoutMs: 600, diagnostics });
+  assert.equal(state.reason, 'login_entry_visible');
+  assert.equal(fixture.now() - startedAt, 600);
+  assert.equal(
+    diagnostics.filter((message) => /尚未收到网站返回的当前用户资料/.test(message)).length,
+    1,
+  );
 });
 
 async function runAutomatic({

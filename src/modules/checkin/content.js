@@ -3083,7 +3083,9 @@ export function createCheckinAutoContent(__contentScope, sessionEvidence) {
 
   async function qi(site, token, options = {}) {
     identityResolver ??= new SiteIdentityResolver({
-      readObserved: sessionEvidence ? (selected) => sessionEvidence.read(selected) : undefined,
+      readObserved: sessionEvidence
+        ? (selected, options) => sessionEvidence.read(selected, options)
+        : undefined,
       getFamily: (selected) => (0, __contentScope.$r)(selected).family,
       readStorage: (key, type) => (0, __contentScope.Ti)(key, type),
       readPage: (selected) => (0, __contentScope.Bi)(selected),
@@ -8695,6 +8697,18 @@ export function createCheckinAutoContent(__contentScope, sessionEvidence) {
     async function M(r = !1) {
       let i = y();
       if (
+        !identityConfirmedThisRun &&
+        hasBoundIdentity() &&
+        lastLoginState?.status === `authenticated` &&
+        lastLoginState.identity
+      ) {
+        const observation = { identity: lastLoginState.identity },
+          verdict = de(observation, ce(observation)),
+          gate = await je(observation, verdict);
+        if (!gate.proceed) return gate.result;
+        S.push(`已使用本轮登录时读取的账号资料，继续本站签到流程`);
+      }
+      if (
         (0, __contentScope.p)(i) &&
         ((0, __contentScope.xm)(`${location.pathname}${location.hash}`) ||
           ((0, __contentScope.An)(i) && !(0, __contentScope.ir)(i)))
@@ -11320,6 +11334,7 @@ export function createCheckinAutoContent(__contentScope, sessionEvidence) {
             ELEMENT_MISMATCH: `element-mismatch`,
             WORKFLOW_CONFIG: `workflow-config`,
             IDENTITY_UNCONFIRMED: `identity-unconfirmed`,
+            LOGIN_UNCONFIRMED: `login-unconfirmed`,
             AUTH_EXPIRED: `auth-expired`,
             SESSION_SWITCH_FAILED: `session-switch-failed`,
             SITE_UNAVAILABLE: `site-unavailable`,
@@ -11346,6 +11361,7 @@ export function createCheckinAutoContent(__contentScope, sessionEvidence) {
             __contentScope.Q.ELEMENT_MISMATCH,
             __contentScope.Q.WORKFLOW_CONFIG,
             __contentScope.Q.IDENTITY_UNCONFIRMED,
+            __contentScope.Q.LOGIN_UNCONFIRMED,
             __contentScope.Q.AUTH_EXPIRED,
             __contentScope.Q.SESSION_SWITCH_FAILED,
             __contentScope.Q.SITE_UNAVAILABLE,
@@ -11442,6 +11458,24 @@ export function createCheckinAutoContent(__contentScope, sessionEvidence) {
                 /无法安全切换.*账号/,
                 /退出操作没有真正结束会话/,
                 /退出后会话仍然有效/,
+              ],
+            },
+            {
+              code: __contentScope.Q.AUTH_EXPIRED,
+              patterns: [
+                /^[^\n]*(?:登录(?:状态|会话|态)?|会话)(?:已失效|已过期)/,
+                /^[^\n]*登录接口[^\n]*\bHTTP\s*401\b/i,
+                /^[^\n]*站点返回登录失败：[^\n]*(?:401|凭据有误|未登录|登录失效)/,
+              ],
+            },
+            {
+              code: __contentScope.Q.LOGIN_UNCONFIRMED,
+              patterns: [
+                /当前用户接口拒绝当前会话/,
+                /不采用页面保留的旧身份/,
+                /本轮未确认账号，已停止签到并保留当前登录状态/,
+                /(?:身份|当前用户)接口[^\n]*\bHTTP\s*401\b/i,
+                /登录状态核验\[session_probe_rejected\]/,
               ],
             },
             {

@@ -19,8 +19,26 @@ async function classifier() {
   return scope;
 }
 
+async function contentClassifier() {
+  const { createCheckinAutoContent } = await import(
+    pathToFileURL(path.join(workspace, 'src', 'modules', 'checkin', 'content.js')).href
+  );
+  const scope = Object.create(null);
+  const runtime = createCheckinAutoContent(scope);
+  for (const initializer of runtime.initializers)
+    if (initializer.order >= 276 && initializer.order <= 280) initializer.run();
+  return scope;
+}
+
 const routeFailure =
   '身份核验页未能到达：当前页 /dashboard 不在学习路线上，已为此跳了 1 次仍未落到路线上。本轮跳转预算已用尽；为避免给错账号签到，已停止签到。';
+const currentAccountReadFailure =
+  '当前用户接口拒绝当前会话；不采用页面保留的旧身份；本轮未确认账号，已停止签到并保留当前登录状态';
+const currentAccountReadLogs = [
+  '身份接口 /api/user/self（当前会话；地址来源：本站预设）：HTTP 401',
+  '身份接口 /api/user/self（网页本轮登录令牌；地址来源：本站预设）：HTTP 401',
+  '当前用户接口拒绝当前会话；不采用页面保留的旧身份',
+];
 
 test('diagnostics: terminal identity-route failure beats earlier selector and login logs', async () => {
   const scope = await classifier();
@@ -136,7 +154,7 @@ test('diagnostics: Orevx OAuth completion without login evidence has a concrete 
     '登录后缺少明确成功证据，可能凭据错误或站点需要补充成功标志',
   ]);
   assert.equal(result.code, scope.Z.LOGIN_UNCONFIRMED);
-  assert.equal(result.title, '尚未确认登录完成');
+  assert.equal(result.title, '尚未确认当前登录账号');
   assert.match(result.detail, /当前会话证据/);
   assert.match(result.nextActions[0], /第三方授权.*返回本站/);
   assert.doesNotMatch(result.detail, /凭据错误|密码错误/);
@@ -150,6 +168,98 @@ test('diagnostics: latest missing login evidence outranks an earlier login form 
     '登录后缺少明确成功证据，可能凭据错误或站点需要补充成功标志',
   ]);
   assert.equal(result.code, scope.Z.LOGIN_UNCONFIRMED);
+});
+
+test('diagnostics: rejected current-account reads preserve the login state and suggest refreshing the profile', async () => {
+  const scope = await classifier();
+  for (const message of [
+    currentAccountReadFailure,
+    '当前用户接口拒绝当前会话',
+    '不采用页面保留的旧身份',
+    '本轮未确认账号，已停止签到并保留当前登录状态',
+    '本轮执行失败',
+  ]) {
+    const result = scope.ua(message, currentAccountReadLogs);
+    assert.equal(result.code, scope.Z.LOGIN_UNCONFIRMED, message);
+    assert.match(result.detail, /扩展尚未成功读取当前账号/);
+    assert.match(result.detail, /已停止签到，并保留当前登录状态/);
+    assert.match(result.nextActions[0], /刷新本站个人资料页.*页面加载完成后重新执行/);
+    assert.doesNotMatch(
+      [result.detail, ...result.nextActions].join('\n'),
+      /cookie|密码错误|核对密码|改密码|自动重新.*登录/i,
+    );
+  }
+});
+
+test('diagnostics: current-account HTTP 401 logs do not prove an expired browser session', async () => {
+  const scope = await classifier();
+  for (const message of [
+    ...currentAccountReadLogs.slice(0, 2),
+    '当前用户接口 /api/user/self：HTTP401',
+  ]) {
+    assert.equal(scope.ua(message).code, scope.Z.LOGIN_UNCONFIRMED, message);
+    assert.equal(
+      scope.ua('本轮执行失败', ['找不到控件: #old-login-button', message]).code,
+      scope.Z.LOGIN_UNCONFIRMED,
+      message,
+    );
+  }
+});
+
+test('diagnostics: explicit login rejection and expired sessions remain authoritative after rejected identity reads', async () => {
+  const scope = await classifier();
+  const rejected = scope.ua(
+    '登录状态核验[login_rejected]：站点返回登录失败：用户名或密码错误，HTTP 401',
+    currentAccountReadLogs,
+  );
+  assert.equal(rejected.code, scope.Z.LOGIN_REJECTED);
+  for (const message of [
+    '登录接口返回 HTTP 401：凭据有误',
+    '登录状态已失效，请重新登录',
+    '当前会话已过期，请重新登录',
+  ]) {
+    assert.equal(scope.ua(message, currentAccountReadLogs).code, scope.Z.AUTH_EXPIRED, message);
+  }
+});
+
+test('diagnostics: content classifies rejected current-account reads as unconfirmed and stops automatic retries', async () => {
+  const scope = await contentClassifier();
+  for (const message of [
+    currentAccountReadFailure,
+    '当前用户接口拒绝当前会话',
+    '不采用页面保留的旧身份',
+    '本轮未确认账号，已停止签到并保留当前登录状态',
+    '本轮执行失败',
+    '登录状态核验[session_probe_rejected]：当前用户接口请求被拒绝',
+  ]) {
+    const code = scope.Jp(message, currentAccountReadLogs);
+    assert.equal(code, scope.Q.LOGIN_UNCONFIRMED, message);
+    assert.equal(scope.Xp(code, 0).retry, false, message);
+  }
+  for (const message of [
+    ...currentAccountReadLogs.slice(0, 2),
+    '当前用户接口 /api/user/self：HTTP401',
+  ]) {
+    assert.equal(scope.Jp(message), scope.Q.LOGIN_UNCONFIRMED, message);
+    assert.equal(
+      scope.Jp('本轮执行失败', ['找不到控件: #old-login-button', message]),
+      scope.Q.LOGIN_UNCONFIRMED,
+      message,
+    );
+  }
+});
+
+test('diagnostics: content keeps explicit login rejection and expired-session failures after rejected identity reads', async () => {
+  const scope = await contentClassifier();
+  for (const message of [
+    '登录接口返回 HTTP 401：凭据有误',
+    '登录状态核验[login_rejected]：站点返回登录失败：凭据有误，HTTP 401',
+    '登录状态已失效，请重新登录',
+    '当前会话已过期，请重新登录',
+  ]) {
+    assert.equal(scope.Jp(message, currentAccountReadLogs), scope.Q.AUTH_EXPIRED, message);
+    assert.equal(scope.Xp(scope.Q.AUTH_EXPIRED, 0).retry, true, message);
+  }
 });
 
 test('diagnostics: an active verification requirement remains manual despite missing login evidence', async () => {
