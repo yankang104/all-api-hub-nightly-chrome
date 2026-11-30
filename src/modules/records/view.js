@@ -1,7 +1,5 @@
-/** src/modules/records/view.js: 功能模块实现，保留发布版本的符号以便逐步恢复命名。 */
 import { createUiModuleRuntime, createUiScope, initializeUiScope } from '../../shared/ui-scope.js';
 
-// 执行记录、失败说明、余额汇总与余额历史 — sharedUi published scope.
 export let ExecutionRecordsView, summarizeBalances;
 export const sharedUiRuntime = createUiModuleRuntime({
   bindingNames: ['fd', 'pd', 'md', 'hd', 'gd', '_d', 'vd', 'yd', 'bd', 'xd', 'Sd', 'Cd', 'Nm'],
@@ -16,112 +14,162 @@ export const sharedUiRuntime = createUiModuleRuntime({
     }
   },
   register(scope) {
-    scope.fd = function fd({ quotaPerUnit: e, family: t }) {
-      return e && e > 0 ? e : t === `new-api` ? scope.dd : 1;
+    scope.fd = function fd({ quotaPerUnit: quotaPerUnit, family: family }) {
+      return quotaPerUnit && quotaPerUnit > 0 ? quotaPerUnit : family === `new-api` ? scope.dd : 1;
     };
-    scope.pd = function pd(e, t) {
-      return e / (0, scope.fd)(t);
+    scope.pd = function pd(quota, quotaScale) {
+      return quota / (0, scope.fd)(quotaScale);
     };
-    scope.md = function md(e) {
-      return e
+    scope.md = function md(amount) {
+      return amount
         .toFixed(2)
         .replace(/\.00$/, ``)
         .replace(/(\.\d)0$/, `$1`);
     };
-    scope.hd = function hd(e, t, n = `$`) {
-      return n === `积分` ? `积分 ${(0, scope.md)(e)}` : `${n}${(0, scope.pd)(e, t).toFixed(4)}`;
+    scope.hd = function hd(quota, quotaScale, currencySymbol = `$`) {
+      return currencySymbol === `积分`
+        ? `积分 ${(0, scope.md)(quota)}`
+        : `${currencySymbol}${(0, scope.pd)(quota, quotaScale).toFixed(4)}`;
     };
-    scope.gd = function gd(e, t, n = `$`) {
-      return n === `积分` ? `${(0, scope.md)(e)} 积分` : (0, scope.hd)(e, t, n);
+    scope.gd = function gd(quota, quotaScale, currencySymbol = `$`) {
+      return currencySymbol === `积分`
+        ? `${(0, scope.md)(quota)} 积分`
+        : (0, scope.hd)(quota, quotaScale, currencySymbol);
     };
-    scope._d = function _d(e) {
-      let t = 0,
-        n = 0,
-        r = new Map();
-      for (let { balance: i, scale: a } of e) {
-        if (!i || i.error) {
-          n += 1;
+    scope._d = function _d(balanceEntries) {
+      let countedBalanceCount = 0,
+        missingBalanceCount = 0,
+        totalsByCurrency = new Map();
+      for (let { balance: balance, scale: quotaScale } of balanceEntries) {
+        if (!balance || balance.error) {
+          missingBalanceCount += 1;
           continue;
         }
-        let e = i.symbol ?? `$`,
-          o = e === `$` ? `dollar` : e === `积分` ? `points` : `yuan`,
-          s = r.get(o);
-        (r.set(o, {
-          symbol: s?.symbol ?? e,
-          amount: (s?.amount ?? 0) + (e === `积分` ? i.quota : (0, scope.pd)(i.quota, a)),
-          counted: (s?.counted ?? 0) + 1,
+        let currencySymbol = balance.symbol ?? `$`,
+          currencyKind =
+            currencySymbol === `$` ? `dollar` : currencySymbol === `积分` ? `points` : `yuan`,
+          currencyTotal = totalsByCurrency.get(currencyKind);
+        (totalsByCurrency.set(currencyKind, {
+          symbol: currencyTotal?.symbol ?? currencySymbol,
+          amount:
+            (currencyTotal?.amount ?? 0) +
+            (currencySymbol === `积分` ? balance.quota : (0, scope.pd)(balance.quota, quotaScale)),
+          counted: (currencyTotal?.counted ?? 0) + 1,
         }),
-          (t += 1));
+          (countedBalanceCount += 1));
       }
-      let i = (e) => (e === `$` ? 0 : e === `积分` ? 2 : 1),
-        a = [...r.values()].sort((e, t) => i(e.symbol) - i(t.symbol));
-      return { dollars: r.get(`dollar`)?.amount ?? 0, counted: t, missing: n, currencies: a };
+      let getCurrencySortOrder = (currencySymbol) =>
+          currencySymbol === `$` ? 0 : currencySymbol === `积分` ? 2 : 1,
+        currencyTotals = [...totalsByCurrency.values()].sort(
+          (leftCurrency, rightCurrency) =>
+            getCurrencySortOrder(leftCurrency.symbol) - getCurrencySortOrder(rightCurrency.symbol),
+        );
+      return {
+        dollars: totalsByCurrency.get(`dollar`)?.amount ?? 0,
+        counted: countedBalanceCount,
+        missing: missingBalanceCount,
+        currencies: currencyTotals,
+      };
     };
-    scope.vd = function vd(e) {
-      return e.counted === 0
+    scope.vd = function vd(balanceSummary) {
+      return balanceSummary.counted === 0
         ? `未获取`
-        : e.currencies.map(({ symbol: e, amount: t }) => (0, scope.hd)(t, {}, e)).join(` + `);
+        : balanceSummary.currencies
+            .map(({ symbol: currencySymbol, amount: amount }) =>
+              (0, scope.hd)(amount, {}, currencySymbol),
+            )
+            .join(` + `);
     };
-    scope.yd = function yd(e, t, n = Date.now()) {
-      if (e && !e.error) return { balance: e, fromCheckinResult: !1 };
-      let r = t?.metrics?.quotaAfter;
-      if (r == null) return { balance: e, fromCheckinResult: !1 };
-      let i = t?.metrics?.balanceSymbol ?? e?.symbol;
+    scope.yd = function yd(balance, checkinResult, timestamp = Date.now()) {
+      if (balance && !balance.error) return { balance: balance, fromCheckinResult: !1 };
+      let quotaAfterCheckin = checkinResult?.metrics?.quotaAfter;
+      if (quotaAfterCheckin == null) return { balance: balance, fromCheckinResult: !1 };
+      let currencySymbol = checkinResult?.metrics?.balanceSymbol ?? balance?.symbol;
       return {
         balance: {
-          quota: r,
-          usedQuota: e?.usedQuota ?? 0,
-          ...(i ? { symbol: i } : {}),
-          at: n,
+          quota: quotaAfterCheckin,
+          usedQuota: balance?.usedQuota ?? 0,
+          ...(currencySymbol ? { symbol: currencySymbol } : {}),
+          at: timestamp,
           source: `api`,
         },
         fromCheckinResult: !0,
       };
     };
-    scope.bd = function bd(e, t = Date.now()) {
-      let n = Math.max(0, Math.round((t - e) / 1e3));
-      if (n < 60) return `刚刚更新`;
-      let r = Math.round(n / 60);
-      if (r < 60) return `${r} 分钟前`;
-      let i = Math.round(r / 60);
-      return i < 24 ? `${i} 小时前` : `${Math.round(i / 24)} 天前`;
+    scope.bd = function bd(updatedAt, currentTime = Date.now()) {
+      let elapsedSeconds = Math.max(0, Math.round((currentTime - updatedAt) / 1e3));
+      if (elapsedSeconds < 60) return `刚刚更新`;
+      let elapsedMinutes = Math.round(elapsedSeconds / 60);
+      if (elapsedMinutes < 60) return `${elapsedMinutes} 分钟前`;
+      let elapsedHours = Math.round(elapsedMinutes / 60);
+      return elapsedHours < 24 ? `${elapsedHours} 小时前` : `${Math.round(elapsedHours / 24)} 天前`;
     };
-    scope.xd = function xd(e) {
-      return e.nameOnly === !0;
+    scope.xd = function xd(proxy) {
+      return proxy.nameOnly === !0;
     };
-    scope.Sd = function Sd(e) {
-      let t = e.trim().toLowerCase();
-      return t === `localhost` || t === `127.0.0.1` || t === `::1` || t === `[::1]`;
+    scope.Sd = function Sd(hostname) {
+      let normalizedHostname = hostname.trim().toLowerCase();
+      return (
+        normalizedHostname === `localhost` ||
+        normalizedHostname === `127.0.0.1` ||
+        normalizedHostname === `::1` ||
+        normalizedHostname === `[::1]`
+      );
     };
-    scope.Cd = function Cd(e) {
-      let t = String(e.scheme).trim().toLowerCase(),
-        n =
-          t === `socks`
+    scope.Cd = function Cd(proxy) {
+      let configuredScheme = String(proxy.scheme).trim().toLowerCase(),
+        connectionScheme =
+          configuredScheme === `socks`
             ? `socks5`
-            : t === `mixed`
+            : configuredScheme === `mixed`
               ? `http`
-              : t === `https` || t === `socks4` || t === `socks5`
-                ? t
+              : configuredScheme === `https` ||
+                  configuredScheme === `socks4` ||
+                  configuredScheme === `socks5`
+                ? configuredScheme
                 : `http`;
-      return n === `https` && (0, scope.Sd)(e.host) ? `http` : n;
+      return connectionScheme === `https` && (0, scope.Sd)(proxy.host) ? `http` : connectionScheme;
     };
-    scope.Nm = function Nm({ sites: e, accounts: n, resultOf: i, statusOf: a }) {
-      let [s, c] = (0, scope.k.useState)(`全部`),
-        l = (0, scope.k.useMemo)(() => new Map(e.map((e) => [e.id, e.name])), [e]),
-        u = (0, scope.k.useMemo)(
+    scope.Nm = function Nm({
+      sites: sites,
+      accounts: accounts,
+      resultOf: resultOf,
+      statusOf: statusOf,
+    }) {
+      let [resultFilter, setResultFilter] = (0, scope.k.useState)(`全部`),
+        siteNamesById = (0, scope.k.useMemo)(
+          () => new Map(sites.map((site) => [site.id, site.name])),
+          [sites],
+        ),
+        executionRecords = (0, scope.k.useMemo)(
           () =>
-            n
-              .map((e) => ({ account: e, result: i(e.id), status: a(e.id) }))
-              .filter((e) => e.result != null)
-              .sort((e, t) => (t.result?.at ?? 0) - (e.result?.at ?? 0)),
-          [n, i, a],
+            accounts
+              .map((account) => ({
+                account: account,
+                result: resultOf(account.id),
+                status: statusOf(account.id),
+              }))
+              .filter((executionRecord) => executionRecord.result != null)
+              .sort(
+                (leftRecord, rightRecord) =>
+                  (rightRecord.result?.at ?? 0) - (leftRecord.result?.at ?? 0),
+              ),
+          [accounts, resultOf, statusOf],
         ),
-        d = u.filter((e) =>
-          s === `成功` ? e.result?.ok === !0 : s !== `失败` || e.result?.ok === !1,
+        filteredExecutionRecords = executionRecords.filter((executionRecord) =>
+          resultFilter === `成功`
+            ? executionRecord.result?.ok === !0
+            : resultFilter !== `失败` || executionRecord.result?.ok === !1,
         ),
-        f = u.filter((e) => e.result?.ok === !0).length,
-        p = u.filter((e) => e.result?.ok === !1).length,
-        m = u.length ? Math.round((f / u.length) * 100) : 0;
+        successCount = executionRecords.filter(
+          (executionRecord) => executionRecord.result?.ok === !0,
+        ).length,
+        failureCount = executionRecords.filter(
+          (executionRecord) => executionRecord.result?.ok === !1,
+        ).length,
+        successRate = executionRecords.length
+          ? Math.round((successCount / executionRecords.length) * 100)
+          : 0;
       return (0, scope.O.jsxs)(`div`, {
         className: `space-y-4`,
         children: [
@@ -143,28 +191,28 @@ export const sharedUiRuntime = createUiModuleRuntime({
             children: [
               (0, scope.O.jsx)(scope.jm, {
                 label: `有记录账号`,
-                value: u.length,
-                detail: `共 ${n.length} 个账号`,
+                value: executionRecords.length,
+                detail: `共 ${accounts.length} 个账号`,
                 tone: `blue`,
                 icon: scope.o,
               }),
               (0, scope.O.jsx)(scope.jm, {
                 label: `成功率`,
-                value: `${m}%`,
-                detail: `成功 ${f} 条`,
+                value: `${successRate}%`,
+                detail: `成功 ${successCount} 条`,
                 tone: `mint`,
                 icon: scope.t,
               }),
               (0, scope.O.jsx)(scope.jm, {
                 label: `失败`,
-                value: p,
+                value: failureCount,
                 detail: `最近一次未成功`,
                 tone: `coral`,
                 icon: scope.b,
               }),
               (0, scope.O.jsx)(scope.jm, {
                 label: `需处理`,
-                value: n.filter((e) => a(e.id) === `attention`).length,
+                value: accounts.filter((account) => statusOf(account.id) === `attention`).length,
                 detail: `等待人工验证`,
                 tone: `amber`,
                 icon: scope._,
@@ -177,22 +225,22 @@ export const sharedUiRuntime = createUiModuleRuntime({
               className: `flex rounded-lg bg-slate-100 p-1 dark:bg-slate-900`,
               role: `tablist`,
               'aria-label': `执行结果筛选`,
-              children: [`全部`, `成功`, `失败`].map((e) =>
+              children: [`全部`, `成功`, `失败`].map((filterOption) =>
                 (0, scope.O.jsx)(
                   `button`,
                   {
                     type: `button`,
-                    'aria-selected': s === e,
-                    onClick: () => c(e),
+                    'aria-selected': resultFilter === filterOption,
+                    onClick: () => setResultFilter(filterOption),
                     className: (0, scope.$)(
                       `h-7 rounded-md px-3 text-[11px] font-medium transition-colors`,
-                      s === e
+                      resultFilter === filterOption
                         ? `bg-white text-blue-700 shadow-sm dark:bg-slate-800 dark:text-blue-300`
                         : `text-ink-800/55 hover:text-ink-900 dark:text-ink-100/50`,
                     ),
-                    children: e,
+                    children: filterOption,
                   },
-                  e,
+                  filterOption,
                 ),
               ),
             }),
@@ -201,109 +249,111 @@ export const sharedUiRuntime = createUiModuleRuntime({
             className: `space-y-2`,
             'aria-label': `执行流水`,
             children: [
-              d.map(({ account: e, result: t, status: n }) => {
-                let r = t?.ok === !0,
-                  i = t?.steps ?? [];
-                return (0, scope.O.jsxs)(
-                  `article`,
-                  {
-                    className: `overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-950`,
-                    children: [
-                      (0, scope.O.jsxs)(`header`, {
-                        className: `flex flex-wrap items-center gap-3 px-4 py-3`,
-                        children: [
-                          (0, scope.O.jsx)(`span`, {
-                            className: (0, scope.$)(
-                              `grid size-7 shrink-0 place-items-center rounded-lg`,
-                              r
-                                ? `bg-mint-50 text-mint-700 dark:bg-mint-600/15 dark:text-mint-300`
-                                : `bg-rose-50 text-rose-700 dark:bg-rose-950/40 dark:text-rose-300`,
-                            ),
-                            children: r
-                              ? (0, scope.O.jsx)(scope.o, { className: `size-3.5` })
-                              : (0, scope.O.jsx)(scope.b, { className: `size-3.5` }),
-                          }),
-                          (0, scope.O.jsxs)(`span`, {
-                            className: `min-w-0 flex-1`,
-                            children: [
-                              (0, scope.O.jsxs)(`strong`, {
-                                className: `block truncate text-xs font-semibold text-ink-900 dark:text-ink-50`,
-                                children: [
-                                  e.label || e.username,
-                                  (0, scope.O.jsx)(`em`, {
-                                    className: `ml-1.5 rounded bg-slate-100 px-1.5 py-0.5 text-[9px] font-medium not-italic text-ink-800/55 dark:bg-slate-800 dark:text-ink-100/50`,
-                                    children: l.get(e.siteId) ?? `未知站点`,
-                                  }),
-                                ],
-                              }),
-                              (0, scope.O.jsx)(`span`, {
-                                className: `mt-0.5 block truncate text-[11px] text-ink-800/55 dark:text-ink-100/50`,
-                                children: t?.message || `无附加说明`,
-                              }),
-                            ],
-                          }),
-                          (0, scope.O.jsx)(`span`, {
-                            className: (0, scope.$)(
-                              `inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold`,
-                              scope.Am[n],
-                            ),
-                            children: scope.km[n],
-                          }),
-                        ],
-                      }),
-                      i.length > 0 &&
-                        (0, scope.O.jsx)(`ol`, {
-                          className: `divide-y divide-slate-100 border-t border-slate-100 dark:divide-slate-800/70 dark:border-slate-800/70`,
-                          children: i.map((n, r) => {
-                            let a = r === i.length - 1,
-                              s = a && t?.ok === !1;
-                            return (0, scope.O.jsxs)(
-                              `li`,
-                              {
-                                className: `flex items-start gap-2.5 px-4 py-2`,
-                                children: [
-                                  (0, scope.O.jsx)(`span`, {
-                                    className: (0, scope.$)(
-                                      `mt-0.5 grid size-4 shrink-0 place-items-center rounded-full`,
-                                      s
-                                        ? `bg-rose-50 text-rose-600 dark:bg-rose-950/40`
-                                        : `bg-mint-50 text-mint-700 dark:bg-mint-600/15`,
-                                    ),
-                                    children: s
-                                      ? (0, scope.O.jsx)(scope.b, { className: `size-2.5` })
-                                      : (0, scope.O.jsx)(scope.o, { className: `size-2.5` }),
-                                  }),
-                                  (0, scope.O.jsx)(`span`, {
-                                    className: `min-w-0 flex-1 text-[11px] text-ink-800/75 dark:text-ink-100/65`,
-                                    children: n,
-                                  }),
-                                  a &&
+              filteredExecutionRecords.map(
+                ({ account: account, result: result, status: status }) => {
+                  let succeeded = result?.ok === !0,
+                    executionSteps = result?.steps ?? [];
+                  return (0, scope.O.jsxs)(
+                    `article`,
+                    {
+                      className: `overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-950`,
+                      children: [
+                        (0, scope.O.jsxs)(`header`, {
+                          className: `flex flex-wrap items-center gap-3 px-4 py-3`,
+                          children: [
+                            (0, scope.O.jsx)(`span`, {
+                              className: (0, scope.$)(
+                                `grid size-7 shrink-0 place-items-center rounded-lg`,
+                                succeeded
+                                  ? `bg-mint-50 text-mint-700 dark:bg-mint-600/15 dark:text-mint-300`
+                                  : `bg-rose-50 text-rose-700 dark:bg-rose-950/40 dark:text-rose-300`,
+                              ),
+                              children: succeeded
+                                ? (0, scope.O.jsx)(scope.o, { className: `size-3.5` })
+                                : (0, scope.O.jsx)(scope.b, { className: `size-3.5` }),
+                            }),
+                            (0, scope.O.jsxs)(`span`, {
+                              className: `min-w-0 flex-1`,
+                              children: [
+                                (0, scope.O.jsxs)(`strong`, {
+                                  className: `block truncate text-xs font-semibold text-ink-900 dark:text-ink-50`,
+                                  children: [
+                                    account.label || account.username,
+                                    (0, scope.O.jsx)(`em`, {
+                                      className: `ml-1.5 rounded bg-slate-100 px-1.5 py-0.5 text-[9px] font-medium not-italic text-ink-800/55 dark:bg-slate-800 dark:text-ink-100/50`,
+                                      children: siteNamesById.get(account.siteId) ?? `未知站点`,
+                                    }),
+                                  ],
+                                }),
+                                (0, scope.O.jsx)(`span`, {
+                                  className: `mt-0.5 block truncate text-[11px] text-ink-800/55 dark:text-ink-100/50`,
+                                  children: result?.message || `无附加说明`,
+                                }),
+                              ],
+                            }),
+                            (0, scope.O.jsx)(`span`, {
+                              className: (0, scope.$)(
+                                `inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold`,
+                                scope.Am[status],
+                              ),
+                              children: scope.km[status],
+                            }),
+                          ],
+                        }),
+                        executionSteps.length > 0 &&
+                          (0, scope.O.jsx)(`ol`, {
+                            className: `divide-y divide-slate-100 border-t border-slate-100 dark:divide-slate-800/70 dark:border-slate-800/70`,
+                            children: executionSteps.map((stepMessage, stepIndex) => {
+                              let isLastStep = stepIndex === executionSteps.length - 1,
+                                isFailedStep = isLastStep && result?.ok === !1;
+                              return (0, scope.O.jsxs)(
+                                `li`,
+                                {
+                                  className: `flex items-start gap-2.5 px-4 py-2`,
+                                  children: [
                                     (0, scope.O.jsx)(`span`, {
                                       className: (0, scope.$)(
-                                        `shrink-0 text-[10px]`,
-                                        s
-                                          ? `text-rose-600 dark:text-rose-400`
-                                          : `text-mint-700 dark:text-mint-300`,
+                                        `mt-0.5 grid size-4 shrink-0 place-items-center rounded-full`,
+                                        isFailedStep
+                                          ? `bg-rose-50 text-rose-600 dark:bg-rose-950/40`
+                                          : `bg-mint-50 text-mint-700 dark:bg-mint-600/15`,
                                       ),
-                                      children: s ? `中断` : `完成`,
+                                      children: isFailedStep
+                                        ? (0, scope.O.jsx)(scope.b, { className: `size-2.5` })
+                                        : (0, scope.O.jsx)(scope.o, { className: `size-2.5` }),
                                     }),
-                                ],
-                              },
-                              `${e.id}-${r}`,
-                            );
+                                    (0, scope.O.jsx)(`span`, {
+                                      className: `min-w-0 flex-1 text-[11px] text-ink-800/75 dark:text-ink-100/65`,
+                                      children: stepMessage,
+                                    }),
+                                    isLastStep &&
+                                      (0, scope.O.jsx)(`span`, {
+                                        className: (0, scope.$)(
+                                          `shrink-0 text-[10px]`,
+                                          isFailedStep
+                                            ? `text-rose-600 dark:text-rose-400`
+                                            : `text-mint-700 dark:text-mint-300`,
+                                        ),
+                                        children: isFailedStep ? `中断` : `完成`,
+                                      }),
+                                  ],
+                                },
+                                `${account.id}-${stepIndex}`,
+                              );
+                            }),
                           }),
-                        }),
-                      t?.manual &&
-                        (0, scope.O.jsx)(`p`, {
-                          className: `border-t border-amber-100 bg-amber-50/60 px-4 py-2 text-[10px] text-amber-800 dark:border-amber-900/50 dark:bg-amber-950/20 dark:text-amber-300`,
-                          children: `用户手动标记的结果：这条没有扩展的守恒差分证据，仅作记录。`,
-                        }),
-                    ],
-                  },
-                  e.id,
-                );
-              }),
-              !d.length &&
+                        result?.manual &&
+                          (0, scope.O.jsx)(`p`, {
+                            className: `border-t border-amber-100 bg-amber-50/60 px-4 py-2 text-[10px] text-amber-800 dark:border-amber-900/50 dark:bg-amber-950/20 dark:text-amber-300`,
+                            children: `用户手动标记的结果：这条没有扩展的守恒差分证据，仅作记录。`,
+                          }),
+                      ],
+                    },
+                    account.id,
+                  );
+                },
+              ),
+              !filteredExecutionRecords.length &&
                 (0, scope.O.jsxs)(`div`, {
                   className: `flex flex-col items-center gap-2 rounded-xl border border-dashed border-slate-300 px-4 py-14 text-center dark:border-slate-700`,
                   children: [
@@ -333,7 +383,6 @@ export const sharedUiRuntime = createUiModuleRuntime({
   storeProperties: {},
 });
 
-// 执行记录、失败说明、余额汇总与余额历史 — app published scope.
 export let BalanceHistoryDialog, classifyExecutionFailure, FailureGuidance;
 export const appRuntime = createUiModuleRuntime({
   bindingNames: [
@@ -382,272 +431,332 @@ export const appRuntime = createUiModuleRuntime({
     }
   },
   register(scope) {
-    scope.Sr = function Sr(e) {
+    scope.Sr = function Sr(balance) {
       return {
-        quota: e.quota,
-        usedQuota: e.usedQuota,
-        ...(e.symbol ? { symbol: e.symbol } : {}),
-        at: e.at,
-        source: e.source ?? `api`,
+        quota: balance.quota,
+        usedQuota: balance.usedQuota,
+        ...(balance.symbol ? { symbol: balance.symbol } : {}),
+        at: balance.at,
+        source: balance.source ?? `api`,
       };
     };
-    scope.Cr = function Cr(e) {
-      return (0, scope.q)(new Date(e));
+    scope.Cr = function Cr(timestamp) {
+      return (0, scope.q)(new Date(timestamp));
     };
-    scope.wr = function wr(e, t = 90) {
-      let n = Object.keys(e).sort().slice(-t);
-      return Object.fromEntries(n.map((t) => [t, e[t]]));
+    scope.wr = function wr(dailyHistory, maxDays = 90) {
+      let retainedDays = Object.keys(dailyHistory).sort().slice(-maxDays);
+      return Object.fromEntries(retainedDays.map((day) => [day, dailyHistory[day]]));
     };
-    scope.Tr = function Tr(e, t, n = 90) {
-      let r = { ...(e?.daily ?? {}) };
-      if (e && !e.error && !e.daily && Number.isFinite(e.at)) {
-        let t = (0, scope.Sr)(e);
-        r[(0, scope.Cr)(t.at)] = { first: t, latest: t };
+    scope.Tr = function Tr(previousBalance, currentBalance, maxDays = 90) {
+      let dailyHistory = { ...(previousBalance?.daily ?? {}) };
+      if (
+        previousBalance &&
+        !previousBalance.error &&
+        !previousBalance.daily &&
+        Number.isFinite(previousBalance.at)
+      ) {
+        let previousSnapshot = (0, scope.Sr)(previousBalance);
+        dailyHistory[(0, scope.Cr)(previousSnapshot.at)] = {
+          first: previousSnapshot,
+          latest: previousSnapshot,
+        };
       }
-      let i = (0, scope.Sr)(t),
-        a = (0, scope.Cr)(i.at),
-        o = r[a] ?? {},
-        s = !o.first || i.at < o.first.at ? i : o.first,
-        c = !o.latest || i.at >= o.latest.at ? i : o.latest;
-      return ((r[a] = { ...o, first: s, latest: c }), (0, scope.wr)(r, n));
-    };
-    scope.Er = function Er(e, t, n, r, i = 90, a) {
-      let o = e?.[t],
-        s = a ?? (o?.checkinReward === n ? o.checkinRewardSymbol : void 0),
-        c = { ...(o ?? {}), checkinReward: n, checkinRewardAt: r };
+      let currentSnapshot = (0, scope.Sr)(currentBalance),
+        currentDay = (0, scope.Cr)(currentSnapshot.at),
+        dayHistory = dailyHistory[currentDay] ?? {},
+        firstSnapshot =
+          !dayHistory.first || currentSnapshot.at < dayHistory.first.at
+            ? currentSnapshot
+            : dayHistory.first,
+        latestSnapshot =
+          !dayHistory.latest || currentSnapshot.at >= dayHistory.latest.at
+            ? currentSnapshot
+            : dayHistory.latest;
       return (
-        s ? (c.checkinRewardSymbol = s) : delete c.checkinRewardSymbol,
-        (0, scope.wr)({ ...(e ?? {}), [t]: c }, i)
+        (dailyHistory[currentDay] = {
+          ...dayHistory,
+          first: firstSnapshot,
+          latest: latestSnapshot,
+        }),
+        (0, scope.wr)(dailyHistory, maxDays)
       );
     };
-    scope.Or = function Or(e, t = 7) {
-      if (!e?.daily) return [];
-      let n = Object.entries(e.daily)
-        .filter((e) => !!e[1].first && !!e[1].latest)
-        .sort(([e], [t]) => e.localeCompare(t));
-      return n
-        .map(([e, t], r) => {
-          let i = n[r - 1],
-            a =
-              t.latest.at > t.first.at ? (0, scope.Dr)(t.latest) - (0, scope.Dr)(t.first) : void 0;
+    scope.Er = function Er(
+      dailyHistory,
+      rewardDay,
+      checkinReward,
+      rewardAt,
+      maxDays = 90,
+      rewardSymbol,
+    ) {
+      let dayHistory = dailyHistory?.[rewardDay],
+        checkinRewardSymbol =
+          rewardSymbol ??
+          (dayHistory?.checkinReward === checkinReward ? dayHistory.checkinRewardSymbol : void 0),
+        updatedDayHistory = {
+          ...(dayHistory ?? {}),
+          checkinReward: checkinReward,
+          checkinRewardAt: rewardAt,
+        };
+      return (
+        checkinRewardSymbol
+          ? (updatedDayHistory.checkinRewardSymbol = checkinRewardSymbol)
+          : delete updatedDayHistory.checkinRewardSymbol,
+        (0, scope.wr)({ ...(dailyHistory ?? {}), [rewardDay]: updatedDayHistory }, maxDays)
+      );
+    };
+    scope.Or = function Or(balance, maxDays = 7) {
+      if (!balance?.daily) return [];
+      let sortedDailyEntries = Object.entries(balance.daily)
+        .filter((dayEntry) => !!dayEntry[1].first && !!dayEntry[1].latest)
+        .sort(([leftDay], [rightDay]) => leftDay.localeCompare(rightDay));
+      return sortedDailyEntries
+        .map(([day, dayHistory], dayIndex) => {
+          let previousDayEntry = sortedDailyEntries[dayIndex - 1],
+            withinDayDelta =
+              dayHistory.latest.at > dayHistory.first.at
+                ? (0, scope.Dr)(dayHistory.latest) - (0, scope.Dr)(dayHistory.first)
+                : void 0;
           return {
-            day: e,
-            first: t.first,
-            latest: t.latest,
-            ...(a == null ? {} : { withinDayDelta: a }),
-            ...(i
+            day: day,
+            first: dayHistory.first,
+            latest: dayHistory.latest,
+            ...(withinDayDelta == null ? {} : { withinDayDelta: withinDayDelta }),
+            ...(previousDayEntry
               ? {
-                  previousDay: i[0],
-                  previousDayDelta: (0, scope.Dr)(t.latest) - (0, scope.Dr)(i[1].latest),
+                  previousDay: previousDayEntry[0],
+                  previousDayDelta:
+                    (0, scope.Dr)(dayHistory.latest) - (0, scope.Dr)(previousDayEntry[1].latest),
                 }
               : {}),
-            ...(t.checkinReward == null
+            ...(dayHistory.checkinReward == null
               ? {}
               : {
-                  checkinReward: t.checkinReward,
-                  ...(t.checkinRewardSymbol ? { checkinRewardSymbol: t.checkinRewardSymbol } : {}),
+                  checkinReward: dayHistory.checkinReward,
+                  ...(dayHistory.checkinRewardSymbol
+                    ? { checkinRewardSymbol: dayHistory.checkinRewardSymbol }
+                    : {}),
                 }),
           };
         })
-        .slice(-t)
+        .slice(-maxDays)
         .reverse();
     };
-    scope.jr = function jr(e, t) {
-      let n = t.quota + t.usedQuota - (e.quota + e.usedQuota),
-        r = t.usedQuota - e.usedQuota;
+    scope.jr = function jr(previousBalance, currentBalance) {
+      let reward =
+          currentBalance.quota +
+          currentBalance.usedQuota -
+          (previousBalance.quota + previousBalance.usedQuota),
+        usageDelta = currentBalance.usedQuota - previousBalance.usedQuota;
       return {
-        reward: n,
-        usageDelta: r,
-        balanceDelta: t.quota - e.quota,
-        verdict: n > scope.Ar ? `rewarded` : r > scope.Ar ? `already-used` : `unchanged`,
+        reward: reward,
+        usageDelta: usageDelta,
+        balanceDelta: currentBalance.quota - previousBalance.quota,
+        verdict:
+          reward > scope.Ar ? `rewarded` : usageDelta > scope.Ar ? `already-used` : `unchanged`,
         source: `balance-diff`,
-        quotaAfter: t.quota,
-        ...(t.symbol ? { balanceSymbol: t.symbol } : {}),
+        quotaAfter: currentBalance.quota,
+        ...(currentBalance.symbol ? { balanceSymbol: currentBalance.symbol } : {}),
       };
     };
-    scope.Mr = function Mr(e, t = (0, scope.q)()) {
-      let n = e?.daily;
-      if (!n) return null;
-      let r = n[t];
-      if (!r?.latest) return null;
-      let i = [];
-      r.first &&
-        r.latest.at > r.first.at &&
-        i.push({
-          metrics: (0, scope.jr)(r.first, r.latest),
-          baselineDay: t,
-          currentDay: t,
+    scope.Mr = function Mr(balance, currentDay = (0, scope.q)()) {
+      let dailyHistory = balance?.daily;
+      if (!dailyHistory) return null;
+      let currentDayHistory = dailyHistory[currentDay];
+      if (!currentDayHistory?.latest) return null;
+      let balanceComparisons = [];
+      currentDayHistory.first &&
+        currentDayHistory.latest.at > currentDayHistory.first.at &&
+        balanceComparisons.push({
+          metrics: (0, scope.jr)(currentDayHistory.first, currentDayHistory.latest),
+          baselineDay: currentDay,
+          currentDay: currentDay,
           basis: `within-day`,
         });
-      let a = Object.keys(n)
-          .filter((e) => e < t && !!n[e]?.latest)
+      let previousDay = Object.keys(dailyHistory)
+          .filter((day) => day < currentDay && !!dailyHistory[day]?.latest)
           .sort()
           .pop(),
-        o = a ? n[a]?.latest : void 0;
+        previousSnapshot = previousDay ? dailyHistory[previousDay]?.latest : void 0;
       return (
-        a &&
-          o &&
-          i.push({
-            metrics: (0, scope.jr)(o, r.latest),
-            baselineDay: a,
-            currentDay: t,
+        previousDay &&
+          previousSnapshot &&
+          balanceComparisons.push({
+            metrics: (0, scope.jr)(previousSnapshot, currentDayHistory.latest),
+            baselineDay: previousDay,
+            currentDay: currentDay,
             basis: `previous-day`,
           }),
-        i.find((e) => e.metrics.verdict === `rewarded`) ?? i[0] ?? null
+        balanceComparisons.find((comparison) => comparison.metrics.verdict === `rewarded`) ??
+          balanceComparisons[0] ??
+          null
       );
     };
-    scope.Nr = function Nr(e, t, n = (0, scope.q)()) {
-      let r = (0, scope.Mr)(t, n),
-        i = r?.metrics.verdict === `rewarded`,
-        a =
-          r?.basis === `within-day`
+    scope.Nr = function Nr(accountId, balance, currentDay = (0, scope.q)()) {
+      let balanceComparison = (0, scope.Mr)(balance, currentDay),
+        hasRewardIncrease = balanceComparison?.metrics.verdict === `rewarded`,
+        comparisonDescription =
+          balanceComparison?.basis === `within-day`
             ? `今天首次与最新余额快照`
-            : r
-              ? `${r.baselineDay} 与今天的余额快照`
+            : balanceComparison
+              ? `${balanceComparison.baselineDay} 与今天的余额快照`
               : null;
       return {
-        accountId: e,
+        accountId: accountId,
         ok: !0,
         manual: !0,
-        message: i
+        message: hasRewardIncrease
           ? `${scope.kr}，已按余额差值计算增加量`
-          : r
+          : balanceComparison
             ? `${scope.kr}，余额差值未增加`
             : scope.kr,
         steps: [
           `用户在管理页手动标记本次签到已完成`,
-          ...(a ? [`已按${a}计算总额度差值`] : [`没有可用的历史余额基线，无法计算增加量`]),
-          ...(i ? [`该增加量是余额期间差值，可能包含同期间充值或其它入账`] : []),
+          ...(comparisonDescription
+            ? [`已按${comparisonDescription}计算总额度差值`]
+            : [`没有可用的历史余额基线，无法计算增加量`]),
+          ...(hasRewardIncrease ? [`该增加量是余额期间差值，可能包含同期间充值或其它入账`] : []),
         ],
-        ...(r ? { metrics: r.metrics } : {}),
+        ...(balanceComparison ? { metrics: balanceComparison.metrics } : {}),
       };
     };
-    scope.Qi = function Qi({ status: e, evidence: t, method: n }) {
-      let r = (0, scope.Ki)(n),
-        i = e === `done` && t ? scope.Zi[t] : scope.Yi[e],
-        a = scope.Xi[e],
-        o = {
+    scope.Qi = function Qi({ status: status, evidence: evidence, method: checkinMethod }) {
+      let methodLabels = (0, scope.Ki)(checkinMethod),
+        badgeToneClass = status === `done` && evidence ? scope.Zi[evidence] : scope.Yi[status],
+        animationState = scope.Xi[status],
+        badgePresentation = {
           label:
-            e === `attention`
+            status === `attention`
               ? `需处理`
-              : e === `failed`
+              : status === `failed`
                 ? `失败`
-                : e === `done`
-                  ? t === `manual`
+                : status === `done`
+                  ? evidence === `manual`
                     ? `手动标记`
-                    : !t || t === `unverified`
-                      ? `${r.done}?`
-                      : r.done
-                  : (0, scope.Ji)(e, n),
-          cls: i,
+                    : !evidence || evidence === `unverified`
+                      ? `${methodLabels.done}?`
+                      : methodLabels.done
+                  : (0, scope.Ji)(status, checkinMethod),
+          cls: badgeToneClass,
         },
-        s = e === `done` ? `done-${t ?? `none`}` : e;
+        animationKey = status === `done` ? `done-${evidence ?? `none`}` : status;
       return (0, scope.W.jsx)(scope.O, {
         mode: `wait`,
         initial: !1,
         children: (0, scope.W.jsxs)(
           scope.w.span,
           {
-            'data-status': e,
-            'data-comic-state': a,
+            'data-status': status,
+            'data-comic-state': animationState,
             initial: { opacity: 0, scale: 0.8, y: -2 },
             animate: { opacity: 1, scale: 1, y: 0 },
             exit: { opacity: 0, scale: 0.8, y: 2 },
             transition: { type: `spring`, stiffness: 500, damping: 28 },
             className: (0, scope.R)(
               `status-badge`,
-              `status-badge-${e}`,
-              `status-badge-${a}`,
+              `status-badge-${status}`,
+              `status-badge-${animationState}`,
               `inline-flex min-w-[76px] select-none items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-1`,
               `text-[11px] font-medium ring-1 ring-inset`,
-              o.cls,
+              badgePresentation.cls,
             ),
-            children: [(0, scope.W.jsx)(scope.$i, { status: e, evidence: t }), o.label],
+            children: [
+              (0, scope.W.jsx)(scope.$i, { status: status, evidence: evidence }),
+              badgePresentation.label,
+            ],
           },
-          s,
+          animationKey,
         ),
       });
     };
-    scope.$i = function $i({ status: e, evidence: t }) {
-      let n = scope.Xi[e],
-        r = (0, scope.R)(`status-badge-indicator`, `status-badge-indicator-${n}`);
-      return e === `running`
-        ? (0, scope.W.jsx)(scope.u, { className: (0, scope.R)(r, `size-3 animate-spin`) })
-        : e === `attention`
-          ? (0, scope.W.jsx)(scope.p, { className: (0, scope.R)(r, `size-3`) })
-          : e === `failed`
-            ? (0, scope.W.jsx)(scope.g, { className: (0, scope.R)(r, `size-3`) })
-            : e === `done`
-              ? t === `manual`
+    scope.$i = function $i({ status: status, evidence: evidence }) {
+      let animationState = scope.Xi[status],
+        indicatorClassName = (0, scope.R)(
+          `status-badge-indicator`,
+          `status-badge-indicator-${animationState}`,
+        );
+      return status === `running`
+        ? (0, scope.W.jsx)(scope.u, {
+            className: (0, scope.R)(indicatorClassName, `size-3 animate-spin`),
+          })
+        : status === `attention`
+          ? (0, scope.W.jsx)(scope.p, { className: (0, scope.R)(indicatorClassName, `size-3`) })
+          : status === `failed`
+            ? (0, scope.W.jsx)(scope.g, { className: (0, scope.R)(indicatorClassName, `size-3`) })
+            : status === `done`
+              ? evidence === `manual`
                 ? (0, scope.W.jsx)(scope.w.span, {
-                    className: r,
+                    className: indicatorClassName,
                     initial: { scale: 0, rotate: -30 },
                     animate: { scale: 1, rotate: 0 },
                     transition: { type: `spring`, stiffness: 600, damping: 18 },
                     children: (0, scope.W.jsx)(scope.Tt, { className: `size-3` }),
                   })
-                : t === `unverified` || !t
-                  ? (0, scope.W.jsx)(scope.Se, { className: (0, scope.R)(r, `size-3`) })
-                  : t === `verified`
+                : evidence === `unverified` || !evidence
+                  ? (0, scope.W.jsx)(scope.Se, {
+                      className: (0, scope.R)(indicatorClassName, `size-3`),
+                    })
+                  : evidence === `verified`
                     ? (0, scope.W.jsx)(scope.w.span, {
-                        className: r,
+                        className: indicatorClassName,
                         initial: { scale: 0, rotate: -30 },
                         animate: { scale: 1, rotate: 0 },
                         transition: { type: `spring`, stiffness: 600, damping: 18 },
                         children: (0, scope.W.jsx)(scope.U, { className: `size-3 stroke-[3]` }),
                       })
                     : (0, scope.W.jsx)(scope.w.span, {
-                        className: r,
+                        className: indicatorClassName,
                         initial: { scale: 0, rotate: -30 },
                         animate: { scale: 1, rotate: 0 },
                         transition: { type: `spring`, stiffness: 600, damping: 18 },
                         children: (0, scope.W.jsx)(scope.o, { className: `size-3 stroke-[3]` }),
                       })
               : (0, scope.W.jsx)(`span`, {
-                  className: (0, scope.R)(r, `size-1.5 rounded-full bg-current`),
+                  className: (0, scope.R)(indicatorClassName, `size-1.5 rounded-full bg-current`),
                 });
     };
-    scope.ea = function ea(e) {
-      if (!e?.ok) return null;
-      if (e.manual) return `manual`;
-      let t = e.metrics?.verdict;
-      return t === `rewarded`
-        ? e.metrics?.source === `visible-reward` || e.metrics?.source === `checkin-ledger`
+    scope.ea = function ea(checkinResult) {
+      if (!checkinResult?.ok) return null;
+      if (checkinResult.manual) return `manual`;
+      let verdict = checkinResult.metrics?.verdict;
+      return verdict === `rewarded`
+        ? checkinResult.metrics?.source === `visible-reward` ||
+          checkinResult.metrics?.source === `checkin-ledger`
           ? `reported`
           : `verified`
-        : t === `unchanged` || t === `already-used`
+        : verdict === `unchanged` || verdict === `already-used`
           ? `observed`
           : `unverified`;
     };
-    scope.ta = function ta(e, t) {
-      return e === `verified`
+    scope.ta = function ta(evidence, checkinResult) {
+      return evidence === `verified`
         ? `额度确实增加了，签到成功可确认`
-        : e === `reported` && t?.metrics?.source === `checkin-ledger`
+        : evidence === `reported` && checkinResult?.metrics?.source === `checkin-ledger`
           ? `签到卡记录了今天的奖励，余额差分未确认本轮增加`
-          : e === `reported`
+          : evidence === `reported`
             ? `签到卡显示本次奖励，余额接口尚未同步`
-            : e === `observed` && t?.metrics?.source === `checkin-ledger`
+            : evidence === `observed` && checkinResult?.metrics?.source === `checkin-ledger`
               ? `站点明确显示今日已签到，本次未重复点击，余额未变化`
-              : e === `observed`
+              : evidence === `observed`
                 ? `读到了签到前后的额度，但额度没有变化`
-                : e === `unverified`
+                : evidence === `unverified`
                   ? `读不到额度变化，「成功」仅来自站点提示，扩展无法确认`
-                  : e === `manual` && t?.metrics?.verdict === `rewarded`
+                  : evidence === `manual` && checkinResult?.metrics?.verdict === `rewarded`
                     ? `你手动标记的；增加量按已保存余额的总额度差值估算，可能包含同期间其它入账`
-                    : e === `manual` && t?.metrics
+                    : evidence === `manual` && checkinResult?.metrics
                       ? `你手动标记的；已比较历史余额，但总额度没有增加`
-                      : e === `manual`
+                      : evidence === `manual`
                         ? `你手动标记的；没有历史余额基线，无法计算增加量`
                         : null;
     };
-    scope.aa = function aa({ code: e }) {
-      let t = scope.ia[e];
-      return t
+    scope.aa = function aa({ code: failureCode }) {
+      let failureGuidance = scope.ia[failureCode];
+      return failureGuidance
         ? (0, scope.W.jsx)(scope.w.div, {
             initial: { opacity: 0, y: -4 },
             animate: { opacity: 1, y: 0 },
             transition: { duration: 0.18 },
-            'data-diagnosis-code': e,
+            'data-diagnosis-code': failureCode,
             className: (0, scope.R)(
               `rounded-lg px-2.5 py-2 ring-1 ring-inset`,
               `bg-amber-500/[0.07] ring-amber-500/20 dark:bg-amber-400/[0.06]`,
@@ -664,11 +773,11 @@ export const appRuntime = createUiModuleRuntime({
                     (0, scope.W.jsx)(`p`, {
                       'data-diagnosis-title': !0,
                       className: `text-[11px] font-semibold text-amber-900 dark:text-amber-100`,
-                      children: t.title,
+                      children: failureGuidance.title,
                     }),
                     (0, scope.W.jsx)(`p`, {
                       className: `text-[11px] leading-relaxed text-ink-800/70 dark:text-ink-100/60`,
-                      children: t.detail,
+                      children: failureGuidance.detail,
                     }),
                     (0, scope.W.jsxs)(`div`, {
                       className: `space-y-0.5`,
@@ -683,7 +792,7 @@ export const appRuntime = createUiModuleRuntime({
                         (0, scope.W.jsx)(`ul`, {
                           'data-diagnosis-actions': !0,
                           className: `space-y-0.5`,
-                          children: t.nextActions.map((e, t) =>
+                          children: failureGuidance.nextActions.map((nextAction, actionIndex) =>
                             (0, scope.W.jsxs)(
                               `li`,
                               {
@@ -691,12 +800,12 @@ export const appRuntime = createUiModuleRuntime({
                                 children: [
                                   (0, scope.W.jsxs)(`span`, {
                                     className: `shrink-0 opacity-45`,
-                                    children: [t + 1, `.`],
+                                    children: [actionIndex + 1, `.`],
                                   }),
-                                  (0, scope.W.jsx)(`span`, { children: e }),
+                                  (0, scope.W.jsx)(`span`, { children: nextAction }),
                                 ],
                               },
-                              t,
+                              actionIndex,
                             ),
                           ),
                         }),
@@ -709,8 +818,8 @@ export const appRuntime = createUiModuleRuntime({
           })
         : null;
     };
-    scope.Ba = function Ba({ rows: e, quotaPerUnit: t, family: n }) {
-      let r = { quotaPerUnit: t, family: n };
+    scope.Ba = function Ba({ rows: historyRows, quotaPerUnit: quotaPerUnit, family: family }) {
+      let quotaScale = { quotaPerUnit: quotaPerUnit, family: family };
       return (0, scope.W.jsxs)(`section`, {
         'aria-label': `余额历史`,
         children: [
@@ -721,30 +830,30 @@ export const appRuntime = createUiModuleRuntime({
                 className: `inline-flex items-center gap-1 font-semibold text-slate-700 dark:text-slate-200`,
                 children: [(0, scope.W.jsx)(scope.a, { className: `size-3` }), `余额记录`],
               }),
-              (0, scope.W.jsxs)(`span`, { children: [`最近 `, e.length, ` 个日期`] }),
+              (0, scope.W.jsxs)(`span`, { children: [`最近 `, historyRows.length, ` 个日期`] }),
             ],
           }),
           (0, scope.W.jsx)(`div`, {
             className: `mt-1 divide-y divide-slate-200 dark:divide-slate-700`,
-            children: e.map((e) => {
-              let t = (0, scope.Va)(e.day),
-                n =
-                  e.withinDayDelta == null
-                    ? e.previousDay && e.previousDayDelta != null
+            children: historyRows.map((historyRow) => {
+              let dayLabel = (0, scope.Va)(historyRow.day),
+                balanceChange =
+                  historyRow.withinDayDelta == null
+                    ? historyRow.previousDay && historyRow.previousDayDelta != null
                       ? {
-                          label: `较${(0, scope.Va)(e.previousDay).label}`,
-                          value: e.previousDayDelta,
+                          label: `较${(0, scope.Va)(historyRow.previousDay).label}`,
+                          value: historyRow.previousDayDelta,
                         }
                       : null
-                    : { label: `当天`, value: e.withinDayDelta },
-                i =
-                  e.latest.source === `visible`
+                    : { label: `当天`, value: historyRow.withinDayDelta },
+                balanceSourceDescription =
+                  historyRow.latest.source === `visible`
                     ? `页面可见余额；页面未提供累计消耗时，差额证据较弱`
                     : `结构化余额接口`;
               return (0, scope.W.jsxs)(
                 `div`,
                 {
-                  'data-balance-day': e.day,
+                  'data-balance-day': historyRow.day,
                   className: `grid min-w-0 grid-cols-[minmax(82px,0.8fr)_minmax(100px,1fr)] items-center gap-x-3 gap-y-1 py-1.5 text-[10px] sm:grid-cols-[minmax(100px,0.8fr)_minmax(110px,1fr)_minmax(150px,1.3fr)]`,
                   children: [
                     (0, scope.W.jsxs)(`div`, {
@@ -752,12 +861,12 @@ export const appRuntime = createUiModuleRuntime({
                       children: [
                         (0, scope.W.jsx)(`span`, {
                           className: `font-semibold text-slate-700 dark:text-slate-200`,
-                          children: t.label,
+                          children: dayLabel.label,
                         }),
-                        t.detail &&
+                        dayLabel.detail &&
                           (0, scope.W.jsx)(`span`, {
                             className: `ml-1 text-slate-400`,
-                            children: t.detail,
+                            children: dayLabel.detail,
                           }),
                       ],
                     }),
@@ -766,42 +875,50 @@ export const appRuntime = createUiModuleRuntime({
                       children: [
                         (0, scope.W.jsx)(`span`, {
                           className: `font-semibold tabular-nums text-slate-800 dark:text-slate-100`,
-                          children: (0, scope.ae)(e.latest.quota, r, e.latest.symbol),
+                          children: (0, scope.ae)(
+                            historyRow.latest.quota,
+                            quotaScale,
+                            historyRow.latest.symbol,
+                          ),
                         }),
                         (0, scope.W.jsx)(`span`, {
-                          title: i,
+                          title: balanceSourceDescription,
                           className: (0, scope.R)(
                             `shrink-0 font-medium`,
-                            e.latest.source === `visible`
+                            historyRow.latest.source === `visible`
                               ? `text-amber-600 dark:text-amber-400`
                               : `text-blue-600 dark:text-blue-400`,
                           ),
-                          children: e.latest.source === `visible` ? `页面` : `API`,
+                          children: historyRow.latest.source === `visible` ? `页面` : `API`,
                         }),
                       ],
                     }),
                     (0, scope.W.jsxs)(`div`, {
                       className: `col-span-2 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-slate-500 sm:col-span-1 sm:justify-end`,
                       children: [
-                        n &&
+                        balanceChange &&
                           (0, scope.W.jsxs)(`span`, {
                             children: [
-                              n.label,
+                              balanceChange.label,
                               ` `,
                               (0, scope.W.jsx)(`strong`, {
                                 className: (0, scope.R)(
                                   `tabular-nums`,
-                                  n.value > 0
+                                  balanceChange.value > 0
                                     ? `text-emerald-600 dark:text-emerald-400`
-                                    : n.value < 0
+                                    : balanceChange.value < 0
                                       ? `text-rose-600 dark:text-rose-400`
                                       : `text-slate-600 dark:text-slate-300`,
                                 ),
-                                children: (0, scope.Ha)(n.value, r, e.latest.symbol),
+                                children: (0, scope.Ha)(
+                                  balanceChange.value,
+                                  quotaScale,
+                                  historyRow.latest.symbol,
+                                ),
                               }),
                             ],
                           }),
-                        e.checkinReward != null &&
+                        historyRow.checkinReward != null &&
                           (0, scope.W.jsxs)(`span`, {
                             className: `text-emerald-700 dark:text-emerald-300`,
                             children: [
@@ -810,7 +927,11 @@ export const appRuntime = createUiModuleRuntime({
                                 className: `tabular-nums`,
                                 children: [
                                   `+`,
-                                  (0, scope.ne)(e.checkinReward, r, e.checkinRewardSymbol),
+                                  (0, scope.ne)(
+                                    historyRow.checkinReward,
+                                    quotaScale,
+                                    historyRow.checkinRewardSymbol,
+                                  ),
                                 ],
                               }),
                             ],
@@ -819,49 +940,56 @@ export const appRuntime = createUiModuleRuntime({
                     }),
                   ],
                 },
-                e.day,
+                historyRow.day,
               );
             }),
           }),
         ],
       });
     };
-    scope.Va = function Va(e, t = new Date()) {
-      let n = /^(\d{4})-(\d{2})-(\d{2})$/.exec(e);
-      if (!n) return { label: e };
-      let r = Number(n[1]),
-        i = Number(n[2]),
-        a = Number(n[3]),
-        o = /^(\d{4})-(\d{2})-(\d{2})$/.exec((0, scope.q)(t));
-      if (!o) return { label: e };
-      let s = Number(o[1]),
-        c = Date.UTC(s, Number(o[2]) - 1, Number(o[3])) / 864e5 - Date.UTC(r, i - 1, a) / 864e5,
-        l = `${i}月${a}日`;
-      return c === 0
-        ? { label: `今天`, detail: l }
-        : c === 1
-          ? { label: `昨天`, detail: l }
-          : c === 2
-            ? { label: `前天`, detail: l }
-            : r === s
-              ? { label: l }
-              : { label: `${r}年${l}` };
+    scope.Va = function Va(day, currentDate = new Date()) {
+      let dayMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(day);
+      if (!dayMatch) return { label: day };
+      let year = Number(dayMatch[1]),
+        month = Number(dayMatch[2]),
+        dayOfMonth = Number(dayMatch[3]),
+        currentDayMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec((0, scope.q)(currentDate));
+      if (!currentDayMatch) return { label: day };
+      let currentYear = Number(currentDayMatch[1]),
+        daysAgo =
+          Date.UTC(currentYear, Number(currentDayMatch[2]) - 1, Number(currentDayMatch[3])) /
+            864e5 -
+          Date.UTC(year, month - 1, dayOfMonth) / 864e5,
+        monthDayLabel = `${month}月${dayOfMonth}日`;
+      return daysAgo === 0
+        ? { label: `今天`, detail: monthDayLabel }
+        : daysAgo === 1
+          ? { label: `昨天`, detail: monthDayLabel }
+          : daysAgo === 2
+            ? { label: `前天`, detail: monthDayLabel }
+            : year === currentYear
+              ? { label: monthDayLabel }
+              : { label: `${year}年${monthDayLabel}` };
     };
-    scope.Ha = function Ha(e, t, n) {
-      let r = (0, scope.ne)(Math.abs(e), t, n);
-      return e > 0 ? `+${r}` : e < 0 ? `-${r}` : r;
+    scope.Ha = function Ha(delta, quotaScale, currencySymbol) {
+      let formattedAmount = (0, scope.ne)(Math.abs(delta), quotaScale, currencySymbol);
+      return delta > 0
+        ? `+${formattedAmount}`
+        : delta < 0
+          ? `-${formattedAmount}`
+          : formattedAmount;
     };
-    scope.Ua = function Ua(e, t, n) {
-      let r = e?.rewardSymbol ?? e?.balanceSymbol;
-      return e?.verdict === `rewarded` && e.reward
-        ? `+${(0, scope.ne)(e.reward, { quotaPerUnit: t, family: n }, r)}`
+    scope.Ua = function Ua(metrics, quotaPerUnit, family) {
+      let rewardSymbol = metrics?.rewardSymbol ?? metrics?.balanceSymbol;
+      return metrics?.verdict === `rewarded` && metrics.reward
+        ? `+${(0, scope.ne)(metrics.reward, { quotaPerUnit: quotaPerUnit, family: family }, rewardSymbol)}`
         : null;
     };
   },
   initialize(scope, step, modules) {
     switch (step) {
       case 0: {
-        scope.Dr = (e) => e.quota + e.usedQuota;
+        scope.Dr = (balance) => balance.quota + balance.usedQuota;
         break;
       }
       case 1: {
@@ -1407,105 +1535,146 @@ export const appRuntime = createUiModuleRuntime({
   storeProperties: {
     store_Li_saveBalance(scope) {
       return {
-        async saveBalance(e, t) {
+        async saveBalance(accountId, balance) {
           return (0, scope.X)(async () => {
-            let n = await scope.z.get(scope.M.balances, {}),
-              r = n[e],
-              i = t.symbol ?? r?.symbol,
-              a = i ? { ...t, symbol: i } : t,
-              o = { ...(r ?? {}), ...a, daily: (0, scope.Tr)(r, a) };
-            (delete o.error, await scope.z.set(scope.M.balances, { ...n, [e]: o }));
+            let balancesByAccountId = await scope.z.get(scope.M.balances, {}),
+              previousBalance = balancesByAccountId[accountId],
+              currencySymbol = balance.symbol ?? previousBalance?.symbol,
+              currentBalance = currencySymbol ? { ...balance, symbol: currencySymbol } : balance,
+              updatedBalance = {
+                ...(previousBalance ?? {}),
+                ...currentBalance,
+                daily: (0, scope.Tr)(previousBalance, currentBalance),
+              };
+            (delete updatedBalance.error,
+              await scope.z.set(scope.M.balances, {
+                ...balancesByAccountId,
+                [accountId]: updatedBalance,
+              }));
           });
         },
       };
     },
     store_Li_saveCheckinReward(scope) {
       return {
-        async saveCheckinReward(e, t, n, r = Date.now(), i) {
+        async saveCheckinReward(
+          accountId,
+          checkinReward,
+          rewardDay,
+          rewardAt = Date.now(),
+          rewardSymbol,
+        ) {
           return (0, scope.X)(async () => {
-            let a = await scope.z.get(scope.M.balances, {}),
-              o = a[e],
-              s = o ?? { quota: 0, usedQuota: 0, at: r, error: `余额尚未读取` },
-              c =
-                i ??
-                (o?.checkinRewardDay === n && o.checkinReward === t
-                  ? o.checkinRewardSymbol
+            let balancesByAccountId = await scope.z.get(scope.M.balances, {}),
+              previousBalance = balancesByAccountId[accountId],
+              balance = previousBalance ?? {
+                quota: 0,
+                usedQuota: 0,
+                at: rewardAt,
+                error: `余额尚未读取`,
+              },
+              checkinRewardSymbol =
+                rewardSymbol ??
+                (previousBalance?.checkinRewardDay === rewardDay &&
+                previousBalance.checkinReward === checkinReward
+                  ? previousBalance.checkinRewardSymbol
                   : void 0),
-              l = {
-                ...s,
-                checkinReward: t,
-                checkinRewardDay: n,
-                checkinRewardAt: r,
-                daily: (0, scope.Er)(s.daily, n, t, r, void 0, c),
+              updatedBalance = {
+                ...balance,
+                checkinReward: checkinReward,
+                checkinRewardDay: rewardDay,
+                checkinRewardAt: rewardAt,
+                daily: (0, scope.Er)(
+                  balance.daily,
+                  rewardDay,
+                  checkinReward,
+                  rewardAt,
+                  void 0,
+                  checkinRewardSymbol,
+                ),
               };
-            (c ? (l.checkinRewardSymbol = c) : delete l.checkinRewardSymbol,
-              await scope.z.set(scope.M.balances, { ...a, [e]: l }));
+            (checkinRewardSymbol
+              ? (updatedBalance.checkinRewardSymbol = checkinRewardSymbol)
+              : delete updatedBalance.checkinRewardSymbol,
+              await scope.z.set(scope.M.balances, {
+                ...balancesByAccountId,
+                [accountId]: updatedBalance,
+              }));
           });
         },
       };
     },
     store_Li_clearBalance(scope) {
       return {
-        async clearBalance(e) {
+        async clearBalance(accountId) {
           return (0, scope.X)(async () => {
-            let t = await scope.z.get(scope.M.balances, {});
-            if (!(e in t)) return;
-            let n = { ...t };
-            (delete n[e], await scope.z.set(scope.M.balances, n));
+            let balancesByAccountId = await scope.z.get(scope.M.balances, {});
+            if (!(accountId in balancesByAccountId)) return;
+            let remainingBalances = { ...balancesByAccountId };
+            (delete remainingBalances[accountId],
+              await scope.z.set(scope.M.balances, remainingBalances));
           });
         },
       };
     },
     store_Li_saveBalanceError(scope) {
       return {
-        async saveBalanceError(e, t) {
+        async saveBalanceError(accountId, errorMessage) {
           return (0, scope.X)(async () => {
-            let n = await scope.z.get(scope.M.balances, {}),
-              r = n[e];
+            let balancesByAccountId = await scope.z.get(scope.M.balances, {}),
+              previousBalance = balancesByAccountId[accountId];
             await scope.z.set(scope.M.balances, {
-              ...n,
-              [e]: {
-                ...(r ?? {}),
-                quota: r?.quota ?? 0,
-                usedQuota: r?.usedQuota ?? 0,
+              ...balancesByAccountId,
+              [accountId]: {
+                ...(previousBalance ?? {}),
+                quota: previousBalance?.quota ?? 0,
+                usedQuota: previousBalance?.usedQuota ?? 0,
                 at: Date.now(),
-                error: t,
+                error: errorMessage,
               },
             });
           });
         },
       };
     },
-    store_Ui_resultOf(scope, e, t) {
+    store_Ui_resultOf(scope, setState, getState) {
       return {
-        resultOf(e) {
-          return t().results[e];
+        resultOf(accountId) {
+          return getState().results[accountId];
         },
       };
     },
-    store_Ui_balanceOf(scope, e, t) {
+    store_Ui_balanceOf(scope, setState, getState) {
       return {
-        balanceOf(e) {
-          return t().balances[e];
+        balanceOf(accountId) {
+          return getState().balances[accountId];
         },
       };
     },
-    store_Ui_refreshBalances(scope, e, t) {
+    store_Ui_refreshBalances(scope, setState, getState) {
       return {
-        async refreshBalances(n) {
-          if (n.length === 0) return { refreshed: 0, failed: 0 };
-          e({ refreshingBalances: new Set([...t().refreshingBalances, ...n]) });
+        async refreshBalances(accountIds) {
+          if (accountIds.length === 0) return { refreshed: 0, failed: 0 };
+          setState({
+            refreshingBalances: new Set([...getState().refreshingBalances, ...accountIds]),
+          });
           try {
-            let e = await (0, scope.H)({ type: `REFRESH_BALANCE`, accountIds: n });
-            if (!e.ok) throw Error(e.error);
+            let refreshResponse = await (0, scope.H)({
+              type: `REFRESH_BALANCE`,
+              accountIds: accountIds,
+            });
+            if (!refreshResponse.ok) throw Error(refreshResponse.error);
             return (
-              await t().load(),
-              { refreshed: e.feature?.refreshed ?? 0, failed: e.feature?.failed ?? 0 }
+              await getState().load(),
+              {
+                refreshed: refreshResponse.feature?.refreshed ?? 0,
+                failed: refreshResponse.feature?.failed ?? 0,
+              }
             );
           } finally {
-            let r = new Set(t().refreshingBalances);
-            for (let e of n) r.delete(e);
-            e({ refreshingBalances: r });
+            let refreshingAccountIds = new Set(getState().refreshingBalances);
+            for (let accountId of accountIds) refreshingAccountIds.delete(accountId);
+            setState({ refreshingBalances: refreshingAccountIds });
           }
         },
       };

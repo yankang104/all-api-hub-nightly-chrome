@@ -1,6 +1,5 @@
 import { bindContentState } from './content-runtime.js';
 
-/** 内容脚本通用支持：DOM、文本、可信指针、消息超时和扩展生命周期。  */
 export function createSharedAutoContent(__contentScope) {
   const __contentState = bindContentState(__contentScope, [
     'e',
@@ -1513,7 +1512,6 @@ export function createSharedAutoContent(__contentScope) {
   };
 }
 
-/** 内容脚本通用支持：DOM、文本、可信指针、消息超时和扩展生命周期。 验证码子框架独立作用域。 */
 export function createSharedFrameContent(__contentScope) {
   const __contentState = bindContentState(__contentScope, [
     'e',

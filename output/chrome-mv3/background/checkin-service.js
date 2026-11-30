@@ -1,15 +1,15 @@
 (() => {
   // src/shared/background-platform.js
   var bgPlatformState = { store: {} };
-  function l(e2) {
-    return typeof e2 == `object` && !!e2 && !Array.isArray(e2);
+  function isObjectRecord(value) {
+    return typeof value == `object` && !!value && !Array.isArray(value);
   }
-  function Ci(e2 = /* @__PURE__ */ new Date()) {
-    return `${e2.getFullYear()}-${String(e2.getMonth() + 1).padStart(2, `0`)}-${String(e2.getDate()).padStart(2, `0`)}`;
+  function formatLocalDate(date = /* @__PURE__ */ new Date()) {
+    return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, `0`)}-${String(date.getDate()).padStart(2, `0`)}`;
   }
-  function Ti(e2 = ``) {
-    let t = Math.random().toString(36).slice(2, 8) + Date.now().toString(36).slice(-4);
-    return e2 ? `${e2}-${t}` : t;
+  function createPrefixedId(prefix = ``) {
+    const uniqueSuffix = Math.random().toString(36).slice(2, 8) + Date.now().toString(36).slice(-4);
+    return prefix ? `${prefix}-${uniqueSuffix}` : uniqueSuffix;
   }
   function na(e2, t) {
     let n = (bgPlatformState.ea.get(e2) ?? Promise.resolve()).then(t, t);
@@ -29,8 +29,8 @@
     let n = ra();
     return n ? na(e2, async () => await n.request(e2, { mode: `exclusive` }, () => t())) : na(e2, t);
   }
-  function R(e2) {
-    return ia(bgPlatformState.ta.APP_DATA, e2);
+  function withAppDataLock(operation) {
+    return ia(bgPlatformState.ta.APP_DATA, operation);
   }
   async function ic(e2) {
     let t;
@@ -66,15 +66,15 @@
           }
           let a = r2.getBoundingClientRect();
           if (a.width < 100 || a.height < 70 || !r2.offsetWidth || !r2.offsetHeight) return null;
-          let o = a.width / r2.offsetWidth, s = a.height / r2.offsetHeight, c = a.left + r2.clientLeft * o, l2 = a.top + r2.clientTop * s, u = r2.clientWidth * o, d = r2.clientHeight * s, f = n2.map((e4) => {
+          let o = a.width / r2.offsetWidth, s2 = a.height / r2.offsetHeight, c = a.left + r2.clientLeft * o, l = a.top + r2.clientTop * s2, u = r2.clientWidth * o, d = r2.clientHeight * s2, f = n2.map((e4) => {
             if (![e4.x, e4.y].every(Number.isFinite) || e4.x < 0 || e4.x > 1 || e4.y < 0 || e4.y > 1)
               return false;
-            let t3 = c + e4.x * u, n3 = l2 + e4.y * d;
+            let t3 = c + e4.x * u, n3 = l + e4.y * d;
             return t3 >= 1 && n3 >= 1 && t3 < innerWidth - 1 && n3 < innerHeight - 1 && document.elementFromPoint(t3, n3) === r2;
           });
           return {
             x: c,
-            y: l2,
+            y: l,
             width: u,
             height: d,
             viewportWidth: innerWidth,
@@ -90,14 +90,21 @@
     if (r.pointHits.some((e3) => !e3)) throw Error(`验证码 iframe 的图片或把手被外层弹窗遮挡`);
     return r;
   }
-  function oc(e2, t, n) {
-    let r = e2.width / t, i = e2.height / n;
-    if (![r, i].every((e3) => Number.isFinite(e3) && e3 >= 0.2 && e3 <= 5))
+  function calculateViewportScale(frameScreenshot, viewportWidth, viewportHeight) {
+    let horizontalScale = frameScreenshot.width / viewportWidth, verticalScale = frameScreenshot.height / viewportHeight;
+    if (![horizontalScale, verticalScale].every(
+      (scale) => Number.isFinite(scale) && scale >= 0.2 && scale <= 5
+    ))
       throw Error(`验证码 iframe 的视口缩放比例无效`);
-    return { x: r, y: i };
+    return { x: horizontalScale, y: verticalScale };
   }
-  function sc(e2, t, n) {
-    return { x: t.x + e2.x * n.x, y: t.y + e2.y * n.y, width: e2.width * n.x, height: e2.height * n.y };
+  function mapRectangleToFrameScreenshot(rectangle, screenshotOrigin, viewportScale) {
+    return {
+      x: screenshotOrigin.x + rectangle.x * viewportScale.x,
+      y: screenshotOrigin.y + rectangle.y * viewportScale.y,
+      width: rectangle.width * viewportScale.x,
+      height: rectangle.height * viewportScale.y
+    };
   }
   async function cc(e2, t, n, r) {
     let i = (await ic(
@@ -111,8 +118,8 @@
           if (i2.width < 2 || i2.height < 2) return null;
           let a2 = i2.left + (t2.kind === `inset-left` ? Math.min(t2.px, i2.width / 2) : i2.width / 2), o2 = i2.top + i2.height / 2;
           if (a2 < 1 || o2 < 1 || a2 >= innerWidth - 1 || o2 >= innerHeight - 1) return null;
-          let s2 = document.elementFromPoint(a2, o2);
-          return !s2 || !(s2 === r2 || r2.contains(s2)) ? null : {
+          let s3 = document.elementFromPoint(a2, o2);
+          return !s3 || !(s3 === r2 || r2.contains(s3)) ? null : {
             x: a2,
             y: o2,
             rect: { x: i2.x, y: i2.y, width: i2.width, height: i2.height },
@@ -124,11 +131,11 @@
       })
     ))[0]?.result;
     if (!i) return null;
-    let a = await ac(e2, t, [{ x: i.x / i.viewportWidth, y: i.y / i.viewportHeight }]), o = oc(a, i.viewportWidth, i.viewportHeight), s = sc(i.rect, a, o);
+    let a = await ac(e2, t, [{ x: i.x / i.viewportWidth, y: i.y / i.viewportHeight }]), o = calculateViewportScale(a, i.viewportWidth, i.viewportHeight), s2 = mapRectangleToFrameScreenshot(i.rect, a, o);
     return {
       x: a.x + i.x * o.x,
       y: a.y + i.y * o.y,
-      rect: { left: s.x, top: s.y, width: s.width, height: s.height },
+      rect: { left: s2.x, top: s2.y, width: s2.width, height: s2.height },
       hit: true,
       withinHost: true
     };
@@ -137,14 +144,14 @@
     return Math.min(n, Math.max(t, e2));
   }
   function dc(e2, t, n, r, i) {
-    let a = 1 - i, o = a ** 3, s = 3 * a ** 2 * i, c = 3 * a * i ** 2, l2 = i ** 3;
-    return { x: o * e2.x + s * t.x + c * n.x + l2 * r.x, y: o * e2.y + s * t.y + c * n.y + l2 * r.y };
+    let a = 1 - i, o = a ** 3, s2 = 3 * a ** 2 * i, c = 3 * a * i ** 2, l = i ** 3;
+    return { x: o * e2.x + s2 * t.x + c * n.x + l * r.x, y: o * e2.y + s2 * t.y + c * n.y + l * r.y };
   }
   function fc(e2, t, n = Math.random) {
-    let r = t.x - e2.x, i = t.y - e2.y, a = Math.max(1, Math.hypot(r, i)), o = uc(Math.round(a / 24) + 10, 12, 30), s = -i / a, c = r / a, l2 = (n() - 0.5) * Math.min(120, a * 0.42), u = { x: e2.x + r * 0.32 + s * l2, y: e2.y + i * 0.32 + c * l2 }, d = { x: e2.x + r * 0.72 - s * l2 * 0.35, y: e2.y + i * 0.72 - c * l2 * 0.35 }, f = [];
+    let r = t.x - e2.x, i = t.y - e2.y, a = Math.max(1, Math.hypot(r, i)), o = uc(Math.round(a / 24) + 10, 12, 30), s2 = -i / a, c = r / a, l = (n() - 0.5) * Math.min(120, a * 0.42), u = { x: e2.x + r * 0.32 + s2 * l, y: e2.y + i * 0.32 + c * l }, d = { x: e2.x + r * 0.72 - s2 * l * 0.35, y: e2.y + i * 0.72 - c * l * 0.35 }, f = [];
     for (let r2 = 1; r2 <= o; r2 += 1) {
-      let i2 = r2 / o, a2 = dc(e2, u, d, t, i2), s2 = (1 - i2) * 0.7;
-      f.push({ x: a2.x + (n() - 0.5) * s2, y: a2.y + (n() - 0.5) * s2 });
+      let i2 = r2 / o, a2 = dc(e2, u, d, t, i2), s3 = (1 - i2) * 0.7;
+      f.push({ x: a2.x + (n() - 0.5) * s3, y: a2.y + (n() - 0.5) * s3 });
     }
     return f[f.length - 1] = { ...t }, f;
   }
@@ -192,7 +199,7 @@
       return Promise.reject(e3);
     }
     return new Promise((e3, t2) => {
-      let o = false, s = setTimeout(
+      let o = false, s2 = setTimeout(
         () => {
           o || (o = true, t2(Ec(n)));
         },
@@ -200,10 +207,10 @@
       );
       a.then(
         (t3) => {
-          o || (o = true, clearTimeout(s), e3(t3));
+          o || (o = true, clearTimeout(s2), e3(t3));
         },
         (e4) => {
-          o || (o = true, clearTimeout(s), t2(e4));
+          o || (o = true, clearTimeout(s2), t2(e4));
         }
       );
     });
@@ -251,7 +258,6 @@
       `Runtime.evaluate`,
       {
         expression: `(() => {
-      /* 影子根里的目标：document.querySelector 看不到，必须在每个影子根里继续查找。 */
       const findDeep = (root) => {
         const direct = root.querySelector('[data-aah-pointer-target="${t}"]');
         if (direct) return direct;
@@ -268,23 +274,12 @@
       const probes = root.${bgPlatformState.jc} || (root.${bgPlatformState.jc} = Object.create(null));
       const events = [];
       const handler = (event) => {
-        /*
-           * 影子根里的目标必须看穿透链。
-           *
-           * 影子树内发生的事件到达 document 监听器时 target 会被**重定向成宿主**：
-           * 宿主既不等于目标、也不 contains 目标，于是探针一个事件都收不到，
-           * 可信指针通道报「鼠标事件未到达目标控件」—— 而点击其实已经落下。
-           * composedPath() 是事件的方法，它还原被重定向掉的真实路径。
-           */
         const path = typeof event.composedPath === 'function' ? event.composedPath() : [event.target];
         const eventTarget = event.target;
         if (path.includes(el) || eventTarget === el || (eventTarget instanceof Node && el.contains(eventTarget))) {
           events.push({
             type: event.type,
             trusted: event.isTrusted === true,
-            // screenX/screenY 与 clientX/clientY 的差值应等于窗口左边距与浏览器界面
-            // 高度。Turnstile 会核对这个偏移；调试器信息栏改变界面高度后，CDP 若按
-            // 旧偏移填值就会对不上，这是目前唯一还没排除的拒发原因。
             screenX: event.screenX,
             screenY: event.screenY,
             clientX: event.clientX,
@@ -358,7 +353,6 @@
       `Runtime.evaluate`,
       {
         expression: `(() => {
-      /* 影子根里的目标：document.querySelector 看不到，必须在每个影子根里继续查找。 */
       const findDeep = (root) => {
         const direct = root.querySelector('[data-aah-pointer-target="${t}"]');
         if (direct) return direct;
@@ -375,14 +369,6 @@
       if (rect.width <= 0 || rect.height <= 0) return null;
       const x = Math.min(innerWidth - 1, Math.max(1, ${bgAccountsState.Wr(n)}));
       const y = Math.min(innerHeight - 1, Math.max(1, rect.top + rect.height / 2));
-      /*
-       * 穿透影子根取真实命中元素。
-       *
-       * elementFromPoint 只返回外部文档树节点：目标在影子根里时拿到的是宿主，
-       * 于是 hit / withinHost 双双为 false，可信指针通道直接抛「鼠标移动过程中
-       * 发生位移或被遮挡」—— 而目标就在那里、也点得到。逐层进宿主影子根重做命中
-       * 测试即可拿到真目标（Element 没有 composedPath，那是 Event 的方法）。
-       */
       let hit = document.elementFromPoint(x, y);
       while (hit && hit.shadowRoot) {
         const deeper = hit.shadowRoot.elementFromPoint(x, y);
@@ -436,31 +422,31 @@
       if (!o) return null;
       if (o.frameId && r && o.frameId !== r)
         return { signal: `inner-frame`, identity: `frame:${o.frameId}:node:${i2.backendNodeId}` };
-      let s = (o.localName || o.nodeName || ``).toLowerCase(), c = zc(o.attributes), l2 = `${c.get(`src`) ?? ``} ${o.documentURL ?? ``}`;
-      return /challenges\.cloudflare\.com|turnstile/i.test(l2) ? {
+      let s2 = (o.localName || o.nodeName || ``).toLowerCase(), c = zc(o.attributes), l = `${c.get(`src`) ?? ``} ${o.documentURL ?? ``}`;
+      return /challenges\.cloudflare\.com|turnstile/i.test(l) ? {
         signal: `inner-frame`,
         identity: `frame:${o.frameId ?? `unknown`}:node:${i2.backendNodeId}`
-      } : s === `input` && c.get(`type`)?.toLowerCase() === `checkbox` || c.get(`role`)?.toLowerCase() === `checkbox` ? { signal: `interactive-control`, identity: `node:${i2.backendNodeId}` } : null;
+      } : s2 === `input` && c.get(`type`)?.toLowerCase() === `checkbox` || c.get(`role`)?.toLowerCase() === `checkbox` ? { signal: `interactive-control`, identity: `node:${i2.backendNodeId}` } : null;
     } catch {
       return null;
     }
   }
   async function Vc(e2, t, n, r, i) {
     K(i);
-    let a = Date.now(), o = r != null && r <= a + 1e3 ? r : a, s = o + bgPlatformState.Fc, c = o + bgPlatformState.Ic, l2 = await G(e2, `Page.getFrameTree`, void 0, i ?? Date.now() + bgPlatformState.xc).catch(
+    let a = Date.now(), o = r != null && r <= a + 1e3 ? r : a, s2 = o + bgPlatformState.Fc, c = o + bgPlatformState.Ic, l = await G(e2, `Page.getFrameTree`, void 0, i ?? Date.now() + bgPlatformState.xc).catch(
       () => null
     );
     K(i);
-    let u = l2?.frameTree?.frame?.id, d = null, f = null, p = 0;
+    let u = l?.frameTree?.frame?.id, d = null, f = null, p = 0;
     for (; ; ) {
       K(i);
       let r2 = await Pc(e2, t, n, i ?? Date.now() + bgPlatformState.xc);
       if (K(i), !r2) throw Error(`Turnstile 宿主在成熟检查期间已重绘或消失`);
-      let l3 = await Bc(e2, r2.x, r2.y, u, i);
+      let l2 = await Bc(e2, r2.x, r2.y, u, i);
       K(i);
-      let m = Date.now(), h = l3?.signal ?? null, g = l3?.identity ?? null;
-      if ((h !== d || g !== f) && (d = h, f = g, p = l3 ? m : 0), l3 && m >= s && p > 0 && m - p >= bgPlatformState.Lc)
-        return K(i), { signal: l3.signal, waitedMs: m - a, widgetAgeMs: Math.max(0, m - o) };
+      let m = Date.now(), h = l2?.signal ?? null, g = l2?.identity ?? null;
+      if ((h !== d || g !== f) && (d = h, f = g, p = l2 ? m : 0), l2 && m >= s2 && p > 0 && m - p >= bgPlatformState.Lc)
+        return K(i), { signal: l2.signal, waitedMs: m - a, widgetAgeMs: Math.max(0, m - o) };
       if (m >= c)
         return K(i), { signal: `safety-window`, waitedMs: m - a, widgetAgeMs: Math.max(0, m - o) };
       let _ = Math.min(bgPlatformState.Rc, Math.max(1, Math.min(c, i ?? 1 / 0) - m));
@@ -472,12 +458,12 @@
     mc(t);
     let i = Math.min(t.deadline ?? 1 / 0, Date.now() + bgPlatformState.hc);
     K(i);
-    let a = { tabId: e2 }, o = { x: t.x, y: t.y }, s = fc(bgPlatformState.lc.get(e2) ?? pc(t, n), o, n), c = false, l2 = false, u = false, d = false, f = false, p = o, m;
+    let a = { tabId: e2 }, o = { x: t.x, y: t.y }, s2 = fc(bgPlatformState.lc.get(e2) ?? pc(t, n), o, n), c = false, l = false, u = false, d = false, f = false, p = o, m;
     try {
-      K(i), c = true, await Dc(() => chrome.debugger.attach(a, `1.3`), i, `debugger.attach`), l2 = true, await G(a, `Page.bringToFront`, void 0, i), await G(a, `Input.setIgnoreInputEvents`, { ignore: false }, i);
+      K(i), c = true, await Dc(() => chrome.debugger.attach(a, `1.3`), i, `debugger.attach`), l = true, await G(a, `Page.bringToFront`, void 0, i), await G(a, `Input.setIgnoreInputEvents`, { ignore: false }, i);
       let h = t.anchor ?? { kind: `center` };
       h.kind === `inset-left` && (m = await Vc(a, t.targetToken, h, t.targetSeenAt, i)), K(i), u = !t.frameTarget && await Mc(a, t.targetToken, i), await Ac(45 + Math.round(n() * 35), i);
-      for (let e3 of s)
+      for (let e3 of s2)
         K(i), await G(
           a,
           `Input.dispatchMouseEvent`,
@@ -549,14 +535,14 @@
       } : void 0, O = x === `right` ? E?.contextmenuObserved ?? null : E?.clickObserved ?? null;
       return {
         mode: `trusted`,
-        pathPoints: s.length + b,
+        pathPoints: s2.length + b,
         clickObserved: O,
         target: g,
         screenOffset: D,
         turnstileReadiness: m
       };
     } finally {
-      l2 && f && (f = false, await Oc(
+      l && f && (f = false, await Oc(
         () => chrome.debugger.sendCommand(a, `Input.dispatchMouseEvent`, {
           type: `mouseReleased`,
           x: p.x,
@@ -567,7 +553,7 @@
           pointerType: `mouse`
         }),
         `中断后补发 mouseReleased`
-      )), l2 && u && !d && await Nc(a, t.targetToken, Date.now() + bgPlatformState.Sc).catch(() => null), c && await Oc(() => chrome.debugger.detach(a), `debugger.detach`);
+      )), l && u && !d && await Nc(a, t.targetToken, Date.now() + bgPlatformState.Sc).catch(() => null), c && await Oc(() => chrome.debugger.detach(a), `debugger.detach`);
     }
   }
   function Uc(e2) {
@@ -585,8 +571,8 @@
     let r = t.steps ?? uc(Math.ceil(Math.abs(t.deltaY) / 240), 3, 8), i = { tabId: e2 }, a = Date.now() + bgPlatformState.Cc, o = false;
     try {
       o = true, await Dc(() => chrome.debugger.attach(i, `1.3`), a, `debugger.attach`), await G(i, `Page.bringToFront`, void 0, a), await G(i, `Input.setIgnoreInputEvents`, { ignore: false }, a);
-      let s = fc(bgPlatformState.lc.get(e2) ?? { x: t.x, y: t.y }, { x: t.x, y: t.y }, n);
-      for (let e3 of s)
+      let s2 = fc(bgPlatformState.lc.get(e2) ?? { x: t.x, y: t.y }, { x: t.x, y: t.y }, n);
+      for (let e3 of s2)
         await G(
           i,
           `Input.dispatchMouseEvent`,
@@ -629,13 +615,13 @@
   }
   async function qc(e2, t, n = Math.random) {
     Kc(t);
-    let r = { tabId: e2 }, i = Date.now() + bgPlatformState.Cc, a = { x: t.startX, y: t.startY }, o = t.points, s = o[o.length - 1], c = false, l2 = false, u = a;
+    let r = { tabId: e2 }, i = Date.now() + bgPlatformState.Cc, a = { x: t.startX, y: t.startY }, o = t.points, s2 = o[o.length - 1], c = false, l = false, u = a;
     try {
       if (c = true, await Dc(() => chrome.debugger.attach(r, `1.3`), i, `debugger.attach`), await G(r, `Page.bringToFront`, void 0, i), await G(r, `Input.setIgnoreInputEvents`, { ignore: false }, i), t.targetToken) {
         let e3 = await Pc(r, t.targetToken, t.fromAnchor ?? { kind: `center` }, i, t.frameTarget);
         if (!e3?.hit) throw Error(`滑块把手在拖动前已重绘、移位或被遮挡`);
         let n2 = e3.x - a.x, c2 = e3.y - a.y;
-        a = { x: e3.x, y: e3.y }, o = t.points.map((e4) => ({ ...e4, x: e4.x + n2, y: e4.y + c2 })), s = o[o.length - 1];
+        a = { x: e3.x, y: e3.y }, o = t.points.map((e4) => ({ ...e4, x: e4.x + n2, y: e4.y + c2 })), s2 = o[o.length - 1];
       }
       if (t.toTargetToken) {
         let e3 = await Pc(r, t.toTargetToken, t.toAnchor ?? { kind: `center` }, i, t.frameTarget);
@@ -644,7 +630,7 @@
         o = o.map((e4, t2) => {
           let r2 = (t2 + 1) / c2;
           return { ...e4, x: e4.x + (n2.x - a2.x) * r2, y: e4.y + (n2.y - a2.y) * r2 };
-        }), s = o[o.length - 1];
+        }), s2 = o[o.length - 1];
       }
       if (o.some((e3) => e3.x < 0 || e3.y < 0 || e3.x > t.viewportWidth || e3.y > t.viewportHeight))
         throw Error(`重采样后的拖动轨迹超出当前视口`);
@@ -676,7 +662,7 @@
           pointerType: `mouse`
         },
         i
-      ), l2 = true, u = a, await bgPlatformState.q(30 + Math.round(n() * 40));
+      ), l = true, u = a, await bgPlatformState.q(30 + Math.round(n() * 40));
       for (let e3 of o)
         await G(
           r,
@@ -689,20 +675,20 @@
         `Input.dispatchMouseEvent`,
         {
           type: `mouseReleased`,
-          x: s.x,
-          y: s.y,
+          x: s2.x,
+          y: s2.y,
           button: `left`,
           buttons: 0,
           clickCount: 1,
           pointerType: `mouse`
         },
         i
-      ), l2 = false, await bgPlatformState.q(90 + Math.round(n() * 70)), bgPlatformState.lc.set(e2, s);
+      ), l = false, await bgPlatformState.q(90 + Math.round(n() * 70)), bgPlatformState.lc.set(e2, s2);
       let f = 0, p = a;
       for (let e3 of o) f += Math.hypot(e3.x - p.x, e3.y - p.y), p = e3;
       return { mode: `trusted`, dragPoints: o.length, totalDistance: Math.round(f * 10) / 10 };
     } finally {
-      l2 && (l2 = false, await Oc(
+      l && (l = false, await Oc(
         () => chrome.debugger.sendCommand(r, `Input.dispatchMouseEvent`, {
           type: `mouseReleased`,
           x: u.x,
@@ -724,21 +710,21 @@
       throw Error(`拖拽起点不在当前视口内`);
     if (t.targetToken && !/^p-[a-z0-9-]{8,80}$/i.test(t.targetToken))
       throw Error(`拖拽目标控件标记无效`);
-    let r = { tabId: e2 }, i = Date.now() + bgPlatformState.wc, a = false, o = false, s = false, c, l2 = { x: t.startX, y: t.startY }, u = false, d = () => {
-      if (s || !o) throw Error(`拖拽会话已经结束`);
+    let r = { tabId: e2 }, i = Date.now() + bgPlatformState.wc, a = false, o = false, s2 = false, c, l = { x: t.startX, y: t.startY }, u = false, d = () => {
+      if (s2 || !o) throw Error(`拖拽会话已经结束`);
       K(i);
-    }, f = (e3, t2, n2 = i) => G(r, `Input.dispatchMouseEvent`, { type: e3, x: l2.x, y: l2.y, pointerType: `mouse`, ...t2 }, n2);
+    }, f = (e3, t2, n2 = i) => G(r, `Input.dispatchMouseEvent`, { type: e3, x: l.x, y: l.y, pointerType: `mouse`, ...t2 }, n2);
     try {
       if (a = true, await Dc(() => chrome.debugger.attach(r, `1.3`), i, `debugger.attach`), o = true, await G(r, `Page.bringToFront`, void 0, i), await G(r, `Input.setIgnoreInputEvents`, { ignore: false }, i), t.targetToken) {
         let e3 = await Pc(r, t.targetToken, { kind: `center` }, i, t.frameTarget);
         if (!e3?.hit) throw Error(`滑块把手在拖动前已重绘、移位或被遮挡`);
-        l2 = { x: e3.x, y: e3.y };
+        l = { x: e3.x, y: e3.y };
       }
-      let s2 = bgPlatformState.lc.get(e2) ?? {
+      let s3 = bgPlatformState.lc.get(e2) ?? {
         x: 1 + n() * (t.viewportWidth - 2),
         y: 1 + n() * (t.viewportHeight - 2)
       };
-      for (let e3 of fc(s2, l2, n))
+      for (let e3 of fc(s3, l, n))
         await G(
           r,
           `Input.dispatchMouseEvent`,
@@ -750,8 +736,8 @@
       throw u && (u = false, await Oc(
         () => chrome.debugger.sendCommand(r, `Input.dispatchMouseEvent`, {
           type: `mouseReleased`,
-          x: l2.x,
-          y: l2.y,
+          x: l.x,
+          y: l.y,
           button: `left`,
           buttons: 0,
           clickCount: 1,
@@ -762,7 +748,7 @@
     }
     return {
       get current() {
-        return { ...l2 };
+        return { ...l };
       },
       async screenshot() {
         d();
@@ -782,22 +768,22 @@
       async moveBy(e3) {
         d();
         for (let n2 of e3)
-          Gc(n2, t.viewportWidth, t.viewportHeight), l2 = { x: n2.x, y: n2.y }, await f(`mouseMoved`, { button: `left`, buttons: 1 }), n2.delayMs > 0 && await bgPlatformState.q(Math.min(5e3, n2.delayMs));
+          Gc(n2, t.viewportWidth, t.viewportHeight), l = { x: n2.x, y: n2.y }, await f(`mouseMoved`, { button: `left`, buttons: 1 }), n2.delayMs > 0 && await bgPlatformState.q(Math.min(5e3, n2.delayMs));
       },
-      release: () => c || (s ? Promise.resolve() : (s = true, c = (async () => {
+      release: () => c || (s2 ? Promise.resolve() : (s2 = true, c = (async () => {
         try {
           u && (u = false, await Oc(
             () => chrome.debugger.sendCommand(r, `Input.dispatchMouseEvent`, {
               type: `mouseReleased`,
-              x: l2.x,
-              y: l2.y,
+              x: l.x,
+              y: l.y,
               button: `left`,
               buttons: 0,
               clickCount: 1,
               pointerType: `mouse`
             }),
             `CDP Input.dispatchMouseEvent(mouseReleased)`
-          )), await bgPlatformState.q(90 + Math.round(n() * 70)), bgPlatformState.lc.set(e2, { ...l2 });
+          )), await bgPlatformState.q(90 + Math.round(n() * 70)), bgPlatformState.lc.set(e2, { ...l });
         } finally {
           o = false, a && await Oc(() => chrome.debugger.detach(r), `debugger.detach`);
         }
@@ -821,26 +807,26 @@
       () => void 0
     ), t;
   }
-  function im() {
-    let e2 = chrome.runtime.getManifest();
-    return e2.version_name ?? e2.version;
+  function getExtensionVersion() {
+    const manifest = chrome.runtime.getManifest();
+    return manifest.version_name ?? manifest.version;
   }
-  function $() {
+  function notifyStatusChanged() {
     chrome.runtime.sendMessage({ type: `STATUS_CHANGED` }).catch(() => {
     });
   }
   Object.assign(bgPlatformState, {
-    l,
-    Ci,
-    Ti,
+    isObjectRecord,
+    formatLocalDate,
+    createPrefixedId,
     na,
     ra,
     ia,
-    R,
+    withAppDataLock,
     ic,
     ac,
-    oc,
-    sc,
+    calculateViewportScale,
+    mapRectangleToFrameScreenshot,
     cc,
     uc,
     dc,
@@ -871,8 +857,8 @@
     Yc,
     X,
     rm,
-    im,
-    $
+    getExtensionVersion,
+    notifyStatusChanged
   });
   function initializeBackgroundPlatform(step) {
     switch (step) {
@@ -1038,10 +1024,10 @@
       let r2 = o + t2;
       if (!(r2 < 0 || r2 >= e2.height))
         for (let o2 = 0; o2 < n; o2 += 1) {
-          let s = a + o2;
-          if (s < 0 || s >= e2.width) continue;
-          let c = (r2 * e2.width + s) * 4, l2 = (t2 * n + o2) * 4;
-          i.data[l2] = e2.data[c], i.data[l2 + 1] = e2.data[c + 1], i.data[l2 + 2] = e2.data[c + 2], i.data[l2 + 3] = e2.data[c + 3];
+          let s2 = a + o2;
+          if (s2 < 0 || s2 >= e2.width) continue;
+          let c = (r2 * e2.width + s2) * 4, l = (t2 * n + o2) * 4;
+          i.data[l] = e2.data[c], i.data[l + 1] = e2.data[c + 1], i.data[l + 2] = e2.data[c + 2], i.data[l + 3] = e2.data[c + 3];
         }
     }
     return i;
@@ -1056,32 +1042,32 @@
     return t;
   }
   function rl(e2, t, n, r, i) {
-    let a = e2[n], o = n % t, s = Math.floor(n / t), c = -1 / 0, l2 = 0;
+    let a = e2[n], o = n % t, s2 = Math.floor(n / t), c = -1 / 0, l = 0;
     for (let n2 = 0; n2 < e2.length; n2 += 1) {
       let a2 = e2[n2];
       if (!Number.isFinite(a2)) continue;
-      l2 += 1;
+      l += 1;
       let u = n2 % t, d = Math.floor(n2 / t);
-      Math.abs(u - o) <= r && Math.abs(d - s) <= i || a2 > c && (c = a2);
+      Math.abs(u - o) <= r && Math.abs(d - s2) <= i || a2 > c && (c = a2);
     }
-    return Number.isFinite(c) ? { margin: Math.max(0, a - c), candidateCount: l2 } : { candidateCount: l2 };
+    return Number.isFinite(c) ? { margin: Math.max(0, a - c), candidateCount: l } : { candidateCount: l };
   }
   function il(e2, t, n = 0.4) {
     let r = e2.width, i = e2.height, a = t.width, o = t.height;
     if (a > r || o > i || a < 1 || o < 1) return null;
-    let s = a * o, c = [], l2 = 0;
-    for (let e3 = 0; e3 < s; e3 += 1) {
+    let s2 = a * o, c = [], l = 0;
+    for (let e3 = 0; e3 < s2; e3 += 1) {
       if (t.data[e3 * 4 + 3] < 32) continue;
       let n2 = tl(t.data, e3);
-      c.push({ x: e3 % a, y: Math.floor(e3 / a), value: n2, centered: 0 }), l2 += n2;
+      c.push({ x: e3 % a, y: Math.floor(e3 / a), value: n2, centered: 0 }), l += n2;
     }
     let u = c.length;
     if (u === 0) return null;
-    let d = l2 / u, f = 0;
+    let d = l / u, f = 0;
     for (let e3 of c) e3.centered = e3.value - d, f += e3.centered ** 2;
     let p = Math.sqrt(f / u), m = nl(e2), h = r - a, g = i - o, _ = h + 1, v = new Float32Array(_ * (g + 1));
     v.fill(-1 / 0);
-    let y = -1, b = -1 / 0, x = u === s, S, C, w = r + 1;
+    let y = -1, b = -1 / 0, x = u === s2, S, C, w = r + 1;
     if (x) {
       S = new Float64Array(w * (i + 1)), C = new Float64Array(w * (i + 1));
       for (let e3 = 0; e3 < i; e3 += 1) {
@@ -1095,8 +1081,8 @@
       }
     }
     let T = (e3, t2) => {
-      let n2 = e3 + a, r2 = t2 + o, i2 = S[r2 * w + n2] - S[t2 * w + n2] - S[r2 * w + e3] + S[t2 * w + e3], s2 = C[r2 * w + n2] - C[t2 * w + n2] - C[r2 * w + e3] + C[t2 * w + e3], c2 = i2 / u;
-      return { mean: c2, variance: Math.max(0, s2 / u - c2 * c2) };
+      let n2 = e3 + a, r2 = t2 + o, i2 = S[r2 * w + n2] - S[t2 * w + n2] - S[r2 * w + e3] + S[t2 * w + e3], s3 = C[r2 * w + n2] - C[t2 * w + n2] - C[r2 * w + e3] + C[t2 * w + e3], c2 = i2 / u;
+      return { mean: c2, variance: Math.max(0, s3 / u - c2 * c2) };
     }, E = (e3, t2) => {
       if (x) {
         let n3 = T(e3, t2);
@@ -1124,11 +1110,11 @@
       }
       let a2 = 0, o2 = 0;
       for (let n3 of c) {
-        let s3 = m[(t2 + n3.y) * r + e3 + n3.x];
-        o2 += n3.centered * (s3 - i2), a2 += (s3 - i2) ** 2;
+        let s4 = m[(t2 + n3.y) * r + e3 + n3.x];
+        o2 += n3.centered * (s4 - i2), a2 += (s4 - i2) ** 2;
       }
-      let s2 = Math.sqrt(a2 / u);
-      return s2 < 1 ? null : o2 / (u * p * s2);
+      let s3 = Math.sqrt(a2 / u);
+      return s3 < 1 ? null : o2 / (u * p * s3);
     };
     if (p < 1) {
       let e3 = 0, t2 = 0;
@@ -1162,11 +1148,11 @@
   }
   function al(e2) {
     let t = e2.width, n = e2.height, r = -1, i = -1, a = 0, o = 0;
-    for (let s2 = 0; s2 < e2.height; s2 += 1)
+    for (let s3 = 0; s3 < e2.height; s3 += 1)
       for (let c2 = 0; c2 < e2.width; c2 += 1)
-        e2.data[(s2 * e2.width + c2) * 4 + 3] < 24 ? a += 1 : (o += 1, t = Math.min(t, c2), n = Math.min(n, s2), r = Math.max(r, c2), i = Math.max(i, s2));
-    let s = e2.width * e2.height;
-    if (!(a / Math.max(1, s) >= 0.08 && o / Math.max(1, s) >= 0.015) || r < t || i < n)
+        e2.data[(s3 * e2.width + c2) * 4 + 3] < 24 ? a += 1 : (o += 1, t = Math.min(t, c2), n = Math.min(n, s3), r = Math.max(r, c2), i = Math.max(i, s3));
+    let s2 = e2.width * e2.height;
+    if (!(a / Math.max(1, s2) >= 0.08 && o / Math.max(1, s2) >= 0.015) || r < t || i < n)
       return {
         image: e2,
         originalWidth: e2.width,
@@ -1174,7 +1160,7 @@
         bounds: { x: 0, y: 0, width: e2.width, height: e2.height },
         shapedAlpha: false
       };
-    let c = Math.max(0, t - 1), l2 = Math.max(0, n - 1), u = Math.min(e2.width - 1, r + 1), d = Math.min(e2.height - 1, i + 1), f = { x: c, y: l2, width: u - c + 1, height: d - l2 + 1 };
+    let c = Math.max(0, t - 1), l = Math.max(0, n - 1), u = Math.min(e2.width - 1, r + 1), d = Math.min(e2.height - 1, i + 1), f = { x: c, y: l, width: u - c + 1, height: d - l + 1 };
     return {
       image: el(e2, f),
       originalWidth: e2.width,
@@ -1184,14 +1170,14 @@
     };
   }
   function ol(e2) {
-    let { width: t, height: n } = e2, r = new Uint8Array(t * n), i = new Int32Array(t * n), a = 0, o = 0, s = (t2) => {
+    let { width: t, height: n } = e2, r = new Uint8Array(t * n), i = new Int32Array(t * n), a = 0, o = 0, s2 = (t2) => {
       r[t2] || e2.data[t2 * 4 + 3] >= 32 || (r[t2] = 1, i[o++] = t2);
     };
-    for (let e3 = 0; e3 < t; e3 += 1) s(e3), s((n - 1) * t + e3);
-    for (let e3 = 0; e3 < n; e3 += 1) s(e3 * t), s(e3 * t + t - 1);
+    for (let e3 = 0; e3 < t; e3 += 1) s2(e3), s2((n - 1) * t + e3);
+    for (let e3 = 0; e3 < n; e3 += 1) s2(e3 * t), s2(e3 * t + t - 1);
     for (; a < o; ) {
       let e3 = i[a++], n2 = e3 % t;
-      n2 > 0 && s(e3 - 1), n2 + 1 < t && s(e3 + 1), e3 >= t && s(e3 - t), e3 + t < r.length && s(e3 + t);
+      n2 > 0 && s2(e3 - 1), n2 + 1 < t && s2(e3 + 1), e3 >= t && s2(e3 - t), e3 + t < r.length && s2(e3 + t);
     }
     let c = new Uint8ClampedArray(e2.data);
     for (let e3 = 0; e3 < r.length; e3 += 1) !r[e3] && c[e3 * 4 + 3] < 32 && (c[e3 * 4 + 3] = 255);
@@ -1210,13 +1196,13 @@
     let a = (e3) => {
       let t2 = [...e3].sort((e4, t3) => e4 - t3);
       return t2[Math.floor(t2.length / 2)];
-    }, o = [a(r[0]), a(r[1]), a(r[2])], s = a(r[0].map((e3) => Math.abs(e3 - o[0]))), c = Math.max(26, Math.min(80, s * 2.6 + 22)), l2 = $c(t, n), u = 0;
+    }, o = [a(r[0]), a(r[1]), a(r[2])], s2 = a(r[0].map((e3) => Math.abs(e3 - o[0]))), c = Math.max(26, Math.min(80, s2 * 2.6 + 22)), l = $c(t, n), u = 0;
     for (let r2 = 0; r2 < t * n; r2 += 1) {
       let t2 = r2 * 4, n2 = (Math.abs(e2.data[t2] - o[0]) + Math.abs(e2.data[t2 + 1] - o[1]) + Math.abs(e2.data[t2 + 2] - o[2])) / 3 >= c;
-      l2.data[t2] = e2.data[t2], l2.data[t2 + 1] = e2.data[t2 + 1], l2.data[t2 + 2] = e2.data[t2 + 2], l2.data[t2 + 3] = n2 ? 255 : 0, n2 && (u += 1);
+      l.data[t2] = e2.data[t2], l.data[t2 + 1] = e2.data[t2 + 1], l.data[t2 + 2] = e2.data[t2 + 2], l.data[t2 + 3] = n2 ? 255 : 0, n2 && (u += 1);
     }
     let d = u / (t * n);
-    return d < 0.18 || d > 0.9 ? null : ol(l2);
+    return d < 0.18 || d > 0.9 ? null : ol(l);
   }
   function cl(e2) {
     let t = new Uint8Array(256);
@@ -1226,8 +1212,8 @@
     for (; n > 0 && e2[n - 1] === `=`; ) --n;
     let r = Math.floor(n * 3 / 4), i = new Uint8Array(r), a = 0;
     for (let o = 0; o < n; o += 4) {
-      let n2 = t[e2.charCodeAt(o)], s = t[e2.charCodeAt(o + 1)], c = t[e2.charCodeAt(o + 2)], l2 = t[e2.charCodeAt(o + 3)];
-      i[a++] = n2 << 2 | s >> 4, a < r && (i[a++] = (s & 15) << 4 | c >> 2), a < r && (i[a++] = (c & 3) << 6 | l2);
+      let n2 = t[e2.charCodeAt(o)], s2 = t[e2.charCodeAt(o + 1)], c = t[e2.charCodeAt(o + 2)], l = t[e2.charCodeAt(o + 3)];
+      i[a++] = n2 << 2 | s2 >> 4, a < r && (i[a++] = (s2 & 15) << 4 | c >> 2), a < r && (i[a++] = (c & 3) << 6 | l);
     }
     return i;
   }
@@ -1316,8 +1302,8 @@
     let r = new OffscreenCanvas(e2.width, e2.height), i = new OffscreenCanvas(t, n), a = r.getContext(`2d`), o = i.getContext(`2d`);
     if (!a || !o) throw Error(`无法缩放滑块图片`);
     a.putImageData(new ImageData(new Uint8ClampedArray(e2.data), e2.width, e2.height), 0, 0), o.imageSmoothingEnabled = true, o.imageSmoothingQuality = `high`, o.drawImage(r, 0, 0, t, n);
-    let s = o.getImageData(0, 0, t, n);
-    return { width: t, height: n, data: s.data };
+    let s2 = o.getImageData(0, 0, t, n);
+    return { width: t, height: n, data: s2.data };
   }
   async function yl(e2, t) {
     if (t.backgroundSource && (t.pieceSource || t.referenceBackgroundSource))
@@ -1349,7 +1335,7 @@
       y: t.backgroundRect.y * i,
       width: t.backgroundRect.width * r,
       height: t.backgroundRect.height * i
-    }), s = a - Math.round(a), c, l2 = 0;
+    }), s2 = a - Math.round(a), c, l = 0;
     if (t.pieceRect) {
       let e3 = t.pieceRect.x * r, a2 = el(n, {
         x: e3,
@@ -1357,7 +1343,7 @@
         width: t.pieceRect.width * r,
         height: t.pieceRect.height * i
       });
-      l2 = e3 - Math.round(e3), c = al(sl(a2) ?? a2);
+      l = e3 - Math.round(e3), c = al(sl(a2) ?? a2);
     }
     return {
       background: o,
@@ -1365,8 +1351,8 @@
       source: `viewport-screenshot`,
       imageScaleX: r,
       imageScaleY: i,
-      cropOffsetX: s,
-      cropOffsetPieceX: l2
+      cropOffsetX: s2,
+      cropOffsetPieceX: l
     };
   }
   function Sl(e2) {
@@ -1398,15 +1384,15 @@
     let i = `slider-match-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
     return new Promise((a) => {
       let o = (e3) => {
-        clearTimeout(l2), r.removeEventListener(`message`, s), r.removeEventListener(`error`, c), a(e3);
-      }, s = (e3) => {
+        clearTimeout(l), r.removeEventListener(`message`, s2), r.removeEventListener(`error`, c), a(e3);
+      }, s2 = (e3) => {
         e3.data?.id === i && (e3.data.error || e3.data.uniform || e3.data.maskUnsupported ? o(null) : o({ x: e3.data.x, y: e3.data.y, confidence: e3.data.maxVal }));
       }, c = () => {
         Sl(r), o(null);
-      }, l2 = setTimeout(() => {
+      }, l = setTimeout(() => {
         Sl(r), o(null);
       }, 12e3);
-      r.addEventListener(`message`, s), r.addEventListener(`error`, c);
+      r.addEventListener(`message`, s2), r.addEventListener(`error`, c);
       let u = new ImageData(new Uint8ClampedArray(e2.data), e2.width, e2.height), d = new ImageData(new Uint8ClampedArray(t.data), t.width, t.height);
       try {
         r.postMessage({ id: i, search: u, template: d, useMask: n }, [u.data.buffer, d.data.buffer]);
@@ -1419,7 +1405,7 @@
     let t = nl(e2), n = new Float32Array(e2.width * e2.height);
     for (let r = 1; r < e2.height - 1; r += 1)
       for (let i = 1; i < e2.width - 1; i += 1) {
-        let a = t[(r - 1) * e2.width + i - 1], o = t[(r - 1) * e2.width + i], s = t[(r - 1) * e2.width + i + 1], c = t[r * e2.width + i - 1], l2 = t[r * e2.width + i + 1], u = t[(r + 1) * e2.width + i - 1], d = t[(r + 1) * e2.width + i], f = t[(r + 1) * e2.width + i + 1], p = -a + s - 2 * c + 2 * l2 - u + f, m = -a - 2 * o - s + u + 2 * d + f;
+        let a = t[(r - 1) * e2.width + i - 1], o = t[(r - 1) * e2.width + i], s2 = t[(r - 1) * e2.width + i + 1], c = t[r * e2.width + i - 1], l = t[r * e2.width + i + 1], u = t[(r + 1) * e2.width + i - 1], d = t[(r + 1) * e2.width + i], f = t[(r + 1) * e2.width + i + 1], p = -a + s2 - 2 * c + 2 * l - u + f, m = -a - 2 * o - s2 + u + 2 * d + f;
         n[r * e2.width + i] = Math.hypot(p, m);
       }
     return n;
@@ -1438,27 +1424,27 @@
     return n;
   }
   function Dl(e2, t, n, r, i = false) {
-    let a = El(t), o = t.image.width, s = t.image.height;
-    if (a.length < 18 || o >= e2.width || s >= e2.height) return null;
-    let c = Tl(e2), l2 = Math.max(0, Math.round(n)), u = e2.width - o, d = Math.max(4, Math.round(s * 0.22)), f = i ? 0 : Math.max(0, Math.round(r - d)), p = i ? e2.height - s : Math.min(e2.height - s, Math.round(r + d));
-    if (l2 > u || f > p) return null;
-    let m = u - l2 + 1, h = p - f + 1;
+    let a = El(t), o = t.image.width, s2 = t.image.height;
+    if (a.length < 18 || o >= e2.width || s2 >= e2.height) return null;
+    let c = Tl(e2), l = Math.max(0, Math.round(n)), u = e2.width - o, d = Math.max(4, Math.round(s2 * 0.22)), f = i ? 0 : Math.max(0, Math.round(r - d)), p = i ? e2.height - s2 : Math.min(e2.height - s2, Math.round(r + d));
+    if (l > u || f > p) return null;
+    let m = u - l + 1, h = p - f + 1;
     if (m * h * a.length > 9e7) return null;
     let g = new Float32Array(m * h), _ = -1, v = -1 / 0, y = 0, b = 0;
     for (let t2 = f; t2 <= p; t2 += 1)
-      for (let n2 = l2; n2 <= u; n2 += 1) {
+      for (let n2 = l; n2 <= u; n2 += 1) {
         let r2 = 0, i2 = 0;
         for (let o3 of a) {
           let a2 = c[(t2 + o3.y) * e2.width + n2 + o3.x];
           r2 += Math.min(1020, a2), a2 >= 90 && (i2 += 1);
         }
-        let o2 = r2 / a.length / 1020, s2 = i2 / a.length, u2 = o2 * 0.72 + s2 * 0.28, d2 = (t2 - f) * m + n2 - l2;
+        let o2 = r2 / a.length / 1020, s3 = i2 / a.length, u2 = o2 * 0.72 + s3 * 0.28, d2 = (t2 - f) * m + n2 - l;
         g[d2] = u2, y += u2, b += u2 * u2, u2 > v && (v = u2, _ = d2);
       }
     if (_ < 0) return null;
-    let x = g.length, S = y / x, C = Math.sqrt(Math.max(0, b / x - S * S)), w = C > 0 ? (v - S) / C : 0, T = rl(g, m, _, Math.max(3, Math.round(o * 0.3)), Math.max(2, Math.round(s * 0.25))), E = (T.margin ?? 0) / Math.max(0.01, Math.abs(v)), D = Math.max(0, Math.min(0.99, 0.32 + w * 0.065 + E * 1.8));
+    let x = g.length, S = y / x, C = Math.sqrt(Math.max(0, b / x - S * S)), w = C > 0 ? (v - S) / C : 0, T = rl(g, m, _, Math.max(3, Math.round(o * 0.3)), Math.max(2, Math.round(s2 * 0.25))), E = (T.margin ?? 0) / Math.max(0.01, Math.abs(v)), D = Math.max(0, Math.min(0.99, 0.32 + w * 0.065 + E * 1.8));
     return w < 1.25 || D < 0.46 ? null : {
-      x: l2 + _ % m,
+      x: l + _ % m,
       y: f + Math.floor(_ / m),
       confidence: D,
       confidenceMargin: E,
@@ -1468,21 +1454,21 @@
   }
   function Ol(e2, t, n, r, i, a) {
     if (e2.width !== t.width || e2.height !== t.height) return null;
-    let o = n.image.width, s = n.image.height;
-    if (o >= e2.width || s >= e2.height) return null;
-    let c = new Float32Array(e2.width * e2.height), l2 = e2.width + 1, u = new Float64Array((e2.width + 1) * (e2.height + 1)), d = 0;
+    let o = n.image.width, s2 = n.image.height;
+    if (o >= e2.width || s2 >= e2.height) return null;
+    let c = new Float32Array(e2.width * e2.height), l = e2.width + 1, u = new Float64Array((e2.width + 1) * (e2.height + 1)), d = 0;
     for (let n2 = 0; n2 < e2.height; n2 += 1) {
       let r2 = 0;
       for (let i2 = 0; i2 < e2.width; i2 += 1) {
-        let a2 = n2 * e2.width + i2, o2 = a2 * 4, s2 = (Math.abs(e2.data[o2] - t.data[o2]) + Math.abs(e2.data[o2 + 1] - t.data[o2 + 1]) + Math.abs(e2.data[o2 + 2] - t.data[o2 + 2])) / 3;
-        c[a2] = s2, s2 >= 20 && (d += 1), r2 += s2, u[(n2 + 1) * l2 + i2 + 1] = u[n2 * l2 + i2 + 1] + r2;
+        let a2 = n2 * e2.width + i2, o2 = a2 * 4, s3 = (Math.abs(e2.data[o2] - t.data[o2]) + Math.abs(e2.data[o2 + 1] - t.data[o2 + 1]) + Math.abs(e2.data[o2 + 2] - t.data[o2 + 2])) / 3;
+        c[a2] = s3, s3 >= 20 && (d += 1), r2 += s3, u[(n2 + 1) * l + i2 + 1] = u[n2 * l + i2 + 1] + r2;
       }
     }
     let f = d / c.length;
     if (f < 2e-3 || f > 0.35) return null;
     let p = [];
     if (n.shapedAlpha)
-      for (let e3 = 0; e3 < s; e3 += 2)
+      for (let e3 = 0; e3 < s2; e3 += 2)
         for (let t2 = 0; t2 < o; t2 += 2)
           n.image.data[(e3 * o + t2) * 4 + 3] >= 24 && p.push({ x: t2, y: e3 });
     let m = (t2, n2) => {
@@ -1491,9 +1477,9 @@
         for (let i3 of p) r3 += c[(n2 + i3.y) * e2.width + t2 + i3.x];
         return r3 / p.length;
       }
-      let r2 = t2 + o, i2 = n2 + s;
-      return (u[i2 * l2 + r2] - u[n2 * l2 + r2] - u[i2 * l2 + t2] + u[n2 * l2 + t2]) / (o * s);
-    }, h = Math.max(0, Math.round(r)), g = e2.width - o, _ = Math.max(5, Math.round(s * 0.3)), v = a ? 0 : Math.max(0, Math.round(i - _)), y = a ? e2.height - s : Math.min(e2.height - s, Math.round(i + _));
+      let r2 = t2 + o, i2 = n2 + s2;
+      return (u[i2 * l + r2] - u[n2 * l + r2] - u[i2 * l + t2] + u[n2 * l + t2]) / (o * s2);
+    }, h = Math.max(0, Math.round(r)), g = e2.width - o, _ = Math.max(5, Math.round(s2 * 0.3)), v = a ? 0 : Math.max(0, Math.round(i - _)), y = a ? e2.height - s2 : Math.min(e2.height - s2, Math.round(i + _));
     if (h > g || v > y) return null;
     let b = g - h + 1, x = y - v + 1;
     if (b * x * Math.max(1, p.length) > 9e7) return null;
@@ -1504,7 +1490,7 @@
         S[r2] = n2, T += n2, E += n2 * n2, n2 > w && (w = n2, C = r2);
       }
     if (C < 0 || w < 6) return null;
-    let D = T / S.length, O = Math.sqrt(Math.max(0, E / S.length - D * D)), k = O > 0 ? (w - D) / O : 0, A = rl(S, b, C, Math.max(3, Math.round(o * 0.35)), Math.max(3, Math.round(s * 0.35))), ee = (A.margin ?? 0) / Math.max(1, w), te = Math.max(
+    let D = T / S.length, O = Math.sqrt(Math.max(0, E / S.length - D * D)), k = O > 0 ? (w - D) / O : 0, A = rl(S, b, C, Math.max(3, Math.round(o * 0.35)), Math.max(3, Math.round(s2 * 0.35))), ee = (A.margin ?? 0) / Math.max(1, w), te = Math.max(
       0,
       Math.min(
         0.995,
@@ -1521,26 +1507,26 @@
     };
   }
   function kl(e2, t = 2) {
-    let { image: n } = e2, r = [], i = [], a = [], o = (e3, t2) => e3 >= 0 && t2 >= 0 && e3 < n.width && t2 < n.height ? n.data[(t2 * n.width + e3) * 4 + 3] : 0, s = (e3, t2) => o(e3 - 1, t2) >= 200 && o(e3 + 1, t2) >= 200 && o(e3, t2 - 1) >= 200 && o(e3, t2 + 1) >= 200, c = (e3, t2) => o(e3 - 1, t2) <= 12 && o(e3 + 1, t2) <= 12 && o(e3, t2 - 1) <= 12 && o(e3, t2 + 1) <= 12;
+    let { image: n } = e2, r = [], i = [], a = [], o = (e3, t2) => e3 >= 0 && t2 >= 0 && e3 < n.width && t2 < n.height ? n.data[(t2 * n.width + e3) * 4 + 3] : 0, s2 = (e3, t2) => o(e3 - 1, t2) >= 200 && o(e3 + 1, t2) >= 200 && o(e3, t2 - 1) >= 200 && o(e3, t2 + 1) >= 200, c = (e3, t2) => o(e3 - 1, t2) <= 12 && o(e3 + 1, t2) <= 12 && o(e3, t2 - 1) <= 12 && o(e3, t2 + 1) <= 12;
     for (let e3 = 0; e3 < n.height; e3 += t)
       for (let a2 = 0; a2 < n.width; a2 += t) {
         let t2 = o(a2, e3);
-        t2 >= 200 && s(a2, e3) ? r.push({ x: a2, y: e3 }) : t2 <= 12 && c(a2, e3) && i.push({ x: a2, y: e3 });
+        t2 >= 200 && s2(a2, e3) ? r.push({ x: a2, y: e3 }) : t2 <= 12 && c(a2, e3) && i.push({ x: a2, y: e3 });
       }
-    let l2 = Math.max(1, Math.round(t / 2)), u = [
+    let l = Math.max(1, Math.round(t / 2)), u = [
       [-1, 0],
       [1, 0],
       [0, -1],
       [0, 1]
     ];
-    for (let e3 = 1; e3 < n.height - 1; e3 += l2)
-      for (let t2 = 1; t2 < n.width - 1; t2 += l2)
+    for (let e3 = 1; e3 < n.height - 1; e3 += l)
+      for (let t2 = 1; t2 < n.width - 1; t2 += l)
         if (!(o(t2, e3) < 200))
           for (let [r2, i2] of u) {
             if (o(t2 + r2, e3 + i2) > 12) continue;
-            let s2 = t2 + r2 * 2, c2 = e3 + i2 * 2, l3 = t2 - r2 * 2, u2 = e3 - i2 * 2;
-            if (!(s2 < 0 || c2 < 0 || s2 >= n.width || c2 >= n.height) && !(l3 < 0 || u2 < 0 || l3 >= n.width || u2 >= n.height) && !(o(l3, u2) < 200)) {
-              a.push({ inX: l3, inY: u2, outX: s2, outY: c2 });
+            let s3 = t2 + r2 * 2, c2 = e3 + i2 * 2, l2 = t2 - r2 * 2, u2 = e3 - i2 * 2;
+            if (!(s3 < 0 || c2 < 0 || s3 >= n.width || c2 >= n.height) && !(l2 < 0 || u2 < 0 || l2 >= n.width || u2 >= n.height) && !(o(l2, u2) < 200)) {
+              a.push({ inX: l2, inY: u2, outX: s3, outY: c2 });
               break;
             }
           }
@@ -1548,41 +1534,41 @@
   }
   function Al(e2, t, n, r, i) {
     let a = 0, o = 0;
-    for (let s2 of i) {
-      let i2 = e2[(r + s2.y) * t + n + s2.x];
+    for (let s3 of i) {
+      let i2 = e2[(r + s3.y) * t + n + s3.x];
       a += i2, o += i2 * i2;
     }
-    let s = a / i.length;
-    return { mean: s, std: Math.sqrt(Math.max(0, o / i.length - s * s)) };
+    let s2 = a / i.length;
+    return { mean: s2, std: Math.sqrt(Math.max(0, o / i.length - s2 * s2)) };
   }
   function jl(e2, t, n, r, i = false) {
     if (!t.shapedAlpha) return null;
     let a = t.image.width, o = t.image.height;
     if (a >= e2.width || o >= e2.height) return null;
-    let s = kl(t);
-    if (s.inside.length < 24 || s.outside.length < 12 || s.boundary.length < 20) return null;
-    let c = nl(e2), l2 = Math.max(0, Math.round(n)), u = e2.width - a, d = Math.max(4, Math.round(o * 0.25)), f = i ? 0 : Math.max(0, Math.round(r - d)), p = i ? e2.height - o : Math.min(e2.height - o, Math.round(r + d));
-    if (l2 > u || f > p) return null;
-    let m = u - l2 + 1, h = p - f + 1, g = s.inside.length + s.outside.length + s.boundary.length;
+    let s2 = kl(t);
+    if (s2.inside.length < 24 || s2.outside.length < 12 || s2.boundary.length < 20) return null;
+    let c = nl(e2), l = Math.max(0, Math.round(n)), u = e2.width - a, d = Math.max(4, Math.round(o * 0.25)), f = i ? 0 : Math.max(0, Math.round(r - d)), p = i ? e2.height - o : Math.min(e2.height - o, Math.round(r + d));
+    if (l > u || f > p) return null;
+    let m = u - l + 1, h = p - f + 1, g = s2.inside.length + s2.outside.length + s2.boundary.length;
     if (m * h * g > 9e7) return null;
     let _ = new Float32Array(m * h);
     _.fill(-1 / 0);
     let v = -1, y = -1 / 0, b = 0, x = 0, S = 0, C = 0;
     for (let t2 = f; t2 <= p; t2 += 1)
-      for (let n2 = l2; n2 <= u; n2 += 1) {
-        let r2 = Al(c, e2.width, n2, t2, s.inside), i2 = Al(c, e2.width, n2, t2, s.outside), u2 = Math.abs(i2.mean - r2.mean) / 255, d2 = 1 - Math.min(1, r2.std / 40), p2 = Math.min(1, i2.std / 18);
+      for (let n2 = l; n2 <= u; n2 += 1) {
+        let r2 = Al(c, e2.width, n2, t2, s2.inside), i2 = Al(c, e2.width, n2, t2, s2.outside), u2 = Math.abs(i2.mean - r2.mean) / 255, d2 = 1 - Math.min(1, r2.std / 40), p2 = Math.min(1, i2.std / 18);
         if (u2 < 0.08 || r2.std > 46) continue;
         let h2 = Math.sign(i2.mean - r2.mean), g2 = new Int32Array(9), w2 = new Int32Array(9);
-        for (let r3 of s.boundary) {
-          let i3 = c[(t2 + r3.inY) * e2.width + n2 + r3.inX], s2 = c[(t2 + r3.outY) * e2.width + n2 + r3.outX] - i3, l3 = Math.min(2, Math.floor(r3.inX / a * 3)) + Math.min(2, Math.floor(r3.inY / o * 3)) * 3;
-          w2[l3] += 1, Math.abs(s2) >= 12 && Math.sign(s2) === h2 && (g2[l3] += 1);
+        for (let r3 of s2.boundary) {
+          let i3 = c[(t2 + r3.inY) * e2.width + n2 + r3.inX], s3 = c[(t2 + r3.outY) * e2.width + n2 + r3.outX] - i3, l2 = Math.min(2, Math.floor(r3.inX / a * 3)) + Math.min(2, Math.floor(r3.inY / o * 3)) * 3;
+          w2[l2] += 1, Math.abs(s3) >= 12 && Math.sign(s3) === h2 && (g2[l2] += 1);
         }
         let T2 = 1, E2 = 0;
         for (let e3 = 0; e3 < w2.length; e3 += 1) w2[e3] < 5 || (E2 += 1, T2 = Math.min(T2, g2[e3] / w2[e3]));
         if (E2 < 4) continue;
         let D2 = T2;
         if (D2 < 0.55) continue;
-        let O2 = D2 * 0.45 + u2 * 0.25 + d2 * 0.18 + p2 * 0.12, k2 = (t2 - f) * m + n2 - l2;
+        let O2 = D2 * 0.45 + u2 * 0.25 + d2 * 0.18 + p2 * 0.12, k2 = (t2 - f) * m + n2 - l;
         _[k2] = O2, b += 1, x += O2, S += O2 * O2, O2 > y && (y = O2, v = k2, C = D2);
       }
     if (v < 0) return null;
@@ -1591,7 +1577,7 @@
       Math.min(0.99, 0.42 + y * 0.38 + Math.min(0.18, E * 0.05) + Math.min(0.16, (O ?? 0) * 1.6))
     ), A = Math.min(k, 0.28 + C * 0.71);
     return !(C >= 0.92) && E < 1.1 || A < 0.5 ? null : {
-      x: l2 + v % m,
+      x: l + v % m,
       y: f + Math.floor(v / m),
       confidence: A,
       confidenceMargin: O,
@@ -1602,16 +1588,16 @@
   function Ml(e2) {
     let { width: t, height: n, data: r } = e2.image, i = [], a = (e3, n2) => r[(n2 * t + e3) * 4 + 3] >= 128;
     for (let e3 = 0; e3 < 4; e3 += 1) {
-      let r2 = e3 < 2, o = r2 ? t : n, s = r2 ? n : t, c = Math.min(36, Math.max(9, o - 2)), l2 = !r2, u = e3 === 0 || e3 === 2 ? 1 : -1;
+      let r2 = e3 < 2, o = r2 ? t : n, s2 = r2 ? n : t, c = Math.min(36, Math.max(9, o - 2)), l = !r2, u = e3 === 0 || e3 === 2 ? 1 : -1;
       for (let t2 = 0; t2 < c; t2 += 1) {
         let n2 = Math.min(o - 2, Math.max(1, 1 + Math.round((t2 + 0.5) * (o - 2) / c)));
-        for (let o2 = 0; o2 < s; o2 += 1) {
-          let d = u > 0 ? o2 : s - 1 - o2, f = r2 ? n2 : d, p = r2 ? d : n2;
+        for (let o2 = 0; o2 < s2; o2 += 1) {
+          let d = u > 0 ? o2 : s2 - 1 - o2, f = r2 ? n2 : d, p = r2 ? d : n2;
           if (a(f, p)) {
             i.push({
               x: f,
               y: p,
-              normalX: l2,
+              normalX: l,
               normalSign: u,
               bin: e3 * 3 + Math.min(2, Math.floor(t2 / c * 3))
             });
@@ -1627,13 +1613,13 @@
   }
   function Nl(e2, t, n, r, i = false, a = []) {
     if (!t.shapedAlpha) return null;
-    let { width: o, height: s } = t.image;
-    if (o >= e2.width || s >= e2.height) return null;
-    let c = Ml(t), l2 = new Uint16Array(12);
-    for (let e3 of c) l2[e3.bin] += 1;
-    let u = Array.from(l2, (e3, t2) => ({ total: e3, bin: t2 })).filter(({ total: e3 }) => e3 >= 2).map(({ bin: e3 }) => e3), d = [0, 1, 2, 3].map((e3) => u.filter((t2) => Math.floor(t2 / 3) === e3).length);
+    let { width: o, height: s2 } = t.image;
+    if (o >= e2.width || s2 >= e2.height) return null;
+    let c = Ml(t), l = new Uint16Array(12);
+    for (let e3 of c) l[e3.bin] += 1;
+    let u = Array.from(l, (e3, t2) => ({ total: e3, bin: t2 })).filter(({ total: e3 }) => e3 >= 2).map(({ bin: e3 }) => e3), d = [0, 1, 2, 3].map((e3) => u.filter((t2) => Math.floor(t2 / 3) === e3).length);
     if (c.length < 24 || u.length < 8 || d.some((e3) => e3 < 2)) return null;
-    let f = Math.max(1, Math.min(3, Math.round(Math.min(o, s) / 48))), p = Math.max(0, Math.ceil(n)), m = e2.width - o, h = Math.max(3, Math.round(s * 0.18)), g = Math.max(0, i ? 0 : Math.floor(r - h)), _ = Math.min(e2.height - s, i ? e2.height - s : Math.ceil(r + h));
+    let f = Math.max(1, Math.min(3, Math.round(Math.min(o, s2) / 48))), p = Math.max(0, Math.ceil(n)), m = e2.width - o, h = Math.max(3, Math.round(s2 * 0.18)), g = Math.max(0, i ? 0 : Math.floor(r - h)), _ = Math.min(e2.height - s2, i ? e2.height - s2 : Math.ceil(r + h));
     if (p > m || g > _) return null;
     let v = m - p + 1, y = _ - g + 1;
     if (v * y * c.length * (f * 2 + 1) > 9e7) return null;
@@ -1650,8 +1636,8 @@
     let w = new Float32Array(v * y);
     w.fill(-1 / 0);
     let T = new Uint16Array(12), E = (t2, n2, r2, i2, a2) => {
-      let o2 = a2 ? n2 + i2 : n2, s2 = a2 ? r2 : r2 + i2;
-      return o2 < 0 || s2 < 0 || o2 >= C || s2 >= e2.height ? 0 : t2[s2 * C + o2];
+      let o2 = a2 ? n2 + i2 : n2, s3 = a2 ? r2 : r2 + i2;
+      return o2 < 0 || s3 < 0 || o2 >= C || s3 >= e2.height ? 0 : t2[s3 * C + o2];
     }, D = -1, O = -1 / 0;
     for (let e3 = g; e3 <= _; e3 += 1)
       for (let t2 = p; t2 <= m; t2 += 1) {
@@ -1659,15 +1645,15 @@
         T.fill(0);
         let n2 = 0, r2 = 0;
         for (let i3 of c) {
-          let a2 = i3.normalX ? x : S, o3 = t2 + i3.x, s3 = e3 + i3.y, c2 = 0;
-          for (let e4 = -f; e4 <= f; e4 += 1) c2 = Math.max(c2, E(a2, o3, s3, e4, i3.normalX));
-          let l3 = (f + 2) * i3.normalSign, u3 = E(a2, o3, s3, -l3, i3.normalX), d2 = E(a2, o3, s3, l3, i3.normalX);
+          let a2 = i3.normalX ? x : S, o3 = t2 + i3.x, s4 = e3 + i3.y, c2 = 0;
+          for (let e4 = -f; e4 <= f; e4 += 1) c2 = Math.max(c2, E(a2, o3, s4, e4, i3.normalX));
+          let l2 = (f + 2) * i3.normalSign, u3 = E(a2, o3, s4, -l2, i3.normalX), d2 = E(a2, o3, s4, l2, i3.normalX);
           c2 >= 56 && c2 >= Math.max(u3, d2) * 0.75 && (T[i3.bin] += 1, r2 += 1), n2 += c2 / (c2 + 64);
         }
         let i2 = r2 / c.length, o2 = 1;
-        for (let e4 = 0; e4 < l2.length; e4 += 1) l2[e4] < 2 || (o2 = Math.min(o2, T[e4] / l2[e4]));
-        let s2 = o2 * 0.6 + i2 * 0.3 + n2 / c.length * 0.1, u2 = (e3 - g) * v + t2 - p;
-        w[u2] = s2, o2 >= 0.6 && i2 >= 0.8 && s2 > O && (D = u2, O = s2);
+        for (let e4 = 0; e4 < l.length; e4 += 1) l[e4] < 2 || (o2 = Math.min(o2, T[e4] / l[e4]));
+        let s3 = o2 * 0.6 + i2 * 0.3 + n2 / c.length * 0.1, u2 = (e3 - g) * v + t2 - p;
+        w[u2] = s3, o2 >= 0.6 && i2 >= 0.8 && s3 > O && (D = u2, O = s3);
       }
     if (D < 0 || O < 0.7) return null;
     let k = rl(
@@ -1675,7 +1661,7 @@
       v,
       D,
       Math.max(f * 2 + 1, Math.round(o * 0.35)),
-      Math.max(f * 2 + 1, Math.round(s * 0.25))
+      Math.max(f * 2 + 1, Math.round(s2 * 0.25))
     ), A = k.margin == null ? void 0 : k.margin / O;
     return A != null && A < 0.035 ? null : {
       x: p + D % v,
@@ -1709,7 +1695,7 @@
         rivalCount: i.filter((t2) => Math.abs(t2.x - e3.x) > n && t2.confidence >= e3.confidence * 0.88).length
       };
     }
-    let a = r[0], o = r.filter((e3) => Math.abs(e3.x - a.x) <= n), s = r.filter((e3) => Math.abs(e3.x - a.x) > n && e3.confidence >= a.confidence * 0.88);
+    let a = r[0], o = r.filter((e3) => Math.abs(e3.x - a.x) <= n), s2 = r.filter((e3) => Math.abs(e3.x - a.x) > n && e3.confidence >= a.confidence * 0.88);
     if (o.length >= 2) {
       let e3 = o.reduce((e4, t2) => e4 + Math.max(0.01, t2.confidence), 0);
       return {
@@ -1721,10 +1707,10 @@
           method: o.map((e4) => e4.method).join(`+`),
           candidateCount: o.reduce((e4, t2) => e4 + (t2.candidateCount ?? 0), 0)
         },
-        rivalCount: s.length
+        rivalCount: s2.length
       };
     }
-    return { candidate: a, rivalCount: s.length };
+    return { candidate: a, rivalCount: s2.length };
   }
   function Rl(e2, t) {
     let n = e2.pieceRect?.width ?? Math.max(28, Math.min(64, e2.handleRect.width)), r = e2.pieceRect?.height ?? n, i = Math.max(8, Math.min(t.background.width - 1, Math.round(n * t.imageScaleX))), a = Math.max(8, Math.min(t.background.height - 1, Math.round(r * t.imageScaleY))), o = $c(i, a);
@@ -1742,25 +1728,25 @@
     let i = e2.pieceRect?.x ?? e2.backgroundRect.x, a = Math.max(
       0,
       (i - e2.backgroundRect.x) * t.imageScaleX + r.bounds.x * (e2.pieceRect && t.source === `raw-image` ? e2.pieceRect.width / Math.max(1, r.originalWidth) * t.imageScaleX : 1)
-    ), o = e2.pieceRect?.y ?? e2.backgroundRect.y, s = Math.max(
+    ), o = e2.pieceRect?.y ?? e2.backgroundRect.y, s2 = Math.max(
       0,
       (o - e2.backgroundRect.y) * t.imageScaleY + r.bounds.y * (e2.pieceRect && t.source === `raw-image` ? e2.pieceRect.height / Math.max(1, r.originalHeight) * t.imageScaleY : 1)
-    ), c = e2.pieceRect != null, l2 = t.template == null, u = [], d = a + Math.max(3, r.image.width * bgSliderState.zl);
+    ), c = e2.pieceRect != null, l = t.template == null, u = [], d = a + Math.max(3, r.image.width * bgSliderState.zl);
     if (d > t.background.width - r.image.width) return null;
     if (t.referenceBackground) {
-      let e3 = Ol(t.background, t.referenceBackground, r, d, s, !c);
+      let e3 = Ol(t.background, t.referenceBackground, r, d, s2, !c);
       e3 && u.push(e3);
     }
-    let f = jl(t.background, r, d, s, !c);
+    let f = jl(t.background, r, d, s2, !c);
     f && u.push(f);
-    let p = (e3) => e3 != null && Pl(e3) && !n.some((t2) => Math.abs(e3.x - t2.x) <= t2.radius), m = p(f) ? null : Nl(t.background, r, d, s, !c, n);
+    let p = (e3) => e3 != null && Pl(e3) && !n.some((t2) => Math.abs(e3.x - t2.x) <= t2.radius), m = p(f) ? null : Nl(t.background, r, d, s2, !c, n);
     m && u.push(m);
-    let h = r.shapedAlpha && ![f, m].some(p), g = [f, m].some(p), _ = g ? null : Dl(t.background, r, d, s, !c);
+    let h = r.shapedAlpha && ![f, m].some(p), g = [f, m].some(p), _ = g ? null : Dl(t.background, r, d, s2, !c);
     _ && u.push(_);
-    let v = Il(t.background, r, s, !c), y = l2 || g ? null : await wl(v.image, r.image, r.shapedAlpha);
+    let v = Il(t.background, r, s2, !c), y = l || g ? null : await wl(v.image, r.image, r.shapedAlpha);
     y && y.confidence >= 0.42 && y.x >= d && u.push({ ...y, y: y.y + v.offsetY, method: `opencv`, candidateCount: 1 });
     let b = (v.image.width - r.image.width + 1) * (v.image.height - r.image.height + 1) * r.image.width * r.image.height;
-    if (!l2 && !g && b > 0 && b <= 9e7) {
+    if (!l && !g && b > 0 && b <= 9e7) {
       let e3 = il(v.image, r.image, r.shapedAlpha ? 0.28 : 0.36);
       e3 && e3.x >= d && u.push({ ...e3, y: e3.y + v.offsetY, method: `ncc` });
     }
@@ -1829,10 +1815,10 @@
         errorCode: `match-ambiguous`,
         error: `图上有 ${n.rivalCount + 1} 个分数接近的候选缺口，无法确定唯一目标`
       };
-    let a = (n.x - t.cropOffsetX) / t.imageScaleX, o = e2.pieceRect, s = o && t.source === `raw-image` ? n.templateOffsetX / Math.max(1, n.templateOriginalWidth) * o.width : n.templateOffsetX / t.imageScaleX, c = o ? o.x - e2.backgroundRect.x + s - t.cropOffsetPieceX / t.imageScaleX : 0, l2 = o && t.source === `raw-image` ? n.templateWidth / Math.max(1, n.templateOriginalWidth) * o.width : n.templateWidth / t.imageScaleX, u = a - c, d = e2.backgroundRect.width - (o?.width ?? l2), f = e2.trackRect.width - e2.handleRect.width, p = e2.trackRect.x + e2.trackRect.width - (e2.handleRect.x + e2.handleRect.width);
+    let a = (n.x - t.cropOffsetX) / t.imageScaleX, o = e2.pieceRect, s2 = o && t.source === `raw-image` ? n.templateOffsetX / Math.max(1, n.templateOriginalWidth) * o.width : n.templateOffsetX / t.imageScaleX, c = o ? o.x - e2.backgroundRect.x + s2 - t.cropOffsetPieceX / t.imageScaleX : 0, l = o && t.source === `raw-image` ? n.templateWidth / Math.max(1, n.templateOriginalWidth) * o.width : n.templateWidth / t.imageScaleX, u = a - c, d = e2.backgroundRect.width - (o?.width ?? l), f = e2.trackRect.width - e2.handleRect.width, p = e2.trackRect.x + e2.trackRect.width - (e2.handleRect.x + e2.handleRect.width);
     if (d < 20 || f < 20 || p < 2)
       return { ok: false, errorCode: `invalid-geometry`, error: `滑块或拼图块没有有效行程` };
-    if (u <= 1 || u > d + Math.max(3, l2 * 0.15))
+    if (u <= 1 || u > d + Math.max(3, l * 0.15))
       return {
         ok: false,
         errorCode: `distance-out-of-range`,
@@ -1879,13 +1865,13 @@
   }
   function Xl(e2, t, n, r = bgSliderState.Kl) {
     let i = new Uint8Array(e2.length), a = [], o = [];
-    for (let s = 0; s < e2.length; s += 1) {
-      if (!e2[s] || i[s]) continue;
-      o.length = 0, o.push(s), i[s] = 1;
-      let c = t, l2 = n, u = -1, d = -1, f = 0;
+    for (let s2 = 0; s2 < e2.length; s2 += 1) {
+      if (!e2[s2] || i[s2]) continue;
+      o.length = 0, o.push(s2), i[s2] = 1;
+      let c = t, l = n, u = -1, d = -1, f = 0;
       for (; o.length > 0; ) {
-        let r2 = o.pop(), a2 = r2 % t, s2 = (r2 - a2) / t;
-        if (f += 1, a2 < c && (c = a2), s2 < l2 && (l2 = s2), a2 > u && (u = a2), s2 > d && (d = s2), a2 > 0) {
+        let r2 = o.pop(), a2 = r2 % t, s3 = (r2 - a2) / t;
+        if (f += 1, a2 < c && (c = a2), s3 < l && (l = s3), a2 > u && (u = a2), s3 > d && (d = s3), a2 > 0) {
           let t2 = r2 - 1;
           e2[t2] && !i[t2] && (i[t2] = 1, o.push(t2));
         }
@@ -1893,16 +1879,16 @@
           let t2 = r2 + 1;
           e2[t2] && !i[t2] && (i[t2] = 1, o.push(t2));
         }
-        if (s2 > 0) {
+        if (s3 > 0) {
           let n2 = r2 - t;
           e2[n2] && !i[n2] && (i[n2] = 1, o.push(n2));
         }
-        if (s2 + 1 < n) {
+        if (s3 + 1 < n) {
           let n2 = r2 + t;
           e2[n2] && !i[n2] && (i[n2] = 1, o.push(n2));
         }
       }
-      f >= r && a.push({ x: c, y: l2, width: u - c + 1, height: d - l2 + 1, area: f });
+      f >= r && a.push({ x: c, y: l, width: u - c + 1, height: d - l + 1, area: f });
     }
     return a.sort((e3, t2) => t2.area - e3.area);
   }
@@ -1913,11 +1899,11 @@
     if (!Number.isFinite(i) || i <= 0) return { ok: false, reason: `截图像素比无效` };
     let o = Yl(t, n);
     if (!o) return { ok: false, reason: `两张截图尺寸不一致` };
-    let s = Math.max(0, Math.floor(a.x)), c = Math.max(0, Math.floor(a.y)), l2 = Math.min(t.width, Math.ceil(a.x + a.width)), u = Math.min(t.height, Math.ceil(a.y + a.height));
-    if (l2 - s < 20 || u - c < 20) return { ok: false, reason: `背景图区域过小` };
+    let s2 = Math.max(0, Math.floor(a.x)), c = Math.max(0, Math.floor(a.y)), l = Math.min(t.width, Math.ceil(a.x + a.width)), u = Math.min(t.height, Math.ceil(a.y + a.height));
+    if (l - s2 < 20 || u - c < 20) return { ok: false, reason: `背景图区域过小` };
     for (let e3 = 0; e3 < t.height; e3 += 1) {
       let n2 = e3 >= c && e3 < u;
-      for (let r2 = 0; r2 < t.width; r2 += 1) (!n2 || r2 < s || r2 >= l2) && (o[e3 * t.width + r2] = 0);
+      for (let r2 = 0; r2 < t.width; r2 += 1) (!n2 || r2 < s2 || r2 >= l) && (o[e3 * t.width + r2] = 0);
     }
     let d = Xl(o, t.width, t.height);
     if (d.length === 0)
@@ -1939,10 +1925,10 @@
     let b = Jl(h.width, h.height), x = 0;
     for (let e3 = 0; e3 < h.height; e3 += 1)
       for (let r2 = 0; r2 < h.width; r2 += 1) {
-        let i2 = h.x + r2, a2 = h.y + e3, s2 = (e3 * h.width + r2) * 4;
+        let i2 = h.x + r2, a2 = h.y + e3, s3 = (e3 * h.width + r2) * 4;
         if (i2 < 0 || a2 < 0 || i2 >= n.width || a2 >= n.height) continue;
-        let c2 = (a2 * n.width + i2) * 4, l3 = o[a2 * t.width + i2] === 1;
-        b.data[s2] = n.data[c2], b.data[s2 + 1] = n.data[c2 + 1], b.data[s2 + 2] = n.data[c2 + 2], b.data[s2 + 3] = l3 ? 255 : 0, l3 && (x += 1);
+        let c2 = (a2 * n.width + i2) * 4, l2 = o[a2 * t.width + i2] === 1;
+        b.data[s3] = n.data[c2], b.data[s3 + 1] = n.data[c2 + 1], b.data[s3 + 2] = n.data[c2 + 2], b.data[s3 + 3] = l2 ? 255 : 0, l2 && (x += 1);
       }
     return x / Math.max(1, h.width * h.height) < 0.2 ? { ok: false, reason: `差分出的碎片形状过于稀疏，无法作为模板` } : {
       ok: true,
@@ -1967,27 +1953,27 @@
         { dx: 0, delayMs: 20 },
         { dx: 0, delayMs: 20 }
       ];
-    let r = Math.min(e2, n), i = Ql(14 + Math.round(r / 45) + Math.round(t() * 3), 14, 23), a = r >= 45 ? 3 : 2, o = i - a, s = r * (r >= 45 ? 0.965 : 0.93), c = [], l2 = 0;
+    let r = Math.min(e2, n), i = Ql(14 + Math.round(r / 45) + Math.round(t() * 3), 14, 23), a = r >= 45 ? 3 : 2, o = i - a, s2 = r * (r >= 45 ? 0.965 : 0.93), c = [], l = 0;
     for (let e3 = 1; e3 <= o; e3 += 1) {
-      let n2 = e3 / o, r2 = n2 < 0.5 ? 4 * n2 ** 3 : 1 - (-2 * n2 + 2) ** 3 / 2, i2 = Math.min(s, Math.max(l2, Math.round(s * r2)));
+      let n2 = e3 / o, r2 = n2 < 0.5 ? 4 * n2 ** 3 : 1 - (-2 * n2 + 2) ** 3 / 2, i2 = Math.min(s2, Math.max(l, Math.round(s2 * r2)));
       c.push({
-        dx: i2 - l2,
+        dx: i2 - l,
         delayMs: n2 < 0.7 ? 14 + Math.round(t() * 14) : 22 + Math.round(t() * 24)
-      }), l2 = i2;
+      }), l = i2;
     }
     for (let e3 = 1; e3 <= a; e3 += 1) {
-      let n2 = r - l2, i2 = e3 === a ? n2 : n2 * 0.5, o2 = e3 === a ? r : l2 + i2;
-      c.push({ dx: o2 - l2, delayMs: 34 + e3 * 12 + Math.round(t() * 26) }), l2 = o2;
+      let n2 = r - l, i2 = e3 === a ? n2 : n2 * 0.5, o2 = e3 === a ? r : l + i2;
+      c.push({ dx: o2 - l, delayMs: 34 + e3 * 12 + Math.round(t() * 26) }), l = o2;
     }
     let u = c.reduce((e3, t2) => e3 + t2.dx, 0);
     return c[c.length - 1].dx += r - u, c;
   }
   function eu(e2, t, n, r, i, a = Math.random) {
-    let o = [], s = e2, c = (a() - 0.5) * 2.4, l2 = Ql(e2 + n.reduce((e3, t2) => e3 + t2.dx, 0), 1, r - 1), u = Ql(e2, 1, r - 1);
+    let o = [], s2 = e2, c = (a() - 0.5) * 2.4, l = Ql(e2 + n.reduce((e3, t2) => e3 + t2.dx, 0), 1, r - 1), u = Ql(e2, 1, r - 1);
     for (let e3 = 0; e3 < n.length; e3 += 1) {
       let d2 = n[e3];
-      s += d2.dx;
-      let f = (e3 + 1) / n.length, p = 1 - f, m = e3 === n.length - 1 ? 0 : (a() - 0.5) * 1.5 * p, h = t + Math.sin(f * Math.PI) * c + m, g = Math.min(l2, Math.max(u, Math.round(Ql(s, 1, r - 1))));
+      s2 += d2.dx;
+      let f = (e3 + 1) / n.length, p = 1 - f, m = e3 === n.length - 1 ? 0 : (a() - 0.5) * 1.5 * p, h = t + Math.sin(f * Math.PI) * c + m, g = Math.min(l, Math.max(u, Math.round(Ql(s2, 1, r - 1))));
       o.push({ x: g, y: Math.round(Ql(h, 1, i - 1)), delayMs: d2.delayMs }), u = g;
     }
     let d = o[o.length - 1];
@@ -2006,16 +1992,16 @@
     return i;
   }
   function iu(e2, t, n, r, i, a, o) {
-    let s = {
+    let s2 = {
       image: n,
       originalWidth: n.width,
       originalHeight: n.height,
       bounds: { x: 0, y: 0, width: n.width, height: n.height },
       shapedAlpha: true
-    }, c = (e3) => Math.abs(e3 - r) >= n.width * 0.5 && !o.some((t2) => Math.abs(e3 - t2) < n.width / 3), l2 = jl(e2, s, 0, a);
-    if (l2 && Pl(l2) && c(l2.x))
-      return { x: l2.x, confidence: l2.confidence, method: `measured+silhouette` };
-    let u = Nl(e2, s, 0, a, false, [
+    }, c = (e3) => Math.abs(e3 - r) >= n.width * 0.5 && !o.some((t2) => Math.abs(e3 - t2) < n.width / 3), l = jl(e2, s2, 0, a);
+    if (l && Pl(l) && c(l.x))
+      return { x: l.x, confidence: l.confidence, method: `measured+silhouette` };
+    let u = Nl(e2, s2, 0, a, false, [
       { x: r, radius: Math.max(6, n.width * 0.5) },
       ...o.map((e3) => ({ x: e3, radius: Math.max(6, n.width / 3) }))
     ]);
@@ -2024,14 +2010,14 @@
     let d = Math.max(0, Math.ceil(i + n.width)), f = Math.max(3, Math.round(n.height * 0.12)), p = Math.max(0, Math.floor(a - f)), m = Math.min(t.height, Math.ceil(a + n.height + f)), h = t.width - d, g = m - p;
     if (h < n.width || g < n.height) return null;
     let _ = (h - n.width + 1) * (g - n.height + 1) * n.width * n.height;
-    if (_ <= 0 || _ > 12e7 || !Fl(s)) return null;
+    if (_ <= 0 || _ > 12e7 || !Fl(s2)) return null;
     let v = il(ou(t, d, p, h, g), n, 0.72);
     if (!v || v.confidenceMargin == null || v.confidenceMargin < 0.035) return null;
     let y = v.x + d;
     return o.some((e3) => Math.abs(y - e3) < n.width / 3) ? null : { x: y, confidence: v.confidence, method: `measured+ncc` };
   }
   async function au(e2, t, n, r, i) {
-    let a = t.handleRect.x + t.handleRect.width / 2, o = t.handleRect.y + t.handleRect.height / 2, s = nu(t), c = t.trackRect.x + t.trackRect.width - (t.handleRect.x + t.handleRect.width), l2 = await bgPlatformState.Jc(
+    let a = t.handleRect.x + t.handleRect.width / 2, o = t.handleRect.y + t.handleRect.height / 2, s2 = nu(t), c = t.trackRect.x + t.trackRect.width - (t.handleRect.x + t.handleRect.width), l = await bgPlatformState.Jc(
       e2,
       {
         startX: a,
@@ -2044,15 +2030,15 @@
       r
     );
     try {
-      let e3 = l2.current, i2 = await ul(await l2.screenshot()), a2 = i2.width / t.viewportWidth, o2 = i2.height / t.viewportHeight;
+      let e3 = l.current, i2 = await ul(await l.screenshot()), a2 = i2.width / t.viewportWidth, o2 = i2.height / t.viewportHeight;
       if (![a2, o2].every((e4) => Number.isFinite(e4) && e4 >= 0.25 && e4 <= 8))
         return {
           solved: false,
           errorCode: `image-unavailable`,
           error: `无法建立截图与页面坐标的比例`
         };
-      await l2.moveBy(ru(e3.x, e3.y, s, r)), await new Promise((e4) => setTimeout(e4, 110));
-      let u = l2.current, d = await ul(await l2.screenshot()), f = Zl({
+      await l.moveBy(ru(e3.x, e3.y, s2, r)), await new Promise((e4) => setTimeout(e4, 110));
+      let u = l.current, d = await ul(await l.screenshot()), f = Zl({
         before: i2,
         after: d,
         handleDeltaCss: u.x - e3.x,
@@ -2097,7 +2083,7 @@
         conversionRatio: Math.round(p.measuredRatio * 1e3) / 1e3,
         correctionPx: C,
         candidateCount: 1,
-        probeDistance: Math.round(s * 10) / 10,
+        probeDistance: Math.round(s2 * 10) / 10,
         measuredRatio: Math.round(p.measuredRatio * 1e3) / 1e3,
         cropOffsetX: Math.round(g * 100) / 100
       };
@@ -2112,9 +2098,9 @@
         };
       if (w > 0.5) {
         let n2 = $l(w, r, c - (u.x - e3.x));
-        await l2.moveBy(eu(u.x, u.y, n2, t.viewportWidth, t.viewportHeight, r));
+        await l.moveBy(eu(u.x, u.y, n2, t.viewportWidth, t.viewportHeight, r));
       }
-      return await l2.release(), {
+      return await l.release(), {
         solved: true,
         gapX: Math.round((b.x - g) / a2 * 10) / 10,
         distance: Math.round(T * 100) / 100,
@@ -2123,23 +2109,23 @@
         diagnostics: E
       };
     } finally {
-      await l2.release().catch(() => {
+      await l.release().catch(() => {
       });
     }
   }
   function ou(e2, t, n, r, i) {
-    let a = Math.max(1, r), o = Math.max(1, i), s = { width: a, height: o, data: new Uint8ClampedArray(a * o * 4) };
+    let a = Math.max(1, r), o = Math.max(1, i), s2 = { width: a, height: o, data: new Uint8ClampedArray(a * o * 4) };
     for (let r2 = 0; r2 < o; r2 += 1) {
       let i2 = n + r2;
       if (!(i2 < 0 || i2 >= e2.height))
         for (let n2 = 0; n2 < a; n2 += 1) {
           let o2 = t + n2;
           if (o2 < 0 || o2 >= e2.width) continue;
-          let c = (i2 * e2.width + o2) * 4, l2 = (r2 * a + n2) * 4;
-          s.data[l2] = e2.data[c], s.data[l2 + 1] = e2.data[c + 1], s.data[l2 + 2] = e2.data[c + 2], s.data[l2 + 3] = e2.data[c + 3];
+          let c = (i2 * e2.width + o2) * 4, l = (r2 * a + n2) * 4;
+          s2.data[l] = e2.data[c], s2.data[l + 1] = e2.data[c + 1], s2.data[l + 2] = e2.data[c + 2], s2.data[l + 3] = e2.data[c + 3];
         }
     }
-    return s;
+    return s2;
   }
   async function su(e2, t, n, r, i) {
     let a = Ul(t);
@@ -2166,26 +2152,26 @@
         errorCode: `invalid-geometry`,
         error: `页面上识别出的「拼图块」是纯色填充，更像缺口本身，无法确定拖动起点`
       };
-    let s = (n.excludedGapX ?? []).filter((e3) => Number.isFinite(e3)).map((e3) => ({
+    let s2 = (n.excludedGapX ?? []).filter((e3) => Number.isFinite(e3)).map((e3) => ({
       x: e3 * o.imageScaleX + o.cropOffsetX,
       radius: Math.max(6, (o.template?.image.width ?? 40) / 3)
-    })), c = await Bl(t, o, s);
+    })), c = await Bl(t, o, s2);
     if (!c)
       return {
         solved: false,
         errorCode: `match-not-found`,
-        error: s.length ? `排除 ${s.length} 个已失败位置后，没有找到置信度足够且唯一的滑块缺口` : `没有找到置信度足够且唯一的滑块缺口`
+        error: s2.length ? `排除 ${s2.length} 个已失败位置后，没有找到置信度足够且唯一的滑块缺口` : `没有找到置信度足够且唯一的滑块缺口`
       };
-    let l2 = Gl(t, o, c, n.correctionPx);
-    if (!l2.ok)
+    let l = Gl(t, o, c, n.correctionPx);
+    if (!l.ok)
       return {
         solved: false,
-        errorCode: l2.errorCode,
-        error: l2.error,
+        errorCode: l.errorCode,
+        error: l.error,
         method: c.method,
         confidence: c.confidence
       };
-    let { plan: u } = l2, d = t.trackRect.x + t.trackRect.width - (t.handleRect.x + t.handleRect.width), f = $l(u.distance, r, Math.max(u.distance, d - 1)), p = t.handleRect.x + t.handleRect.width / 2, m = t.handleRect.y + t.handleRect.height / 2, h = eu(p, m, f, t.viewportWidth, t.viewportHeight, r);
+    let { plan: u } = l, d = t.trackRect.x + t.trackRect.width - (t.handleRect.x + t.handleRect.width), f = $l(u.distance, r, Math.max(u.distance, d - 1)), p = t.handleRect.x + t.handleRect.width / 2, m = t.handleRect.y + t.handleRect.height / 2, h = eu(p, m, f, t.viewportWidth, t.viewportHeight, r);
     try {
       await bgPlatformState.qc(
         e2,
@@ -2222,9 +2208,9 @@
     };
   }
   function cu(e2, t, n = { attempt: 1 }, r = Math.random, i) {
-    let a = typeof n == `function` ? { attempt: 1 } : n, o = typeof n == `function` ? n : r, s = bgSliderState.tu.get(e2);
-    if (s)
-      return s.challengeKey === t.challengeKey ? s.promise : Promise.resolve({
+    let a = typeof n == `function` ? { attempt: 1 } : n, o = typeof n == `function` ? n : r, s2 = bgSliderState.tu.get(e2);
+    if (s2)
+      return s2.challengeKey === t.challengeKey ? s2.promise : Promise.resolve({
         solved: false,
         errorCode: `busy`,
         error: `当前标签页已有滑块识别任务在执行`
@@ -2309,19 +2295,19 @@
       feature: { sliderFrame: { ...hu(i), runId: i.runId, deadline: i.deadline - 3e3 } }
     }) : { ok: false, error: `验证码助手已连接` } : t.frameId !== i.frameId || i.documentId && t.documentId !== i.documentId ? { ok: false, error: `验证码文档已重建，旧助手不能继续操作` } : (e2.steps.length >= i.steps.length && (i.steps = e2.steps.slice(0, 160).map((e3) => String(e3).slice(0, 1500))), e2.result && (i.result = e2.result, i.state = `finished`), { ok: true });
   }
-  async function _u(e2, t, n) {
+  async function getActiveSliderFrameContext(sender, runId, frameSessionId) {
     mu();
-    let r = n ? bgSliderState.fu.get(n) : void 0;
-    if (!r || r.state !== `running` || r.runId !== t || r.tabId !== e2.tab?.id || r.frameId !== e2.frameId || e2.url !== r.frameUrl || r.documentId && e2.documentId !== r.documentId)
+    let frameSession = frameSessionId ? bgSliderState.fu.get(frameSessionId) : void 0;
+    if (!frameSession || frameSession.state !== `running` || frameSession.runId !== runId || frameSession.tabId !== sender.tab?.id || frameSession.frameId !== sender.frameId || sender.url !== frameSession.frameUrl || frameSession.documentId && sender.documentId !== frameSession.documentId)
       throw Error(`验证码 iframe 没有有效的本轮拖动会话`);
-    let i = await bgCheckinState.V.get(r.tabId), a = await chrome.tabs.get(r.tabId);
-    if (!i || i.runId !== t || !bgCheckinState.ut(i, a.url))
-      throw pu(r), Error(`签到任务已结束或主页面已离开本站`);
+    let activeTask = await bgCheckinState.V.get(frameSession.tabId), activeTab = await chrome.tabs.get(frameSession.tabId);
+    if (!activeTask || activeTask.runId !== runId || !bgCheckinState.ut(activeTask, activeTab.url))
+      throw pu(frameSession), Error(`签到任务已结束或主页面已离开本站`);
     return {
-      frameId: r.frameId,
-      documentId: r.documentId,
-      frameToken: r.frameToken,
-      frameUrl: r.frameUrl
+      frameId: frameSession.frameId,
+      documentId: frameSession.documentId,
+      frameToken: frameSession.frameToken,
+      frameUrl: frameSession.frameUrl
     };
   }
   async function vu(e2, t, n, r) {
@@ -2331,7 +2317,7 @@
         x: (i.x + i.width * e3) / t.viewportWidth,
         y: (i.y + i.height * e3) / t.viewportHeight
       }))
-    ]), s = bgPlatformState.oc(o, t.viewportWidth, t.viewportHeight), c = (e3) => bgPlatformState.sc(e3, o, s), l2 = await cu(
+    ]), s2 = bgPlatformState.calculateViewportScale(o, t.viewportWidth, t.viewportHeight), c = (e3) => bgPlatformState.mapRectangleToFrameScreenshot(e3, o, s2), l = await cu(
       e2,
       {
         ...t,
@@ -2347,33 +2333,35 @@
       },
       {
         ...n,
-        correctionPx: n.correctionPx == null ? void 0 : n.correctionPx * s.x,
-        excludedGapX: n.excludedGapX?.map((e3) => e3 * s.x)
+        correctionPx: n.correctionPx == null ? void 0 : n.correctionPx * s2.x,
+        excludedGapX: n.excludedGapX?.map((e3) => e3 * s2.x)
       },
       Math.random,
       r
     );
     return {
-      ...l2,
-      gapX: l2.gapX == null ? void 0 : l2.gapX / s.x,
-      distance: l2.distance == null ? void 0 : l2.distance / s.x,
-      diagnostics: l2.diagnostics ? {
-        ...l2.diagnostics,
-        imageScaleX: l2.diagnostics.imageScaleX * s.x,
-        imageScaleY: l2.diagnostics.imageScaleY * s.y,
-        handleRange: l2.diagnostics.handleRange / s.x,
-        pieceRange: l2.diagnostics.pieceRange / s.x,
-        correctionPx: l2.diagnostics.correctionPx / s.x,
-        probeDistance: l2.diagnostics.probeDistance == null ? void 0 : l2.diagnostics.probeDistance / s.x
+      ...l,
+      gapX: l.gapX == null ? void 0 : l.gapX / s2.x,
+      distance: l.distance == null ? void 0 : l.distance / s2.x,
+      diagnostics: l.diagnostics ? {
+        ...l.diagnostics,
+        imageScaleX: l.diagnostics.imageScaleX * s2.x,
+        imageScaleY: l.diagnostics.imageScaleY * s2.y,
+        handleRange: l.diagnostics.handleRange / s2.x,
+        pieceRange: l.diagnostics.pieceRange / s2.x,
+        correctionPx: l.diagnostics.correctionPx / s2.x,
+        probeDistance: l.diagnostics.probeDistance == null ? void 0 : l.diagnostics.probeDistance / s2.x
       } : void 0
     };
   }
-  function yu(e2) {
-    let t = e2.toLowerCase();
-    if (t === `localhost` || t.includes(`:`) || /^\d+(?:\.\d+){3}$/.test(t)) return [t];
-    let n = t.split(`.`).filter(Boolean), r = [];
-    for (let e3 = 0; e3 < Math.max(1, n.length - 1); e3 += 1) r.push(n.slice(e3).join(`.`));
-    return r;
+  function getCookieDomainCandidates(hostname) {
+    let normalizedHostname = hostname.toLowerCase();
+    if (normalizedHostname === `localhost` || normalizedHostname.includes(`:`) || /^\d+(?:\.\d+){3}$/.test(normalizedHostname))
+      return [normalizedHostname];
+    let hostnameLabels = normalizedHostname.split(`.`).filter(Boolean), domainCandidates = [];
+    for (let startIndex = 0; startIndex < Math.max(1, hostnameLabels.length - 1); startIndex += 1)
+      domainCandidates.push(hostnameLabels.slice(startIndex).join(`.`));
+    return domainCandidates;
   }
   Object.assign(bgSliderState, {
     $c,
@@ -2438,9 +2426,9 @@
     mu,
     hu,
     gu,
-    _u,
+    getActiveSliderFrameContext,
     vu,
-    yu
+    getCookieDomainCandidates
   });
   async function handleSliderMessage(e2, i) {
     switch (e2.type) {
@@ -2454,7 +2442,7 @@
         let t = i.tab?.id;
         if (t == null) return { ok: false, error: `缺少任务标签页` };
         if (i.frameId !== 0) {
-          let n2 = await _u(i, e2.runId, e2.frameSessionId);
+          let n2 = await getActiveSliderFrameContext(i, e2.runId, e2.frameSessionId);
           return { ok: true, feature: { slider: await vu(t, e2.slider, e2.options, n2) } };
         }
         let n = await bgCheckinState.V.get(t);
@@ -2732,17 +2720,17 @@
 
   // src/modules/records/service.js
   var bgRecordsState = { store: {} };
-  function Qr(e2) {
-    return Number.isNaN(e2.getTime()) ? null : { year: e2.getFullYear(), month: e2.getMonth() + 1, day: e2.getDate() };
+  function Qr(date) {
+    return Number.isNaN(date.getTime()) ? null : { year: date.getFullYear(), month: date.getMonth() + 1, day: date.getDate() };
   }
-  function $r(e2) {
-    let t = e2.replace(/[年月日]/g, `/`).replace(/[.\-]/g, `/`).match(/((?:19|20)\d{2})\s*\/\s*(\d{1,2})\s*\/\s*(\d{1,2})/);
-    if (!t) return null;
-    let n = Number(t[1]), r = Number(t[2]), i = Number(t[3]);
-    if (!Number.isInteger(r) || r < 1 || r > 12 || !Number.isInteger(i) || i < 1 || i > 31)
+  function $r(dateText) {
+    let dateMatch = dateText.replace(/[年月日]/g, `/`).replace(/[.\-]/g, `/`).match(/((?:19|20)\d{2})\s*\/\s*(\d{1,2})\s*\/\s*(\d{1,2})/);
+    if (!dateMatch) return null;
+    let year = Number(dateMatch[1]), month = Number(dateMatch[2]), day = Number(dateMatch[3]);
+    if (!Number.isInteger(month) || month < 1 || month > 12 || !Number.isInteger(day) || day < 1 || day > 31)
       return null;
-    let a = new Date(n, r - 1, i);
-    return a.getFullYear() !== n || a.getMonth() + 1 !== r || a.getDate() !== i ? null : { year: n, month: r, day: i };
+    let parsedDate = new Date(year, month - 1, day);
+    return parsedDate.getFullYear() !== year || parsedDate.getMonth() + 1 !== month || parsedDate.getDate() !== day ? null : { year, month, day };
   }
   function ei(e2, t = /* @__PURE__ */ new Date()) {
     if (!e2) return null;
@@ -2752,33 +2740,34 @@
     for (let t2 = 0; t2 < r.length; t2 += 1) {
       let i = r[t2];
       if (!i) continue;
-      let a = i.index ?? 0, o = r[t2 + 1]?.index ?? e2.length, s = e2.slice(a, o), c = s.match(/[+＋]\s*(\d[\d,]*(?:\.\d+)?)/);
+      let a = i.index ?? 0, o = r[t2 + 1]?.index ?? e2.length, s2 = e2.slice(a, o), c = s2.match(/[+＋]\s*(\d[\d,]*(?:\.\d+)?)/);
       if (!c?.[1]) continue;
-      let l2 = ii(c[1]);
-      if (l2 == null || l2 <= 0) continue;
-      let u = s.match(bgRecordsState.Zr);
+      let l = ii(c[1]);
+      if (l == null || l <= 0) continue;
+      let u = s2.match(bgRecordsState.Zr);
       if (!u) continue;
       let d = $r(u[0]);
       if (d && d.year === n.year && d.month === n.month && d.day === n.day)
-        return { reward: l2, symbol: `积分` };
+        return { reward: l, symbol: `积分` };
     }
     return null;
   }
-  function ii(e2) {
-    if (e2.includes(`,`)) {
-      if (!/^-?\d{1,3}(?:,\d{3})+(?:\.\d+)?$/.test(e2)) return null;
-      e2 = e2.replace(/,/g, ``);
+  function ii(numericText) {
+    if (numericText.includes(`,`)) {
+      if (!/^-?\d{1,3}(?:,\d{3})+(?:\.\d+)?$/.test(numericText)) return null;
+      numericText = numericText.replace(/,/g, ``);
     }
-    let t = Number(e2);
-    return Number.isFinite(t) ? t : null;
+    let numericValue = Number(numericText);
+    return Number.isFinite(numericValue) ? numericValue : null;
   }
   function ai(e2, t) {
     if (!t) return e2;
     let n = e2 != null && Math.abs(t.reward - e2.reward) <= bgRecordsState.bi, r = t.symbol ?? (n ? e2?.symbol : void 0);
     return { reward: t.reward, ...r ? { symbol: r } : {} };
   }
-  function oi(e2) {
-    if (e2) return e2 === `¥` || e2 === `￥` ? e2 : /^(?:cny|rmb)$/i.test(e2) ? `¥` : `$`;
+  function oi(currencyCode) {
+    if (currencyCode)
+      return currencyCode === `¥` || currencyCode === `￥` ? currencyCode : /^(?:cny|rmb)$/i.test(currencyCode) ? `¥` : `$`;
   }
   function si(e2) {
     let t = e2.trim().match(/^(\d[\d,]*(?:\.\d+)?)\s*积分$/i);
@@ -2862,13 +2851,13 @@
       }
       let o = Number(a);
       if (!Number.isFinite(o)) continue;
-      let s = t && t > 0 ? t : 1, c = oi(r2?.[1] ?? r2?.[2]);
-      return { quota: o * s, usedQuota: 0, ...c ? { symbol: c } : {} };
+      let s2 = t && t > 0 ? t : 1, c = oi(r2?.[1] ?? r2?.[2]);
+      return { quota: o * s2, usedQuota: 0, ...c ? { symbol: c } : {} };
     }
     return null;
   }
-  function pi(e2) {
-    return typeof e2 == `number` && Number.isFinite(e2) ? e2 : typeof e2 == `string` && e2.trim() !== `` && Number.isFinite(Number(e2)) ? Number(e2) : null;
+  function pi(value) {
+    return typeof value == `number` && Number.isFinite(value) ? value : typeof value == `string` && value.trim() !== `` && Number.isFinite(Number(value)) ? Number(value) : null;
   }
   function mi(e2) {
     if (!e2 || typeof e2 != `object`) return null;
@@ -2880,8 +2869,8 @@
     if (i != null) return { quota: i, usedQuota: r(n.used_quota) ?? r(n.usedQuota) ?? 0 };
     let a = r(n.free_balance) ?? r(n.freeBalance), o = r(n.paid_balance) ?? r(n.paidBalance) ?? (a == null ? null : r(n.balance));
     if (a != null || o != null) return { quota: (a ?? 0) + (o ?? 0), usedQuota: 0 };
-    let s = r(n.balance);
-    return s == null ? null : { quota: s, usedQuota: 0 };
+    let s2 = r(n.balance);
+    return s2 == null ? null : { quota: s2, usedQuota: 0 };
   }
   function hi(e2) {
     if (!e2 || typeof e2 != `object`) return null;
@@ -2943,14 +2932,14 @@
         break;
       }
     }
-    let o = i?.url ?? ``, s = (() => {
+    let o = i?.url ?? ``, s2 = (() => {
       try {
         return !!o && new URL(o, location.href).origin === location.origin;
       } catch {
         return false;
       }
     })();
-    if (i && s) {
+    if (i && s2) {
       let e3 = `__aahBootstrapToken`, t2 = (() => {
         try {
           let t3 = window[e3];
@@ -3034,16 +3023,16 @@
         if (!i3.ok) return null;
         let a2 = i3.headers.get(`content-type`)?.toLowerCase() ?? ``;
         if (!a2.includes(`cbor`) && !a2.includes(`json`)) return null;
-        let o2 = new Uint8Array(await i3.arrayBuffer()), s2 = ``;
+        let o2 = new Uint8Array(await i3.arrayBuffer()), s3 = ``;
         for (let e5 = 0; e5 < o2.length; e5 += 32768)
-          s2 += String.fromCharCode(...o2.subarray(e5, e5 + 32768));
-        return { url: r.url, contentType: a2, base64: btoa(s2) };
+          s3 += String.fromCharCode(...o2.subarray(e5, e5 + 32768));
+        return { url: r.url, contentType: a2, base64: btoa(s3) };
       } catch {
         return null;
       } finally {
         clearTimeout(i2);
       }
-    })(), l2 = await Promise.all(
+    })(), l = await Promise.all(
       e2.map(async (e3) => {
         let t2 = new AbortController(), n2 = setTimeout(() => t2.abort(), 4e3);
         try {
@@ -3081,7 +3070,7 @@
         } catch {
         }
     }
-    return { payloads: l2.filter((e3) => !!e3), crossOrigin: await c, bodyText: u };
+    return { payloads: l.filter((e3) => !!e3), crossOrigin: await c, bodyText: u };
   }
   function Di(e2) {
     return {
@@ -3092,8 +3081,8 @@
       source: e2.source ?? `api`
     };
   }
-  function Oi(e2) {
-    return bgPlatformState.Ci(new Date(e2));
+  function Oi(timestamp) {
+    return bgPlatformState.formatLocalDate(new Date(timestamp));
   }
   function ki(e2, t, n = bgRecordsState.Ei) {
     if (!e2 || !Number.isFinite(t) || !Number.isFinite(n) || n < 0) return;
@@ -3123,15 +3112,15 @@
       let t2 = Di(e2);
       r[Oi(t2.at)] = { first: t2, latest: t2 };
     }
-    let i = Di(t), a = Oi(i.at), o = r[a] ?? {}, s = !o.first || i.at < o.first.at ? i : o.first, c = !o.latest || i.at >= o.latest.at ? i : o.latest;
-    return r[a] = { ...o, first: s, latest: c }, Ai(r, n);
+    let i = Di(t), a = Oi(i.at), o = r[a] ?? {}, s2 = !o.first || i.at < o.first.at ? i : o.first, c = !o.latest || i.at >= o.latest.at ? i : o.latest;
+    return r[a] = { ...o, first: s2, latest: c }, Ai(r, n);
   }
   function Mi(e2, t, n, r, i = 90, a) {
-    let o = e2?.[t], s = a ?? (o?.checkinReward === n ? o.checkinRewardSymbol : void 0), c = { ...o ?? {}, checkinReward: n, checkinRewardAt: r };
-    return s ? c.checkinRewardSymbol = s : delete c.checkinRewardSymbol, Ai({ ...e2 ?? {}, [t]: c }, i);
+    let o = e2?.[t], s2 = a ?? (o?.checkinReward === n ? o.checkinRewardSymbol : void 0), c = { ...o ?? {}, checkinReward: n, checkinRewardAt: r };
+    return s2 ? c.checkinRewardSymbol = s2 : delete c.checkinRewardSymbol, Ai({ ...e2 ?? {}, [t]: c }, i);
   }
-  function Ni(e2) {
-    return e2 ? `visible` : `api`;
+  function Ni(isVisibleText) {
+    return isVisibleText ? `visible` : `api`;
   }
   function Li(e2) {
     return `${e2}，未用作登录前基线；本次只能刷新余额，无法计算登录带来的额度增加量`;
@@ -3179,7 +3168,7 @@
       ...t.symbol ? { balanceSymbol: t.symbol } : {}
     };
   }
-  function ga(e2, t = bgPlatformState.Ci()) {
+  function ga(e2, t = bgPlatformState.formatLocalDate()) {
     let n = e2?.daily;
     if (!n) return null;
     let r = n[t];
@@ -3194,7 +3183,7 @@
     let a = Object.keys(n).filter((e3) => e3 < t && !!n[e3]?.latest).sort().pop(), o = a ? n[a]?.latest : void 0;
     return a && o && i.push({ metrics: ha(o, r.latest), baselineDay: a, currentDay: t, basis: `previous-day` }), i.find((e3) => e3.metrics.verdict === `rewarded`) ?? i[0] ?? null;
   }
-  function _a(e2, t, n = bgPlatformState.Ci()) {
+  function _a(e2, t, n = bgPlatformState.formatLocalDate()) {
     let r = ga(t, n), i = r?.metrics.verdict === `rewarded`, a = r?.basis === `within-day` ? `今天首次与最新余额快照` : r ? `${r.baselineDay} 与今天的余额快照` : null;
     return {
       accountId: e2,
@@ -3325,7 +3314,7 @@
             ...e2.snapshot.symbol ? { symbol: e2.snapshot.symbol } : {},
             at: e2.snapshot.at,
             source: Ni(e2.snapshot.fromVisibleText)
-          }), bgPlatformState.$(), { ok: true });
+          }), bgPlatformState.notifyStatusChanged(), { ok: true });
         });
       case `REFRESH_BALANCE`:
         return bgEntryState.Q(i) ? bgProxiesState.bh(e2.accountIds) : { ok: false, error: `仅扩展管理页可以刷新余额` };
@@ -3338,16 +3327,16 @@
           (e3) => e3.id === a.accountId
         );
         if (!o) return { ok: false, error: `账号不存在` };
-        let s = bgSitesState.Y(o.siteId, await bgPlatformState.t.get(bgPlatformState.r.sites, []));
-        if (!s) return { ok: false, error: `站点配置不存在` };
-        let c = ci(e2.bodyText, bgCheckinState.Th(s));
+        let s2 = bgSitesState.Y(o.siteId, await bgPlatformState.t.get(bgPlatformState.r.sites, []));
+        if (!s2) return { ok: false, error: `站点配置不存在` };
+        let c = ci(e2.bodyText, bgCheckinState.Th(s2));
         return c && (await bgRecordsState.store.saveCheckinReward(
           o.id,
           c.reward,
-          bgPlatformState.Ci(),
+          bgPlatformState.formatLocalDate(),
           Date.now(),
           c.symbol
-        ), bgPlatformState.$()), { ok: true };
+        ), bgPlatformState.notifyStatusChanged()), { ok: true };
       }
     }
   }
@@ -3445,8 +3434,8 @@
       case 131: {
         Object.assign(bgRecordsState.store, {
           async saveBalance(e2, n) {
-            return bgPlatformState.R(async () => {
-              let i = await bgPlatformState.t.get(bgPlatformState.r.balances, {}), a = i[e2], o = n.symbol ?? a?.symbol, s = o ? { ...n, symbol: o } : n, c = { ...a ?? {}, ...s, daily: ji(a, s) };
+            return bgPlatformState.withAppDataLock(async () => {
+              let i = await bgPlatformState.t.get(bgPlatformState.r.balances, {}), a = i[e2], o = n.symbol ?? a?.symbol, s2 = o ? { ...n, symbol: o } : n, c = { ...a ?? {}, ...s2, daily: ji(a, s2) };
               delete c.error, await bgPlatformState.t.set(bgPlatformState.r.balances, { ...i, [e2]: c });
             });
           }
@@ -3456,15 +3445,15 @@
       case 132: {
         Object.assign(bgRecordsState.store, {
           async saveCheckinReward(e2, n, i, a = Date.now(), o) {
-            return bgPlatformState.R(async () => {
-              let s = await bgPlatformState.t.get(bgPlatformState.r.balances, {}), c = s[e2], l2 = c ?? { quota: 0, usedQuota: 0, at: a, error: `余额尚未读取` }, u = o ?? (c?.checkinRewardDay === i && c.checkinReward === n ? c.checkinRewardSymbol : void 0), d = {
-                ...l2,
+            return bgPlatformState.withAppDataLock(async () => {
+              let s2 = await bgPlatformState.t.get(bgPlatformState.r.balances, {}), c = s2[e2], l = c ?? { quota: 0, usedQuota: 0, at: a, error: `余额尚未读取` }, u = o ?? (c?.checkinRewardDay === i && c.checkinReward === n ? c.checkinRewardSymbol : void 0), d = {
+                ...l,
                 checkinReward: n,
                 checkinRewardDay: i,
                 checkinRewardAt: a,
-                daily: Mi(l2.daily, i, n, a, void 0, u)
+                daily: Mi(l.daily, i, n, a, void 0, u)
               };
-              u ? d.checkinRewardSymbol = u : delete d.checkinRewardSymbol, await bgPlatformState.t.set(bgPlatformState.r.balances, { ...s, [e2]: d });
+              u ? d.checkinRewardSymbol = u : delete d.checkinRewardSymbol, await bgPlatformState.t.set(bgPlatformState.r.balances, { ...s2, [e2]: d });
             });
           }
         });
@@ -3473,7 +3462,7 @@
       case 133: {
         Object.assign(bgRecordsState.store, {
           async clearBalance(e2) {
-            return bgPlatformState.R(async () => {
+            return bgPlatformState.withAppDataLock(async () => {
               let n = await bgPlatformState.t.get(bgPlatformState.r.balances, {});
               if (!(e2 in n)) return;
               let i = { ...n };
@@ -3486,7 +3475,7 @@
       case 134: {
         Object.assign(bgRecordsState.store, {
           async saveBalanceError(e2, n) {
-            return bgPlatformState.R(async () => {
+            return bgPlatformState.withAppDataLock(async () => {
               let i = await bgPlatformState.t.get(bgPlatformState.r.balances, {}), a = i[e2];
               await bgPlatformState.t.set(bgPlatformState.r.balances, {
                 ...i,
@@ -3516,62 +3505,67 @@
 
   // src/modules/proxies/service.js
   var bgProxiesState = { store: {} };
-  function he(e2) {
-    let t = e2.trim().toLowerCase();
-    return t === `localhost` || t === `127.0.0.1` || t === `::1` || t === `[::1]`;
+  function he(hostname) {
+    let normalizedHostname = hostname.trim().toLowerCase();
+    return normalizedHostname === `localhost` || normalizedHostname === `127.0.0.1` || normalizedHostname === `::1` || normalizedHostname === `[::1]`;
   }
-  function ge(e2) {
-    let t = String(e2.scheme).trim().toLowerCase(), n = t === `socks` ? `socks5` : t === `mixed` ? `http` : t === `https` || t === `socks4` || t === `socks5` ? t : `http`;
-    return n === `https` && he(e2.host) ? `http` : n;
+  function ge(proxy) {
+    let normalizedScheme = String(proxy.scheme).trim().toLowerCase(), scheme = normalizedScheme === `socks` ? `socks5` : normalizedScheme === `mixed` ? `http` : normalizedScheme === `https` || normalizedScheme === `socks4` || normalizedScheme === `socks5` ? normalizedScheme : `http`;
+    return scheme === `https` && he(proxy.host) ? `http` : scheme;
   }
-  function _e(e2) {
-    let t = ge(e2), n = String(e2.host).trim().replace(/^\[|\]$/g, ``), r = Number(e2.port);
-    return t === e2.scheme && n === e2.host && r === e2.port ? e2 : { ...e2, scheme: t, host: n, port: r };
+  function _e(proxy) {
+    let scheme = ge(proxy), host = String(proxy.host).trim().replace(/^\[|\]$/g, ``), port = Number(proxy.port);
+    return scheme === proxy.scheme && host === proxy.host && port === proxy.port ? proxy : { ...proxy, scheme, host, port };
   }
-  async function xe(e2) {
-    if (bgSitesState.me(e2)) throw Error(bgProxiesState.be);
-    let t = _e(e2);
-    if (!t.host || !Number.isInteger(t.port) || t.port < 1 || t.port > 65535)
+  async function xe(proxy) {
+    if (bgSitesState.me(proxy)) throw Error(bgProxiesState.be);
+    let normalizedProxy = _e(proxy);
+    if (!normalizedProxy.host || !Number.isInteger(normalizedProxy.port) || normalizedProxy.port < 1 || normalizedProxy.port > 65535)
       throw Error(`代理地址不完整，请重新导入或填写正确的主机和端口`);
-    let n = { scheme: t.scheme, host: t.host, port: t.port };
+    let proxyAddress = {
+      scheme: normalizedProxy.scheme,
+      host: normalizedProxy.host,
+      port: normalizedProxy.port
+    };
     await chrome.proxy.settings.set({
       value: {
         mode: `fixed_servers`,
-        rules: { singleProxy: n, bypassList: [`localhost`, `127.0.0.1`, `<local>`] }
+        rules: { singleProxy: proxyAddress, bypassList: [`localhost`, `127.0.0.1`, `<local>`] }
       },
       scope: `regular`
-    }), await Se(n);
-    let r = e2.username ?? ``, i = e2.password ?? ``;
-    r || i ? (bgProxiesState.ve = { username: r, password: i }, De()) : bgProxiesState.ve = null;
+    }), await Se(proxyAddress);
+    let username = proxy.username ?? ``, password = proxy.password ?? ``;
+    username || password ? (bgProxiesState.ve = { username, password }, De()) : bgProxiesState.ve = null;
   }
-  async function Se(e2) {
-    let t = await chrome.proxy.settings.get({ incognito: false }).catch(() => null);
-    if (!t) throw Error(`无法读取浏览器代理设置，代理未生效`);
-    let n = t.levelOfControl;
-    if (n !== `controlled_by_this_extension`)
+  async function Se(expectedProxy) {
+    let browserProxySettings = await chrome.proxy.settings.get({ incognito: false }).catch(() => null);
+    if (!browserProxySettings) throw Error(`无法读取浏览器代理设置，代理未生效`);
+    let controlLevel = browserProxySettings.levelOfControl;
+    if (controlLevel !== `controlled_by_this_extension`)
       throw Error(
-        n === `controlled_by_other_extensions` ? `浏览器代理设置被其他扩展占用，本扩展改不动。请先停用那个扩展（常见的是 SwitchyOmega、各类加速器插件）` : n === `not_controllable` ? `浏览器代理设置被系统策略锁定，扩展无权修改` : `浏览器代理设置未被本扩展接管（${n}），代理未生效`
+        controlLevel === `controlled_by_other_extensions` ? `浏览器代理设置被其他扩展占用，本扩展改不动。请先停用那个扩展（常见的是 SwitchyOmega、各类加速器插件）` : controlLevel === `not_controllable` ? `浏览器代理设置被系统策略锁定，扩展无权修改` : `浏览器代理设置未被本扩展接管（${controlLevel}），代理未生效`
       );
-    let r = t.value?.rules?.singleProxy;
-    if (!r || r.host !== e2.host || r.port !== e2.port)
+    let actualProxy = browserProxySettings.value?.rules?.singleProxy;
+    if (!actualProxy || actualProxy.host !== expectedProxy.host || actualProxy.port !== expectedProxy.port)
       throw Error(
-        `代理设置回读不一致：期望 ${e2.host}:${e2.port}，实际 ${r ? `${r.host}:${r.port}` : `空`}`
+        `代理设置回读不一致：期望 ${expectedProxy.host}:${expectedProxy.port}，实际 ${actualProxy ? `${actualProxy.host}:${actualProxy.port}` : `空`}`
       );
   }
   async function Ce() {
     bgProxiesState.ve = null, await chrome.proxy.settings.clear({ scope: `regular` });
   }
   async function we() {
-    let e2 = await chrome.proxy.settings.get({ incognito: false }).catch(() => null);
-    if (!e2 || e2.levelOfControl !== `controlled_by_this_extension`) return null;
-    let t = e2.value?.rules?.singleProxy;
-    return !t?.host || !Number.isInteger(t.port) ? null : { host: String(t.host), port: Number(t.port) };
+    let browserProxySettings = await chrome.proxy.settings.get({ incognito: false }).catch(() => null);
+    if (!browserProxySettings || browserProxySettings.levelOfControl !== `controlled_by_this_extension`)
+      return null;
+    let activeProxy = browserProxySettings.value?.rules?.singleProxy;
+    return !activeProxy?.host || !Number.isInteger(activeProxy.port) ? null : { host: String(activeProxy.host), port: Number(activeProxy.port) };
   }
-  function Te(e2, t) {
-    return `本机 ${e2}:${t} 上没有程序在监听 —— 内核（Clash Verge / mihomo 等）没启动，或该节点的本地端口还没生效`;
+  function Te(host, port) {
+    return `本机 ${host}:${port} 上没有程序在监听 —— 内核（Clash Verge / mihomo 等）没启动，或该节点的本地端口还没生效`;
   }
-  function Ee(e2, t) {
-    return t && he(t.host) ? Te(t.host, t.port) : e2;
+  function Ee(errorMessage, proxy) {
+    return proxy && he(proxy.host) ? Te(proxy.host, proxy.port) : errorMessage;
   }
   function De() {
     bgProxiesState.ye || (bgProxiesState.ye = true, chrome.webRequest.onAuthRequired.addListener(
@@ -3583,69 +3577,71 @@
     ));
   }
   async function ke() {
-    for (let e2 of bgProxiesState.Oe)
+    for (let endpoint of bgProxiesState.Oe)
       try {
-        let t = new AbortController(), n = setTimeout(() => t.abort(), 6e3), r = await fetch(e2.url, { signal: t.signal, cache: `no-store` });
-        if (clearTimeout(n), !r.ok) continue;
-        let i = await r.json(), a = i[e2.ip], o = i[e2.country];
-        if (typeof a == `string` && a.trim())
+        let abortController = new AbortController(), timeoutId = setTimeout(() => abortController.abort(), 6e3), response = await fetch(endpoint.url, { signal: abortController.signal, cache: `no-store` });
+        if (clearTimeout(timeoutId), !response.ok) continue;
+        let responseData = await response.json(), ipAddress = responseData[endpoint.ip], countryName = responseData[endpoint.country];
+        if (typeof ipAddress == `string` && ipAddress.trim())
           return {
-            ip: a.trim(),
-            ...typeof o == `string` && o.trim() ? { country: o.trim() } : {}
+            ip: ipAddress.trim(),
+            ...typeof countryName == `string` && countryName.trim() ? { country: countryName.trim() } : {}
           };
       } catch {
       }
     return {};
   }
-  async function Ae(e2, t) {
-    if (!he(e2)) return;
-    let n = new AbortController(), r = false, i = setTimeout(() => {
-      r = true, n.abort();
+  async function Ae(host, port) {
+    if (!he(host)) return;
+    let abortController = new AbortController(), timedOut = false, timeoutId = setTimeout(() => {
+      timedOut = true, abortController.abort();
     }, 2500);
     try {
-      return await fetch(`http://${e2}:${t}/`, {
-        signal: n.signal,
+      return await fetch(`http://${host}:${port}/`, {
+        signal: abortController.signal,
         cache: `no-store`,
         redirect: `manual`
       }) ? `listening` : void 0;
     } catch {
-      return r ? void 0 : `closed`;
+      return timedOut ? void 0 : `closed`;
     } finally {
-      clearTimeout(i);
+      clearTimeout(timeoutId);
     }
   }
-  async function je(e2, t = `https://www.gstatic.com/generate_204`, n = false, r = 12e3) {
-    if (bgSitesState.me(e2)) return { ok: false, ms: 0, message: bgProxiesState.be };
-    let i = Date.now(), a = _e(e2), o = false, s;
+  async function je(proxy, testUrl = `https://www.gstatic.com/generate_204`, includeIpDetails = false, timeoutMs = 12e3) {
+    if (bgSitesState.me(proxy)) return { ok: false, ms: 0, message: bgProxiesState.be };
+    let startedAt = Date.now(), normalizedProxy = _e(proxy), proxyApplied = false, timeoutId;
     try {
-      await xe(e2), o = true, await new Promise((e3) => setTimeout(e3, 400));
-      let c = new AbortController();
-      s = setTimeout(() => c.abort(), r);
-      let l2 = await fetch(t, { signal: c.signal, cache: `no-store` });
-      clearTimeout(s);
-      let u = Date.now() - i, d = l2.status === 204 || l2.status >= 200 && l2.status < 400;
-      if (!d) return { ok: d, ms: u, message: `返回 ${l2.status}` };
-      let f = n ? await ke() : {};
+      await xe(proxy), proxyApplied = true, await new Promise((resolve) => setTimeout(resolve, 400));
+      let abortController = new AbortController();
+      timeoutId = setTimeout(() => abortController.abort(), timeoutMs);
+      let response = await fetch(testUrl, { signal: abortController.signal, cache: `no-store` });
+      clearTimeout(timeoutId);
+      let elapsedMs = Date.now() - startedAt, requestSucceeded = response.status === 204 || response.status >= 200 && response.status < 400;
+      if (!requestSucceeded)
+        return { ok: requestSucceeded, ms: elapsedMs, message: `返回 ${response.status}` };
+      let ipDetails = includeIpDetails ? await ke() : {};
       return {
-        ok: d,
-        ms: u,
-        message: `${a.scheme === e2.scheme ? `` : `本地代理已自动改用 http，`}${f.country ? `${f.country} · ` : ``}连通，${u}ms`,
-        ...f
+        ok: requestSucceeded,
+        ms: elapsedMs,
+        message: `${normalizedProxy.scheme === proxy.scheme ? `` : `本地代理已自动改用 http，`}${ipDetails.country ? `${ipDetails.country} · ` : ``}连通，${elapsedMs}ms`,
+        ...ipDetails
       };
-    } catch (e3) {
-      let t2 = Date.now() - i, n2 = e3 instanceof Error ? e3.message : String(e3), s2 = Math.max(1, Math.round(r / 1e3));
-      if (!o) return { ok: false, ms: t2, message: n2 };
-      if (n2.includes(`abort`)) return { ok: false, ms: t2, message: `超时（${s2}s）` };
-      if (he(a.host)) {
-        let e4 = await Ae(a.host, a.port), n3 = e4 === `closed` ? `${a.host}:${a.port} 上没有任何程序在监听 —— Clash Verge 还没用上这份 listeners 配置(脚本没粘 / 粘错订阅 / 没重载)` : e4 === `listening` ? `${a.host}:${a.port} 端口正常在监听,但流量出不去 —— 多半是当前激活的订阅与脚本里的节点名对不上,或该节点已失效` : `探测 ${a.host}:${a.port} 是否有程序监听时超时,无法判断是端口没生效还是节点连不通；请先在 Clash Verge 里确认该端口处于监听状态`;
+    } catch (error) {
+      let elapsedMs = Date.now() - startedAt, errorMessage = error instanceof Error ? error.message : String(error), timeoutSeconds = Math.max(1, Math.round(timeoutMs / 1e3));
+      if (!proxyApplied) return { ok: false, ms: elapsedMs, message: errorMessage };
+      if (errorMessage.includes(`abort`))
+        return { ok: false, ms: elapsedMs, message: `超时（${timeoutSeconds}s）` };
+      if (he(normalizedProxy.host)) {
+        let listenerStatus = await Ae(normalizedProxy.host, normalizedProxy.port), listenerMessage = listenerStatus === `closed` ? `${normalizedProxy.host}:${normalizedProxy.port} 上没有任何程序在监听 —— Clash Verge 还没用上这份 listeners 配置(脚本没粘 / 粘错订阅 / 没重载)` : listenerStatus === `listening` ? `${normalizedProxy.host}:${normalizedProxy.port} 端口正常在监听,但流量出不去 —— 多半是当前激活的订阅与脚本里的节点名对不上,或该节点已失效` : `探测 ${normalizedProxy.host}:${normalizedProxy.port} 是否有程序监听时超时,无法判断是端口没生效还是节点连不通；请先在 Clash Verge 里确认该端口处于监听状态`;
         return {
           ok: false,
-          ms: t2,
-          message: `无法通过本机代理 ${a.host}:${a.port} 连接测试地址。${n3}`,
-          ...e4 ? { listenerProbe: e4 } : {}
+          ms: elapsedMs,
+          message: `无法通过本机代理 ${normalizedProxy.host}:${normalizedProxy.port} 连接测试地址。${listenerMessage}`,
+          ...listenerStatus ? { listenerProbe: listenerStatus } : {}
         };
       }
-      return { ok: false, ms: t2, message: n2 };
+      return { ok: false, ms: elapsedMs, message: errorMessage };
     } finally {
       s && clearTimeout(s), await Ce();
     }
@@ -3674,26 +3670,26 @@
       e3 && !a.includes(e3) && a.push(e3);
     }
     if (!a.length) return { entries: [], yaml: ``, script: ``, poolEntries: [], dropped: 0 };
-    let o = /* @__PURE__ */ new Map(), s = new Set(n);
+    let o = /* @__PURE__ */ new Map(), s2 = new Set(n);
     for (let e3 of r) {
       let t2 = String(e3?.nodeName ?? ``).trim(), n2 = Number(e3?.port);
-      !t2 || !Number.isInteger(n2) || n2 < 1 || n2 > bgProxiesState.$t || (o.has(t2) || o.set(t2, n2), s.add(n2));
+      !t2 || !Number.isInteger(n2) || n2 < 1 || n2 > bgProxiesState.$t || (o.has(t2) || o.set(t2, n2), s2.add(n2));
     }
-    let c = new Set(n), l2 = [], u = 0;
+    let c = new Set(n), l = [], u = 0;
     for (let e3 of a) {
       let t2 = o.get(e3);
       if (t2 != null && !c.has(t2)) {
-        l2.push({ nodeName: e3, port: t2, listenerName: `hub-${t2}` });
+        l.push({ nodeName: e3, port: t2, listenerName: `hub-${t2}` });
         continue;
       }
-      let r2 = en(i, s, n);
-      !Number.isInteger(r2) || r2 > bgProxiesState.$t ? u += 1 : (s.add(r2), l2.push({ nodeName: e3, port: r2, listenerName: `hub-${r2}` }));
+      let r2 = en(i, s2, n);
+      !Number.isInteger(r2) || r2 > bgProxiesState.$t ? u += 1 : (s2.add(r2), l.push({ nodeName: e3, port: r2, listenerName: `hub-${r2}` }));
     }
-    return l2.sort((e3, t2) => e3.port - t2.port), {
-      entries: l2,
-      yaml: rn(l2),
-      script: an(l2),
-      poolEntries: l2.map((e3) => ({
+    return l.sort((e3, t2) => e3.port - t2.port), {
+      entries: l,
+      yaml: rn(l),
+      script: an(l),
+      poolEntries: l.map((e3) => ({
         name: e3.nodeName,
         scheme: `http`,
         host: bgProxiesState.Qt,
@@ -3830,10 +3826,10 @@
       let e3 = `${t2.scheme}://${t2.host.toLowerCase()}:${t2.port}`;
       n.has(e3) ? i += 1 : (n.add(e3), r.push(t2));
     }
-    let a = /* @__PURE__ */ new Map(), o = [], s = /* @__PURE__ */ new Set();
+    let a = /* @__PURE__ */ new Map(), o = [], s2 = /* @__PURE__ */ new Set();
     for (let t2 of e2.skips) {
       let e3 = `${t2.reason}:${t2.scheme ?? ``}`, n2 = a.get(e3);
-      n2 ? n2.count += 1 : a.set(e3, { reason: t2.reason, ...t2.scheme ? { scheme: t2.scheme } : {}, count: 1 }), t2.reason === `unsupported-scheme` && t2.name && !s.has(t2.name) && !Cn(t2.name) && (s.add(t2.name), o.push(t2.name));
+      n2 ? n2.count += 1 : a.set(e3, { reason: t2.reason, ...t2.scheme ? { scheme: t2.scheme } : {}, count: 1 }), t2.reason === `unsupported-scheme` && t2.name && !s2.has(t2.name) && !Cn(t2.name) && (s2.add(t2.name), o.push(t2.name));
     }
     return {
       nodes: r,
@@ -3912,17 +3908,17 @@
     if (i = i.split(/[/?]/)[0] ?? ``, !i) return null;
     let a = ``, o = i.lastIndexOf(`@`);
     o >= 0 && (a = i.slice(0, o), i = i.slice(o + 1));
-    let s = Pn(i);
-    if (!s) return null;
-    let c = s.port ?? bgProxiesState.Tn[e2];
+    let s2 = Pn(i);
+    if (!s2) return null;
+    let c = s2.port ?? bgProxiesState.Tn[e2];
     if (!Number.isInteger(c) || c <= 0 || c > 65535) return null;
-    let { username: l2, password: u } = In(a);
+    let { username: l, password: u } = In(a);
     return {
-      name: r || `${s.host}:${c}`,
-      scheme: ge({ scheme: e2, host: s.host }),
-      host: s.host,
+      name: r || `${s2.host}:${c}`,
+      scheme: ge({ scheme: e2, host: s2.host }),
+      host: s2.host,
       port: c,
-      ...l2 ? { username: l2 } : {},
+      ...l ? { username: l } : {},
       ...u ? { password: u } : {}
     };
   }
@@ -3998,14 +3994,14 @@
     }
     let i = Hn(e2, `server`), a = Fn(Hn(e2, `port`) ?? ``);
     if (!i || a == null) return t.skips.push({ reason: `malformed`, scheme: n }), null;
-    let o = Hn(e2, `tls`)?.toLowerCase() === `true`, s = r === `http` && o ? `https` : r, c = Hn(e2, `username`), l2 = Hn(e2, `password`);
+    let o = Hn(e2, `tls`)?.toLowerCase() === `true`, s2 = r === `http` && o ? `https` : r, c = Hn(e2, `username`), l = Hn(e2, `password`);
     return {
       name: Hn(e2, `name`) || `${i}:${a}`,
-      scheme: ge({ scheme: s, host: i }),
+      scheme: ge({ scheme: s2, host: i }),
       host: i,
       port: a,
       ...c ? { username: c } : {},
-      ...l2 ? { password: l2 } : {}
+      ...l ? { password: l } : {}
     };
   }
   function Hn(e2, t) {
@@ -4081,7 +4077,7 @@
       let e3 = da(t2), n2 = r.get(e3) ?? [];
       n2.push(t2), r.set(e3, n2);
     }
-    let i = [], a = [], o = [], s = /* @__PURE__ */ new Set(), c = /* @__PURE__ */ new Set();
+    let i = [], a = [], o = [], s2 = /* @__PURE__ */ new Set(), c = /* @__PURE__ */ new Set();
     for (let e3 of t) {
       if (e3.nameOnly === true) {
         o.push(e3);
@@ -4090,11 +4086,11 @@
       let t2 = da(e3);
       if (c.has(t2)) continue;
       c.add(t2);
-      let l2 = ua(e3.name), u = l2 ? n.get(l2) ?? [] : [], d = l2 && !s.has(l2) ? u[0] : void 0, f = r.get(t2) ?? [];
+      let l = ua(e3.name), u = l ? n.get(l) ?? [] : [], d = l && !s2.has(l) ? u[0] : void 0, f = r.get(t2) ?? [];
       if (f.length) {
         if (e3.sourceLabel !== `Clash Verge`) continue;
         if (d) {
-          s.add(l2), i.push({
+          s2.add(l), i.push({
             id: d.id,
             patch: {
               name: e3.name,
@@ -4112,7 +4108,7 @@
         (t3.name !== e3.name || t3.sourceLabel !== e3.sourceLabel || n2.length) && i.push({ id: t3.id, patch: { name: e3.name, sourceLabel: e3.sourceLabel } });
         for (let e4 of n2) a.push({ fromId: e4.id, toId: t3.id });
       } else if (d) {
-        s.add(l2), i.push({
+        s2.add(l), i.push({
           id: d.id,
           patch: {
             name: e3.name,
@@ -4131,16 +4127,16 @@
     return new Set(e2.filter((e3) => e3.nameOnly !== true).map((e3) => e3.id));
   }
   function _o(e2, t, n, r, i) {
-    let { upgrades: a, merges: o, additions: s } = fa(e2, r), c = new Map(a.map((e3) => [e3.id, e3.patch])), l2 = new Map(o.map(({ fromId: e3, toId: t2 }) => [e3, t2])), u = new Set(l2.keys()), d = (e3) => e3.nameOnly ? `name:${e3.name.trim()}` : da(e3), f = e2.flatMap((e3) => {
+    let { upgrades: a, merges: o, additions: s2 } = fa(e2, r), c = new Map(a.map((e3) => [e3.id, e3.patch])), l = new Map(o.map(({ fromId: e3, toId: t2 }) => [e3, t2])), u = new Set(l.keys()), d = (e3) => e3.nameOnly ? `name:${e3.name.trim()}` : da(e3), f = e2.flatMap((e3) => {
       if (u.has(e3.id)) return [];
       let t2 = c.get(e3.id);
       if (!t2) return [e3];
       let { nameOnly: n2, ...r2 } = e3;
       return [{ ...r2, ...t2 }];
     }), p = new Set(f.map(d)), m = [];
-    for (let e3 of s) {
+    for (let e3 of s2) {
       let t2 = d(e3);
-      p.has(t2) || (p.add(t2), m.push({ ...e3, id: bgPlatformState.Ti(`px`) }));
+      p.has(t2) || (p.add(t2), m.push({ ...e3, id: bgPlatformState.createPrefixedId(`px`) }));
     }
     let h = i ? new Set(r.filter((e3) => e3.nameOnly !== true).map(da)) : void 0, g = i ? new Set(r.filter((e3) => e3.nameOnly === true).map((e3) => ua(e3.name))) : void 0, _ = /* @__PURE__ */ new Set();
     for (let e3 of t) e3.proxyId && _.add(e3.proxyId);
@@ -4152,7 +4148,7 @@
       ),
       accounts: t.map((e3) => {
         if (!e3.proxyId) return e3;
-        let t2 = l2.get(e3.proxyId);
+        let t2 = l.get(e3.proxyId);
         if (t2) return { ...e3, proxyId: t2 };
         if (!v.has(e3.proxyId)) return e3;
         let n2 = { ...e3, proxyMode: `inherit` };
@@ -4160,7 +4156,7 @@
       }),
       sites: n.map((e3) => {
         if (!e3.proxyId) return e3;
-        let t2 = l2.get(e3.proxyId);
+        let t2 = l.get(e3.proxyId);
         return t2 ? { ...e3, proxyId: t2 } : v.has(e3.proxyId) ? { ...e3, proxyId: void 0 } : e3;
       }),
       added: m.length,
@@ -4218,8 +4214,8 @@
       if (!ps(i)) continue;
       let e3 = fs(i.type), a = typeof i.name == `string` && i.name.trim() ? i.name.trim() : r.trim();
       if (!a || n.has(a)) continue;
-      let o = Array.isArray(i.all) || bgProxiesState.ss.has(e3), s = bgProxiesState.os.has(e3) || !e3 && bgProxiesState.cs.has(a.toUpperCase());
-      o || s || (n.add(a), t.push(a));
+      let o = Array.isArray(i.all) || bgProxiesState.ss.has(e3), s2 = bgProxiesState.os.has(e3) || !e3 && bgProxiesState.cs.has(a.toUpperCase());
+      o || s2 || (n.add(a), t.push(a));
     }
     return t;
   }
@@ -4311,7 +4307,7 @@
     if (!o.length) return { ok: false, error: `没有要扫描的端口` };
     if (o.length > bgProxiesState.rh)
       return { ok: false, error: `一次最多扫 ${bgProxiesState.rh} 个端口，请缩小范围` };
-    let s = await sh(o, i);
+    let s2 = await sh(o, i);
     return bgPlatformState.X(async () => {
       let e3 = await jm(`scan`);
       if (e3) return { ok: false, error: e3 };
@@ -4330,7 +4326,7 @@
             ok: i3.ok,
             ms: i3.ms,
             message: i3.message,
-            ...s.namesByPort.get(t4) ? { name: s.namesByPort.get(t4) } : {},
+            ...s2.namesByPort.get(t4) ? { name: s2.namesByPort.get(t4) } : {},
             ...i3.ip ? { ip: i3.ip } : {},
             ...i3.country ? { country: i3.country } : {}
           });
@@ -4345,9 +4341,9 @@
               exitChecked: r,
               ...r ? { distinctExits: new Set(e4.filter((e5) => e5.ip).map((e5) => e5.ip)).size } : {},
               ...i2 ? { named: i2 } : {},
-              ...s.controllerPort ? { controllerPort: s.controllerPort } : {},
-              ...s.controllerOrigin ? { controllerOrigin: s.controllerOrigin } : {},
-              ...s.status ? { listenerStatus: s.status } : {}
+              ...s2.controllerPort ? { controllerPort: s2.controllerPort } : {},
+              ...s2.controllerOrigin ? { controllerOrigin: s2.controllerOrigin } : {},
+              ...s2.status ? { listenerStatus: s2.status } : {}
             }
           }
         };
@@ -4512,9 +4508,9 @@
       }), { ok: false, error: i.error };
     let a = i.feature?.subscription?.text ?? ``, o = await qn();
     if (!o.length) return { ok: false, error: `还没有端口映射:先在导入页生成一次 listeners 配置` };
-    let s = Kn(a, o);
-    await Jn(s.entries), s.poolEntries.length && await bgProxiesState.store.addProxies(
-      s.poolEntries.map((e3) => ({ ...e3, sourceLabel: `Clash Verge` }))
+    let s2 = Kn(a, o);
+    await Jn(s2.entries), s2.poolEntries.length && await bgProxiesState.store.addProxies(
+      s2.poolEntries.map((e3) => ({ ...e3, sourceLabel: `Clash Verge` }))
     );
     let c = Date.now();
     return await bgPlatformState.t.set(bgPlatformState.r.subscriptionSource, {
@@ -4526,11 +4522,11 @@
       feature: {
         listenerDrift: {
           ok: true,
-          added: s.poolEntries.length,
-          removed: s.removedNames.length,
-          total: s.entries.length,
+          added: s2.poolEntries.length,
+          removed: s2.removedNames.length,
+          total: s2.entries.length,
           checkedAt: c,
-          needsResync: s.addedEntries.length > 0
+          needsResync: s2.addedEntries.length > 0
         }
       }
     };
@@ -4544,25 +4540,25 @@
     if (!i) return { ok: false, error: `账号不存在` };
     let a = await bgPlatformState.t.get(bgPlatformState.r.sites, []), o = bgSitesState.Y(i.siteId, a);
     if (!o) return { ok: false, error: `站点配置不存在` };
-    let s = n ?? await bgCheckinState.Eh(o);
-    if (s == null) return { ok: false, error: `没找到该站点的标签页；请先在浏览器里打开并登录该站点` };
+    let s2 = n ?? await bgCheckinState.Eh(o);
+    if (s2 == null) return { ok: false, error: `没找到该站点的标签页；请先在浏览器里打开并登录该站点` };
     let c = await chrome.scripting.executeScript({
-      target: { tabId: s },
+      target: { tabId: s2 },
       world: `ISOLATED`,
       func: yh,
       args: [[...bgAccountsState.Ui], o.adapter?.siteType ?? ``]
     }).catch((e3) => e3 instanceof Error ? e3.message : String(e3));
     if (typeof c == `string`) return { ok: false, error: `无法读取该标签页：${c}` };
-    let l2 = c[0]?.result;
-    if (!l2) return { ok: false, error: `这个页面上没找到登录凭据；请确认已经登录，然后刷新页面重试` };
+    let l = c[0]?.result;
+    if (!l) return { ok: false, error: `这个页面上没找到登录凭据；请确认已经登录，然后刷新页面重试` };
     let u = {
-      ...l2.accessToken ? { accessToken: l2.accessToken } : {},
-      ...l2.refreshToken ? { refreshToken: l2.refreshToken } : {},
-      ...l2.tokenExpiresAt ? { tokenExpiresAt: l2.tokenExpiresAt } : {},
+      ...l.accessToken ? { accessToken: l.accessToken } : {},
+      ...l.refreshToken ? { refreshToken: l.refreshToken } : {},
+      ...l.tokenExpiresAt ? { tokenExpiresAt: l.tokenExpiresAt } : {},
       capturedAt: Date.now(),
-      ...l2.siteType ? { siteType: l2.siteType } : {}
+      ...l.siteType ? { siteType: l.siteType } : {}
     };
-    return await bgAccountsState.store.saveAccountSession(e2, u), bgPlatformState.$(), { ok: true, feature: { captured: { session: u, identity: l2.identity, evidence: l2.evidence } } };
+    return await bgAccountsState.store.saveAccountSession(e2, u), bgPlatformState.notifyStatusChanged(), { ok: true, feature: { captured: { session: u, identity: l.identity, evidence: l.evidence } } };
   }
   function yh(e2, t) {
     let n = (e3) => {
@@ -4588,12 +4584,12 @@
       }
       let i2 = e3.userKey ? r(e3.userKey) : null, a = { userId: n(i2?.id), username: n(i2?.username), email: n(i2?.email) };
       if (!(t2 || !e3.tokenKey && !e3.nestedToken && a.userId)) continue;
-      let o = e3.expiresKey ? localStorage.getItem(e3.expiresKey) : null, s = o ? Number.parseInt(o, 10) : NaN;
+      let o = e3.expiresKey ? localStorage.getItem(e3.expiresKey) : null, s2 = o ? Number.parseInt(o, 10) : NaN;
       return {
         identity: a,
         accessToken: t2,
         refreshToken: e3.refreshKey && localStorage.getItem(e3.refreshKey)?.trim() || void 0,
-        tokenExpiresAt: Number.isFinite(s) ? s : void 0,
+        tokenExpiresAt: Number.isFinite(s2) ? s2 : void 0,
         siteType: e3.siteType,
         evidence: e3.evidence
       };
@@ -4607,17 +4603,17 @@
       let [i, a] = await Promise.all([
         bgPlatformState.t.get(bgPlatformState.r.accounts, []),
         bgPlatformState.t.get(bgPlatformState.r.sites, [])
-      ]), o = 0, s = 0;
+      ]), o = 0, s2 = 0;
       for (let t of e2) {
         let e3 = i.find((e4) => e4.id === t);
         if (!e3) {
-          s += 1;
+          s2 += 1;
           continue;
         }
         let n2 = bgSitesState.Y(e3.siteId, a);
-        n2 ? await xh(e3, n2) === `refreshed` ? o += 1 : s += 1 : (await bgRecordsState.store.saveBalanceError(t, `站点配置不存在`), s += 1);
+        n2 ? await xh(e3, n2) === `refreshed` ? o += 1 : s2 += 1 : (await bgRecordsState.store.saveBalanceError(t, `站点配置不存在`), s2 += 1);
       }
-      return bgPlatformState.$(), { ok: true, feature: { refreshed: o, failed: s } };
+      return bgPlatformState.notifyStatusChanged(), { ok: true, feature: { refreshed: o, failed: s2 } };
     });
   }
   async function xh(e2, t) {
@@ -4666,30 +4662,30 @@
       } catch {
         return false;
       }
-    })(), o = (a ? [] : bgRecordsState.vi(n)).filter((e3) => bgCheckinState.N(n, e3)), s = bgRecordsState._i(n), c = await chrome.scripting.executeScript({
+    })(), o = (a ? [] : bgRecordsState.vi(n)).filter((e3) => bgCheckinState.N(n, e3)), s2 = bgRecordsState._i(n), c = await chrome.scripting.executeScript({
       target: { tabId: i },
       world: `ISOLATED`,
       func: bgRecordsState.Si,
-      args: [o, [...bgSitesState.ar], a, s, bgSitesState.mr(n)]
+      args: [o, [...bgSitesState.ar], a, s2, bgSitesState.mr(n)]
     }).catch((e3) => e3 instanceof Error ? e3.message : String(e3));
     if (typeof c == `string`)
       return await bgRecordsState.store.saveBalanceError(e2.id, `无法读取该站点页面：${c}`), `failed`;
-    let l2 = c[0]?.result;
-    if (!l2)
+    let l = c[0]?.result;
+    if (!l)
       return await bgRecordsState.store.saveBalanceError(e2.id, `页面没有返回余额数据`), `failed`;
-    let u = l2.payloads.flatMap((e3) => {
+    let u = l.payloads.flatMap((e3) => {
       if (!e3.json) return [];
       try {
         return [{ path: e3.path, value: JSON.parse(e3.text) }];
       } catch {
         return [];
       }
-    }), d = l2.crossOrigin ? bgRecordsState.gi(l2.crossOrigin.contentType, l2.crossOrigin.base64) : null, f = u.filter((e3) => /\/(?:auth\/me|user\/(?:self|info))(?:\/|\?|#|$)/i.test(e3.path)).map((e3) => bgAccountsState.xr(e3.value)).find((e3) => !!e3) ?? (d == null ? void 0 : bgAccountsState.xr(d) ?? void 0), p = f ? { ...f, source: `api` } : bgAccountsState.Sr(l2.bodyText), [m, h] = await Promise.all([
+    }), d = l.crossOrigin ? bgRecordsState.gi(l.crossOrigin.contentType, l.crossOrigin.base64) : null, f = u.filter((e3) => /\/(?:auth\/me|user\/(?:self|info))(?:\/|\?|#|$)/i.test(e3.path)).map((e3) => bgAccountsState.xr(e3.value)).find((e3) => !!e3) ?? (d == null ? void 0 : bgAccountsState.xr(d) ?? void 0), p = f ? { ...f, source: `api` } : bgAccountsState.Sr(l.bodyText), [m, h] = await Promise.all([
       bgPlatformState.t.get(bgPlatformState.r.accounts, []),
       bgPlatformState.t.get(bgPlatformState.r.sites, [])
     ]), g = bgLearningState.Kp(m, h, n), _ = Object.fromEntries(
       g.filter((t) => t.id !== e2.id && t.identity?.userId).map((e3) => [e3.identity.userId, e3.label || e3.username])
-    ), v = e2.identity?.userId ? _[e2.identity.userId] : void 0, y = bgAccountsState.Rr(e2.username, l2.bodyText)?.matched, b = bgAccountsState.jt(e2, n).loginMethod === `github` ? e2.githubUsername?.trim() : void 0, x = e2.identity?.source === `api` ? e2.identity : void 0, S = bgAccountsState.Ur(p, e2.username, v ? void 0 : e2.identity?.userId, {
+    ), v = e2.identity?.userId ? _[e2.identity.userId] : void 0, y = bgAccountsState.Rr(e2.username, l.bodyText)?.matched, b = bgAccountsState.jt(e2, n).loginMethod === `github` ? e2.githubUsername?.trim() : void 0, x = e2.identity?.source === `api` ? e2.identity : void 0, S = bgAccountsState.Ur(p, e2.username, v ? void 0 : e2.identity?.userId, {
       knownUsers: _,
       ...y ? { pageAccountMatch: y } : {},
       ...b ? { expectedAliases: [b] } : {},
@@ -4706,11 +4702,11 @@
         `余额刷新已停止：当前页面身份未通过账号 ${e2.username} 的核对（${S.detail}）`
       ), `failed`;
     S.match === `confirmed` && p?.source === `api` && await bgAccountsState.store.saveAccountIdentity(e2.id, p, { preserveBinding: true });
-    let C = Date.now(), w = bgRecordsState.ci(l2.bodyText, bgCheckinState.Th(n));
+    let C = Date.now(), w = bgRecordsState.ci(l.bodyText, bgCheckinState.Th(n));
     w != null && await bgRecordsState.store.saveCheckinReward(
       e2.id,
       w.reward,
-      bgPlatformState.Ci(),
+      bgPlatformState.formatLocalDate(),
       C,
       w.symbol
     );
@@ -4719,7 +4715,7 @@
       a2 != null && (!w || a2.reward !== w.reward || a2.symbol !== w.symbol) && (w = a2, await bgRecordsState.store.saveCheckinReward(
         e2.id,
         a2.reward,
-        bgPlatformState.Ci(),
+        bgPlatformState.formatLocalDate(),
         C,
         a2.symbol
       ));
@@ -4742,7 +4738,7 @@
         at: C,
         source: `api`
       }), `refreshed`;
-    let E = bgRecordsState.ui(l2.bodyText, n.adapter?.quotaPerUnit);
+    let E = bgRecordsState.ui(l.bodyText, n.adapter?.quotaPerUnit);
     return E ? (await bgRecordsState.store.saveBalance(e2.id, {
       quota: E.quota,
       usedQuota: E.usedQuota,
@@ -4751,7 +4747,7 @@
       source: `visible`
     }), `refreshed`) : (await bgRecordsState.store.saveBalanceError(
       e2.id,
-      l2.payloads.length ? `站点返回的数据里没有余额字段` : `读不到余额：可能登录态已失效，或该站点没有余额接口`
+      l.payloads.length ? `站点返回的数据里没有余额字段` : `读不到余额：可能登录态已失效，或该站点没有余额接口`
     ), `failed`);
   }
   Object.assign(bgProxiesState, {
@@ -5055,11 +5051,11 @@
       case 140: {
         Object.assign(bgProxiesState.store, {
           addProxy(e2) {
-            return bgPlatformState.R(async () => {
+            return bgPlatformState.withAppDataLock(async () => {
               let n = await bgPlatformState.t.get(bgPlatformState.r.proxies, []);
               await bgPlatformState.t.set(
                 bgPlatformState.r.proxies,
-                n.concat({ ...e2, id: bgPlatformState.Ti(`px`) })
+                n.concat({ ...e2, id: bgPlatformState.createPrefixedId(`px`) })
               );
             });
           }
@@ -5069,7 +5065,7 @@
       case 141: {
         Object.assign(bgProxiesState.store, {
           addProxies(e2) {
-            return bgPlatformState.R(async () => {
+            return bgPlatformState.withAppDataLock(async () => {
               let [n, i, a] = await Promise.all([
                 bgPlatformState.t.get(bgPlatformState.r.proxies, []),
                 bgPlatformState.t.get(bgPlatformState.r.accounts, []),
@@ -5088,7 +5084,7 @@
       case 142: {
         Object.assign(bgProxiesState.store, {
           syncClashProxies(e2) {
-            return bgPlatformState.R(async () => {
+            return bgPlatformState.withAppDataLock(async () => {
               let [n, i, a] = await Promise.all([
                 bgPlatformState.t.get(bgPlatformState.r.proxies, []),
                 bgPlatformState.t.get(bgPlatformState.r.accounts, []),
@@ -5113,7 +5109,7 @@
       case 143: {
         Object.assign(bgProxiesState.store, {
           updateProxy(e2, n) {
-            return bgPlatformState.R(async () => {
+            return bgPlatformState.withAppDataLock(async () => {
               let i = await bgPlatformState.t.get(bgPlatformState.r.proxies, []);
               await bgPlatformState.t.set(
                 bgPlatformState.r.proxies,
@@ -5127,7 +5123,7 @@
       case 144: {
         Object.assign(bgProxiesState.store, {
           removeProxy(e2) {
-            return bgPlatformState.R(async () => {
+            return bgPlatformState.withAppDataLock(async () => {
               let [n, i, a] = await Promise.all([
                 bgPlatformState.t.get(bgPlatformState.r.proxies, []),
                 bgPlatformState.t.get(bgPlatformState.r.sites, []),
@@ -5152,22 +5148,22 @@
       case 145: {
         Object.assign(bgProxiesState.store, {
           assignAccountProxies(e2) {
-            return bgPlatformState.R(async () => {
+            return bgPlatformState.withAppDataLock(async () => {
               let [n, i] = await Promise.all([
                 bgPlatformState.t.get(bgPlatformState.r.accounts, []),
                 bgPlatformState.t.get(bgPlatformState.r.proxies, [])
               ]), a = go(i), o = new Map(e2.filter((e3) => a.has(e3.proxyId)).map((e3) => [e3.accountId, e3]));
               if (!o.size) return { assigned: 0 };
-              let s = 0, c = n.map((e3) => {
+              let s2 = 0, c = n.map((e3) => {
                 let t = o.get(e3.id);
                 if (!t) return e3;
-                s += 1;
+                s2 += 1;
                 let n2 = bgAccountsState.yo(e3, { proxyMode: `pool`, proxyId: t.proxyId });
                 if (t.pinned) return { ...n2, proxyPinned: true };
                 let { proxyPinned: r, ...i2 } = n2;
                 return i2;
               });
-              return s && await bgPlatformState.t.set(bgPlatformState.r.accounts, c), { assigned: s };
+              return s2 && await bgPlatformState.t.set(bgPlatformState.r.accounts, c), { assigned: s2 };
             });
           }
         });
@@ -5699,7 +5695,7 @@
   }
   async function Cu(e2, t) {
     let n = /* @__PURE__ */ new Map();
-    for (let r of bgSliderState.yu(e2)) {
+    for (let r of bgSliderState.getCookieDomainCandidates(e2)) {
       let i = await chrome.cookies.getAll({ domain: r, ...t ? { storeId: t } : {} });
       for (let t2 of i) bu(t2, e2) && n.set(xu(t2), t2);
     }
@@ -5720,8 +5716,8 @@
         });
       } catch {
       }
-    let o = await Cu(r, i), s = [...a.keys()].filter((e3) => o.has(e3)).length;
-    return { matched: a.size, removed: a.size - s, failed: o.size };
+    let o = await Cu(r, i), s2 = [...a.keys()].filter((e3) => o.has(e3)).length;
+    return { matched: a.size, removed: a.size - s2, failed: o.size };
   }
   function Eu(e2) {
     return e2.replace(bgLearningState.Tu, ``) || `/`;
@@ -5826,23 +5822,23 @@
     return e2.filter((e3) => e3.type !== `navigation`).length;
   }
   function $u(e2, t) {
-    let n = `login`, r = `none`, i = false, a = false, o = false, s = false, c = false, l2 = false, u = false, d = false;
+    let n = `login`, r = `none`, i = false, a = false, o = false, s2 = false, c = false, l = false, u = false, d = false;
     for (let f2 of e2) {
       if (Ku(f2)) {
-        i = true, n = `login`, r = `none`, a = false, o = false, s = false, c = false, u = false, l2 = false, d = false;
+        i = true, n = `login`, r = `none`, a = false, o = false, s2 = false, c = false, u = false, l = false, d = false;
         continue;
       }
       let e3 = Hu(f2), p2 = !!e3 && Uu(e3);
       p2 && (u = true), f2.type === `fill` && (f2.fieldRole !== void 0 || p2 && f2.hasValue) && (a = true);
-      let m = s || c;
-      if (f2.loginAction === `submit` && (s = true), f2.type === `click` && f2.loginAction === `oauth` && (c = true), f2.type === `fill` && f2.key === `Enter` && (f2.fieldRole === `password` || p2) && (s = true), !ku(t)) {
-        (c || a && s) && (n = `done`, i = false);
+      let m = s2 || c;
+      if (f2.loginAction === `submit` && (s2 = true), f2.type === `click` && f2.loginAction === `oauth` && (c = true), f2.type === `fill` && f2.key === `Enter` && (f2.fieldRole === `password` || p2) && (s2 = true), !ku(t)) {
+        (c || a && s2) && (n = `done`, i = false);
         continue;
       }
       if (p2) continue;
-      e3 && Iu(e3) && (d = true), e3 && u && (l2 = true);
+      e3 && Iu(e3) && (d = true), e3 && u && (l = true);
       let h = !!e3 && Du(e3), g = !!e3 && Gu(e3);
-      (h || g || m || l2) && (o = true), i && o && (m || a) && (i = false), n === `login` && o && (n = `profile`), n === `profile` && g && (n = `checkin`);
+      (h || g || m || l) && (o = true), i && o && (m || a) && (i = false), n === `login` && o && (n = `profile`), n === `profile` && g && (n = `checkin`);
       let _ = Yu(f2);
       _ !== `none` && bgLearningState.Xu[_] > bgLearningState.Xu[r] && (r = _, n === `login` && (n = `profile`), n === `profile` && (n = `checkin`), n = `done`);
     }
@@ -5856,7 +5852,7 @@
       checkin: r,
       credentials: a,
       signedIn: o,
-      login: c || a && s,
+      login: c || a && s2,
       logout: i,
       loginAsCheckinAvailable: ku(t) && o && !i && r === `none` && !d
     };
@@ -5868,7 +5864,7 @@
     return ku(e2) ? t === `login` ? `请登录` : t === `profile` ? `已检测到登录成功，请前往能显示当前账号的页面` : t === `checkin` ? `请完成一次签到` : `已录到签到动作` : t === `done` ? `已录到登录动作` : `请登录`;
   }
   function ld(e2) {
-    let t = e2.kind === `login`, n = t ? 2 : 4, r = t ? e2.stage === `done` ? 2 : 1 : e2.stage === `login` ? 1 : e2.stage === `profile` ? 2 : e2.stage === `checkin` ? 3 : 4, i = bgLearningState.td[r - 1] ?? ``, a = e2.stage === `done`, o = t ? bgLearningState.sd[e2.stage] : bgLearningState.ad[e2.stage], s = (t ? bgLearningState.rd : bgLearningState.nd).map((e3, t2) => ({
+    let t = e2.kind === `login`, n = t ? 2 : 4, r = t ? e2.stage === `done` ? 2 : 1 : e2.stage === `login` ? 1 : e2.stage === `profile` ? 2 : e2.stage === `checkin` ? 3 : 4, i = bgLearningState.td[r - 1] ?? ``, a = e2.stage === `done`, o = t ? bgLearningState.sd[e2.stage] : bgLearningState.ad[e2.stage], s2 = (t ? bgLearningState.rd : bgLearningState.nd).map((e3, t2) => ({
       label: e3,
       state: t2 + 1 < r ? `done` : t2 + 1 === r ? `current` : `todo`
     }));
@@ -5877,7 +5873,7 @@
       total: n,
       title: `${i} ${cd(e2.kind, e2.stage)}${a ? `，可以点「结束学习」了` : ``}`,
       hint: !t && e2.loginAsCheckinAvailable ? `${o}；${bgLearningState.od}` : o,
-      steps: s,
+      steps: s2,
       ...e2.logout ? { warning: bgLearningState.id } : {}
     };
   }
@@ -5994,7 +5990,7 @@
         n2.length && (e4.afterText = n2), i && (e4.evidence = i), isLearnedLotteryAction(r) && (e4.checkinAction = `lottery`), r.type === `fill` && (e4.hasValue = r.hasValue), Vd(r) && Object.assign(e4, Ud(r));
         continue;
       }
-      let o = Rd(r), s = {
+      let o = Rd(r), s2 = {
         kind: r.type,
         selector: e3,
         label: r.label ?? ``,
@@ -6019,9 +6015,9 @@
         ...Vd(r) ? Ud(r) : {},
         at: r.at
       };
-      if (s.kind !== `scroll` && (Gd(s) || Kd(s))) continue;
+      if (s2.kind !== `scroll` && (Gd(s2) || Kd(s2))) continue;
       let c = t.at(-1);
-      c && c.selector === s.selector && c.kind === s.kind && c.path === s.path && Math.abs(s.at - c.at) <= bgLearningState.gd && !s.gesture && !s.key && !c.gesture && !c.key ? (s.evidence && (c.evidence = s.evidence), s.afterText && (c.afterText = s.afterText), s.scrollBeforeY !== void 0 && (c.scrollBeforeY = s.scrollBeforeY), s.scrollPageTop && (c.scrollPageTop = true), s.scrollContainer && (c.scrollContainer = s.scrollContainer), n.set(qd(r), t.length - 1)) : (n.set(qd(r), t.length), t.push(s));
+      c && c.selector === s2.selector && c.kind === s2.kind && c.path === s2.path && Math.abs(s2.at - c.at) <= bgLearningState.gd && !s2.gesture && !s2.key && !c.gesture && !c.key ? (s2.evidence && (c.evidence = s2.evidence), s2.afterText && (c.afterText = s2.afterText), s2.scrollBeforeY !== void 0 && (c.scrollBeforeY = s2.scrollBeforeY), s2.scrollPageTop && (c.scrollPageTop = true), s2.scrollContainer && (c.scrollContainer = s2.scrollContainer), n.set(qd(r), t.length - 1)) : (n.set(qd(r), t.length), t.push(s2));
     }
     return t.filter((e3) => e3.kind !== `fill` || e3.hasValue !== false);
   }
@@ -6070,19 +6066,19 @@
     }, a = n.filter((t2) => {
       let n2 = $d(e2, t2);
       return !!n2 && !Qd(e2, n2);
-    }), o = [...a].reverse().find((e3) => !!e3.evidence), s = [...a].reverse().find(
+    }), o = [...a].reverse().find((e3) => !!e3.evidence), s2 = [...a].reverse().find(
       (e3) => isLearnedLotteryAction(e3) || bgLearningState.Sd.test(e3.label ?? ``) || bgLearningState.Cd.test(e3.path)
-    ), c = a.at(-1), l2 = o ?? s ?? c;
-    if (l2 && !o) {
-      let t2 = l2.href ? Ld(e2, l2.href) : void 0;
-      if (t2 && J(t2) !== J(l2.path) || !s && tf(e2, l2)) return [];
+    ), c = a.at(-1), l = o ?? s2 ?? c;
+    if (l && !o) {
+      let t2 = l.href ? Ld(e2, l.href) : void 0;
+      if (t2 && J(t2) !== J(l.path) || !s2 && tf(e2, l)) return [];
     }
-    let u = l2 ? $d(e2, l2) : void 0;
-    if (!l2 || !u) return [];
+    let u = l ? $d(e2, l) : void 0;
+    if (!l || !u) return [];
     let d = [];
     for (let n2 of t)
-      n2.type !== `navigation` || n2.at > l2.at || d.push({ at: n2.at, page: Ld(e2, n2.path) });
-    for (let t2 of a) t2.at > l2.at || d.push({ at: t2.at, page: $d(e2, t2) });
+      n2.type !== `navigation` || n2.at > l.at || d.push({ at: n2.at, page: Ld(e2, n2.path) });
+    for (let t2 of a) t2.at > l.at || d.push({ at: t2.at, page: $d(e2, t2) });
     d.sort((e3, t2) => e3.at - t2.at);
     for (let e3 of d) i(e3.page);
     return r.at(-1) !== u && r.push(u), df(r);
@@ -6133,9 +6129,9 @@
   function pf(e2, t, n = bgLearningState.xd) {
     let r = J(t.at(-1) ?? e2.at(-1)?.path ?? ``), i = (e3) => e3.length ? ff(e3).filter((e4) => J(e4[0].path) !== r).length : 0, a = e2;
     for (; a.length > 0 && a.length + i(a) > bgLearningState.bd - n; ) a = a.slice(1);
-    let o = ff(a), s = bgLearningState.bd - n - a.length - i(a), c = /* @__PURE__ */ new Set();
-    for (let e3 = a.length - 1; e3 >= 0 && c.size < s; --e3) a[e3].afterText?.length && c.add(e3);
-    let l2 = [], u = 0;
+    let o = ff(a), s2 = bgLearningState.bd - n - a.length - i(a), c = /* @__PURE__ */ new Set();
+    for (let e3 = a.length - 1; e3 >= 0 && c.size < s2; --e3) a[e3].afterText?.length && c.add(e3);
+    let l = [], u = 0;
     for (let e3 of o) {
       let t2 = [];
       for (let n2 of e3) {
@@ -6190,9 +6186,9 @@
             ), c.has(u) && n2.afterText && t2.push({ type: `assert`, text: n2.afterText, optional: true, timeoutMs: 5e3 }), u += 1);
         }
       }
-      e3[0] && J(e3[0].path) !== r ? l2.push({ type: `if`, condition: { type: `path`, pattern: J(e3[0].path) }, then: t2 }) : l2.push(...t2);
+      e3[0] && J(e3[0].path) !== r ? l.push({ type: `if`, condition: { type: `path`, pattern: J(e3[0].path) }, then: t2 }) : l.push(...t2);
     }
-    return l2;
+    return l;
   }
   function hf(e2) {
     let t = /* @__PURE__ */ new Set();
@@ -6239,7 +6235,7 @@
     const lotteryOutcome = lastLottery >= 0 ? o[lastLottery].evidence : void 0;
     const lotteryScopes = lotteryOutcome?.selector ? [lotteryOutcome.selector] : [];
     if (lastLottery >= 0 && lotteryScopes.length) o = o.slice(0, lastLottery + 1);
-    let s = nf(e2, i, o), learnedPath = n.identityPath ? Ld(e2, n.identityPath) : null, c = learnedPath && !Qd(e2, learnedPath) ? learnedPath : lf(e2, o, s), l2 = uf(s, c), u = o.some(isLearnedLotteryAction), d = pf(o, l2, bgLearningState.xd + (u ? 3 : 0)), f = u ? lotteryOutcome : [...o].reverse().find((e3) => e3.evidence)?.evidence, p = u ? [
+    let s2 = nf(e2, i, o), learnedPath = n.identityPath ? Ld(e2, n.identityPath) : null, c = learnedPath && !Qd(e2, learnedPath) ? learnedPath : lf(e2, o, s2), l = uf(s2, c), u = o.some(isLearnedLotteryAction), d = pf(o, l, bgLearningState.xd + (u ? 3 : 0)), f = u ? lotteryOutcome : [...o].reverse().find((e3) => e3.evidence)?.evidence, p = u ? [
       .../* @__PURE__ */ new Set([
         ...bgCheckinState.Ts,
         ...lotteryScopes.length ? lotteryCompletedWords : [],
@@ -6273,27 +6269,27 @@
       ],
       else: [{ type: `assert`, text: m, result: u ? `success` : `already`, timeoutMs: 5e3 }]
     }), {
-      workflow: l2.length ? { steps: d, route: l2, ...c ? { identityPath: c } : {} } : { steps: d },
+      workflow: l.length ? { steps: d, route: l, ...c ? { identityPath: c } : {} } : { steps: d },
       eventCount: t.length
     };
   }
   function vf(e2, t, n = `both`, r = {}) {
-    let i = t.length, a = wf(e2, t), o = n !== `login` && r.loginAsCheckin === true, s = o && ed(t, n === `checkin` ? `checkin` : `both`), c = n !== `login` && ed(t, n === `checkin` ? `checkin` : `both`), l2 = null;
+    let i = t.length, a = wf(e2, t), o = n !== `login` && r.loginAsCheckin === true, s2 = o && ed(t, n === `checkin` ? `checkin` : `both`), c = n !== `login` && ed(t, n === `checkin` ? `checkin` : `both`), l = null;
     if (n !== `login`) {
-      if (s) l2 = { kind: `login-as-checkin` };
+      if (s2) l = { kind: `login-as-checkin` };
       else {
         let n2 = _f(e2, t, { personalTexts: r.personalTexts, identityPath: r.identityPath })?.workflow ?? null;
-        n2?.identityPath && (l2 = { kind: `workflow`, workflow: n2 });
+        n2?.identityPath && (l = { kind: `workflow`, workflow: n2 });
       }
     }
     let u = [], lotteryPageOnly = t.some((event) => isLotteryPagePath(Hu(event))) && !t.some(isLearnedLotteryAction) && $u(t, n).checkin === `none`, lotteryNotice = `只打开了抽奖页面，还没有录到实际抽奖。请在原页面点击礼盒或抽奖按钮，等开奖结果出现后，再点「结束学习」。本次学习还在继续，不需要重新开始`;
-    return n === `login` ? a || u.push(`还没有录到完整的登录动作；请手动完成登录后再结束学习`) : !a && !l2 ? u.push(
+    return n === `login` ? a || u.push(`还没有录到完整的登录动作；请手动完成登录后再结束学习`) : !a && !l ? u.push(
       lotteryPageOnly ? lotteryNotice : c ? `这次演示还没有录到任何登录或签到动作。若本站是「登录即签到」（登录成功后自动完成、页面上没有签到按钮），在账号行点「登录即签到」即可保存完整流程；否则请继续在原页面演示：完成一遍登录并点到签到按钮，再点「结束学习」；本次学习还在继续，不需要重新开始` : `这次演示还没有录到任何登录或签到动作。请先在打开的站点页面里完成一遍登录、并点到签到按钮，再点「结束学习」；本次学习还在继续，不需要重新开始`
-    ) : a ? l2 || u.push(
+    ) : a ? l || u.push(
       lotteryPageOnly ? lotteryNotice : c ? `没有录到签到动作：若本站是「登录即签到」（登录成功后自动完成、页面上没有签到按钮），在账号行点「登录即签到」即可保存完整流程；否则请在签到按钮可点时重新演示一次` : `没有录到登录之后的签到动作，这次只保存登录配置；请在按钮可点时重新演示一次签到`
-    ) : u.push(`没有录到完整的登录动作（账号/密码字段或第三方登录入口），这次只保存签到流程`), o && !s && u.push(
+    ) : u.push(`没有录到完整的登录动作（账号/密码字段或第三方登录入口），这次只保存签到流程`), o && !s2 && u.push(
       `这次演示还不满足「登录即签到」的保存条件（需要先登录成功进入站内页面，且没有点到签到按钮），已按普通签到流程处理`
-    ), { login: a, checkin: l2, eventCount: i, notices: u };
+    ), { login: a, checkin: l, eventCount: i, notices: u };
   }
   function yf(e2, t, n) {
     if (n !== false) return false;
@@ -6324,26 +6320,26 @@
     let n = (e3) => {
       let t2 = e3.trim();
       if (!(t2.length === 0 || t2.length > 300) && !tp(t2)) return t2;
-    }, r = (t2) => !!Ld(e2, t2.path), i = (e3) => [...t].reverse().find((t2) => t2.type === `fill` && t2.fieldRole === e3 && r(t2)), a = i(`username`), o = i(`password`), s = {}, c = (t2) => {
+    }, r = (t2) => !!Ld(e2, t2.path), i = (e3) => [...t].reverse().find((t2) => t2.type === `fill` && t2.fieldRole === e3 && r(t2)), a = i(`username`), o = i(`password`), s2 = {}, c = (t2) => {
       let n2 = Ld(e2, t2);
       if (!n2) return;
       let r2 = new URL(n2, e2.loginUrl).href;
-      r2 === new URL(e2.loginUrl).href ? delete s.loginUrl : s.loginUrl = r2;
-    }, l2 = (i2, a2) => {
-      let o2 = [], s2 = /* @__PURE__ */ new Map();
+      r2 === new URL(e2.loginUrl).href ? delete s2.loginUrl : s2.loginUrl = r2;
+    }, l = (i2, a2) => {
+      let o2 = [], s3 = /* @__PURE__ */ new Map();
       for (let e3 of t) {
         if (e3.type !== `click` && e3.type !== `fill`) continue;
-        let t2 = JSON.stringify([e3.type, e3.at, e3.path, e3.selector]), n2 = s2.get(t2);
-        s2.set(t2, { ...n2, ...e3 });
+        let t2 = JSON.stringify([e3.type, e3.at, e3.path, e3.selector]), n2 = s3.get(t2);
+        s3.set(t2, { ...n2, ...e3 });
       }
-      for (let t2 of [...s2.values()].sort((e3, t3) => e3.at - t3.at)) {
+      for (let t2 of [...s3.values()].sort((e3, t3) => e3.at - t3.at)) {
         if (t2.at >= i2) break;
         if (J(t2.path) !== J(a2) || !r(t2) || t2.type !== `click` || t2.loginAction !== `entry`) {
           o2.length = 0;
           continue;
         }
-        let s3 = n(t2.selector);
-        s3 && (!t2.href || Ld(e2, t2.href)) && o2.push(s3);
+        let s4 = n(t2.selector);
+        s4 && (!t2.href || Ld(e2, t2.href)) && o2.push(s4);
       }
       return o2;
     }, u = (n2, i2) => {
@@ -6359,36 +6355,36 @@
     if (a?.type === `fill` && o?.type === `fill` && a.hasValue && o.hasValue) {
       let i2 = n(a.selector), d2 = n(o.selector);
       if (i2 && d2) {
-        s.loginMethod = `form`, c(a.path);
+        s2.loginMethod = `form`, c(a.path);
         let f = [...t].reverse().find(
           (t2) => t2.type === `click` && t2.loginAction === `submit` && t2.at >= o.at && r(t2) && (!t2.href || !!Ld(e2, t2.href))
         ), p = f?.type === `click` ? n(f.selector) : void 0;
-        s.selectors = { username: i2, password: d2, ...p ? { submit: p } : {} };
+        s2.selectors = { username: i2, password: d2, ...p ? { submit: p } : {} };
         let m = Math.min(a.at, o.at), h = u(m, J(a.path));
         if (h?.type === `click`) {
           let e3 = n(h.selector);
-          e3 && (s.preLoginClickSelector = e3);
+          e3 && (s2.preLoginClickSelector = e3);
         }
-        let g = l2(m, a.path);
-        g.length > 1 && (s.preLoginClickSelectors = g);
+        let g = l(m, a.path);
+        g.length > 1 && (s2.preLoginClickSelectors = g);
       }
     }
     let d = [...t].reverse().find((e3) => e3.type === `click` && e3.loginAction === `oauth` && r(e3));
     if (d?.type === `click`) {
       let i2 = n(d.selector);
       if (i2) {
-        s.loginMethod = `oauth`, c(d.path), s.oauthButtonSelector = i2, delete s.preLoginClickSelectors;
+        s2.loginMethod = `oauth`, c(d.path), s2.oauthButtonSelector = i2, delete s2.preLoginClickSelectors;
         if (/github/i.test(`${d.label ?? ``} ${d.selector} ${d.href ?? ``}`))
-          s.oauthProvider = `github`;
+          s2.oauthProvider = `github`;
         let a2 = [...t].reverse().find(
           (n2) => n2.type === `click` && n2.loginAction === `entry` && n2.at < d.at && r(n2) && J(n2.path) === J(d.path) && (!n2.href || !!Ld(e2, n2.href)) && !t.some((e3) => e3.type === `fill` && e3.at > n2.at && e3.at < d.at)
         ), o2 = a2?.type === `click` ? n(a2.selector) : void 0;
-        o2 ? s.preLoginClickSelector = o2 : delete s.preLoginClickSelector;
-        let u2 = l2(d.at, d.path);
-        u2.length > 1 && (s.preLoginClickSelectors = u2);
+        o2 ? s2.preLoginClickSelector = o2 : delete s2.preLoginClickSelector;
+        let u2 = l(d.at, d.path);
+        u2.length > 1 && (s2.preLoginClickSelectors = u2);
       }
     }
-    return Object.keys(s).length ? s : null;
+    return Object.keys(s2).length ? s2 : null;
   }
   function Tf(e2, t = Date.now()) {
     return !Number.isFinite(e2.createdAt) || t - e2.createdAt > 18e5;
@@ -6407,8 +6403,8 @@
       let e3 = a;
       if (typeof e3.runId != `string` || typeof e3.accountId != `string` || !Number.isFinite(e3.createdAt))
         continue;
-      let o = typeof e3.tabId == `number` ? e3.tabId : Number(i.slice(6)), s = { ...e3, tabId: o };
-      (Tf(s, t) ? r : n).push(s);
+      let o = typeof e3.tabId == `number` ? e3.tabId : Number(i.slice(6)), s2 = { ...e3, tabId: o };
+      (Tf(s2, t) ? r : n).push(s2);
     }
     return { active: n, expired: r };
   }
@@ -6518,12 +6514,12 @@
     a && (r.aria = a);
     let o = n(`name`);
     o && (r.name = o);
-    let s = n(`testId`);
-    s && (r.testId = s);
+    let s2 = n(`testId`);
+    s2 && (r.testId = s2);
     let c = n(`inputType`);
     c && (r.inputType = c);
-    let l2 = n(`text`);
-    l2 && (r.text = l2);
+    let l = n(`text`);
+    l && (r.text = l);
     let u = n(`role`);
     return u && (r.role = u), Object.keys(r).length ? r : void 0;
   }
@@ -6559,7 +6555,7 @@
       let t2 = e2, n2 = Hf(t2.selector), r2 = Hf(t2.toSelector);
       if (!n2 || !r2 || typeof t2.label != `string` || t2.label.length > 100 || typeof t2.path != `string` || t2.path.length > 500)
         return null;
-      let i2 = Lf(e2.anchor), a2 = Lf(e2.toAnchor), o2 = Pf(e2), s2 = Nf(e2.afterText), c2 = e2.evidence, l3 = c2 && typeof c2 == `object` ? zd(c2) : void 0;
+      let i2 = Lf(e2.anchor), a2 = Lf(e2.toAnchor), o2 = Pf(e2), s3 = Nf(e2.afterText), c2 = e2.evidence, l2 = c2 && typeof c2 == `object` ? zd(c2) : void 0;
       return {
         type: `drag`,
         selector: n2,
@@ -6569,8 +6565,8 @@
         ...o2,
         ...i2 ? { anchor: i2 } : {},
         ...a2 ? { toAnchor: a2 } : {},
-        ...s2 ? { afterText: s2 } : {},
-        ...l3 ? { evidence: l3 } : {},
+        ...s3 ? { afterText: s3 } : {},
+        ...l2 ? { evidence: l2 } : {},
         at: e2.at
       };
     }
@@ -6578,7 +6574,7 @@
       return null;
     let t = Nf(e2.afterText), n = Pf(e2), r = e2.label.trim().slice(0, 100), i = Ff(e2.path), a = e2.selector.trim();
     if (e2.type === `fill`) {
-      let o2 = Rf(e2.fingerprint), s2 = Vf(e2.key);
+      let o2 = Rf(e2.fingerprint), s3 = Vf(e2.key);
       return {
         type: `fill`,
         selector: a,
@@ -6590,11 +6586,11 @@
         ...t ? { afterText: t } : {},
         ...n,
         ...o2 ? { fingerprint: o2 } : {},
-        ...s2 ? { key: s2 } : {},
+        ...s3 ? { key: s3 } : {},
         at: e2.at
       };
     }
-    let o = zd(e2.evidence), s = Lf(e2.anchor), c = Bf(e2.gesture), l2 = Vf(e2.key), u = e2.holdMs, d = typeof u == `number` && Number.isFinite(u) && u > 0 && u <= 6e4 ? Math.round(u) : void 0, f = Lf(e2.dragToAnchor), p = Rf(e2.fingerprint), m = e2.dragToSelector, h = typeof m == `string` && m.trim() && m.length <= 300 && !m.includes(`text=`) && !tp(m.trim()) ? m.trim() : void 0;
+    let o = zd(e2.evidence), s2 = Lf(e2.anchor), c = Bf(e2.gesture), l = Vf(e2.key), u = e2.holdMs, d = typeof u == `number` && Number.isFinite(u) && u > 0 && u <= 6e4 ? Math.round(u) : void 0, f = Lf(e2.dragToAnchor), p = Rf(e2.fingerprint), m = e2.dragToSelector, h = typeof m == `string` && m.trim() && m.length <= 300 && !m.includes(`text=`) && !tp(m.trim()) ? m.trim() : void 0;
     return {
       type: `click`,
       selector: a,
@@ -6606,9 +6602,9 @@
       ...o ? { evidence: o } : {},
       ...t ? { afterText: t } : {},
       ...n,
-      ...s ? { anchor: s } : {},
+      ...s2 ? { anchor: s2 } : {},
       ...c ? { gesture: c } : {},
-      ...l2 ? { key: l2 } : {},
+      ...l ? { key: l } : {},
       ...d === void 0 ? {} : { holdMs: d },
       ...h ? { dragToSelector: h } : {},
       ...f ? { dragToAnchor: f } : {},
@@ -7014,65 +7010,65 @@
     };
   }
   async function Im(e2, i, o = {}) {
-    let s = await bgProxiesState.Mm(e2);
-    if (!s) {
+    let s2 = await bgProxiesState.Mm(e2);
+    if (!s2) {
       let n = await bgPlatformState.t.get(bgPlatformState.r.accounts, []), a = n.find((t) => t.id === e2);
       if (!a) return { ok: false, error: `账号不存在` };
-      let o2 = Of(Object.entries(await chrome.storage.session.get(null))).active, s2 = Df(o2, { accountId: e2, siteId: a.siteId, kind: i });
-      if (!s2.allowed) {
-        let e3 = n.find((e4) => e4.id === s2.conflict.accountId);
+      let o2 = Of(Object.entries(await chrome.storage.session.get(null))).active, s3 = Df(o2, { accountId: e2, siteId: a.siteId, kind: i });
+      if (!s3.allowed) {
+        let e3 = n.find((e4) => e4.id === s3.conflict.accountId);
         return {
           ok: false,
-          error: `本站账号「${e3?.label || e3?.username || s2.conflict.accountId}」正在学习${Yp(s2.conflict.kind ?? `checkin`)}流程；同站点只能有一条录制，请先结束或放弃那条学习`
+          error: `本站账号「${e3?.label || e3?.username || s3.conflict.accountId}」正在学习${Yp(s3.conflict.kind ?? `checkin`)}流程；同站点只能有一条录制，请先结束或放弃那条学习`
         };
       }
     }
-    if (s) {
-      let c2 = s.kind ?? `checkin`, l3 = c2 === `login` ? `login` : `both`;
+    if (s2) {
+      let c2 = s2.kind ?? `checkin`, l2 = c2 === `login` ? `login` : `both`;
       if (i && i !== c2 && (i !== `both` || c2 !== `checkin`))
         return {
           ok: false,
           error: `该账号正在进行${c2 === `login` ? `登录` : `登录与签到`}学习，请先结束或放弃当前学习`
         };
-      let u2 = await bgPlatformState.t.get(bgPlatformState.r.accounts, []), d2 = u2.find((t) => t.id === e2), f2 = await bgPlatformState.t.get(bgPlatformState.r.sites, []), p2 = d2 ? bgSitesState.Y(s.siteId, f2) : void 0;
+      let u2 = await bgPlatformState.t.get(bgPlatformState.r.accounts, []), d2 = u2.find((t) => t.id === e2), f2 = await bgPlatformState.t.get(bgPlatformState.r.sites, []), p2 = d2 ? bgSitesState.Y(s2.siteId, f2) : void 0;
       if (!d2 || !p2) return { ok: false, error: `学习目标账号或站点不存在` };
-      if (d2.siteId !== s.siteId)
+      if (d2.siteId !== s2.siteId)
         return { ok: false, error: `学习账号已移到其他站点，本次录制不能写入其他站点的流程` };
-      let m2 = await zm(s.tabId, s.runId);
+      let m2 = await zm(s2.tabId, s2.runId);
       if (!m2.ok) return { ok: false, error: m2.error ?? `学习动作尚未保存，请返回学习标签页后重试` };
-      let h2 = m2.challengeSeen === true, _2 = s.tabId, v2 = s.runId, y2 = await bgLearningState.qp.run(async () => {
+      let h2 = m2.challengeSeen === true, _2 = s2.tabId, v2 = s2.runId, y2 = await bgLearningState.qp.run(async () => {
         let e3 = await bgPlatformState.n.get(bgLearningState.a(_2), null);
         if (!e3 || e3.runId !== v2) return null;
         let t = { ...e3, challengeSeen: h2 };
         return await bgPlatformState.n.set(bgLearningState.a(_2), t), t;
       });
       if (!y2) return { ok: false, error: `学习会话已结束，请重新开始` };
-      s = y2;
+      s2 = y2;
       let b = o.loginAsCheckin === true, configuredLoginAsCheckin = p2.checkin?.method === `none`, S = b || configuredLoginAsCheckin;
-      if (b && l3 === `login`)
+      if (b && l2 === `login`)
         return {
           ok: false,
           error: `本次只学登录，不产出签到流程；「登录即签到」请用「学习本站流程」完成`
         };
-      if (b && !ed(s.events, c2))
+      if (b && !ed(s2.events, c2))
         return {
           ok: false,
           error: `还不能按「登录即签到」保存：需要先登录成功并进入站内页面，且本次演示没有点到过签到按钮。请继续演示（或点「结束学习」按现有内容保存）`
         };
-      let C = Jp(d2), w = vf(p2, s.events, l3, {
+      let C = Jp(d2), w = vf(p2, s2.events, l2, {
         loginAsCheckin: S,
         personalTexts: C,
-        identityPath: s.identitySourcePath
-      }), T = w.checkin?.kind === `login-as-checkin` ? _f(p2, s.events, { personalTexts: C, identityPath: s.identitySourcePath })?.workflow ?? null : null, E = s.endLearningPrompted === true, D = bf({
-        intent: l3,
+        identityPath: s2.identitySourcePath
+      }), T = w.checkin?.kind === `login-as-checkin` ? _f(p2, s2.events, { personalTexts: C, identityPath: s2.identitySourcePath })?.workflow ?? null : null, E = s2.endLearningPrompted === true, D = bf({
+        intent: l2,
         loginAsCheckinRequested: b,
         artifacts: w,
-        loginAsCheckinPossible: ed(s.events, c2),
+        loginAsCheckinPossible: ed(s2.events, c2),
         alreadyPrompted: E
       }) ? bgLearningState.xf : Sf({
-        intent: l3,
+        intent: l2,
         artifacts: w,
-        checkinEvidence: $u(s.events, c2).checkin,
+        checkinEvidence: $u(s2.events, c2).checkin,
         alreadyPrompted: E
       }) ? bgLearningState.Cf : null;
       if (D)
@@ -7082,7 +7078,7 @@
         }) ? { ok: false, error: D } : { ok: false, error: `学习会话已结束，请重新开始` };
       let learnedIdentity;
       try {
-        learnedIdentity = await prepareLearnedAccountIdentity(s, d2, p2, w.checkin?.workflow ?? T);
+        learnedIdentity = await prepareLearnedAccountIdentity(s2, d2, p2, w.checkin?.workflow ?? T);
       } catch (error) {
         return { ok: false, error: error instanceof Error ? error.message : String(error) };
       }
@@ -7135,7 +7131,7 @@
             n.ok ? !e4 || !bgSitesState.se(e4) ? A.push(`学到的「登录即签到」写入后被站点默认配置覆盖，请重试`) : (k.push(`checkin`), O = `login-as-checkin`, re = e4) : A.push(n.error);
           }
         }
-      } else if (w.checkin?.kind === `workflow` && A.length === 0 && bgSitesState.ue(p2) && $u(s.events, c2).checkin === `none`)
+      } else if (w.checkin?.kind === `workflow` && A.length === 0 && bgSitesState.ue(p2) && $u(s2.events, c2).checkin === `none`)
         ee.push(`本次未录到签到或抽奖动作，保留原有专用流程；已录到的登录配置照常更新`);
       else if (w.checkin?.kind === `workflow` && A.length === 0) {
         let e3 = { workflow: w.checkin.workflow };
@@ -7152,10 +7148,10 @@
               url: i2,
               learnedLoginAsCheckin: a,
               learnedLoginAsCheckinSource: o2,
-              ...s2
+              ...s3
             } = p2.checkin ?? {}, c3 = {
               checkin: {
-                ...s2,
+                ...s3,
                 method: `workflow`,
                 workflow: e3.workflow,
                 workflowReplayDisabled: false
@@ -7184,7 +7180,7 @@
         );
       if (k.length && A.length === 0 && learnedIdentity)
         try {
-          const learnedSource = prepareLearnedIdentitySource(s, re, learnedIdentity);
+          const learnedSource = prepareLearnedIdentitySource(s2, re, learnedIdentity);
           if (learnedSource) {
             await bgSitesState.store.updateSite(p2.id, {
               identitySource: { ...learnedSource, learnedAt: Date.now() }
@@ -7205,24 +7201,24 @@
       let ie = up({ saved: k, notices: ee, failures: A, siteConfigBlockers: te });
       if (!ie.ok) return { ok: false, error: ie.error };
       let ae2 = ie.notices;
-      await Vm(s), bgPlatformState.$();
+      await Vm(s2), bgPlatformState.notifyStatusChanged();
       let j = [...ae2, ...h2 ? [bgLearningState.Xp] : []];
       return {
         ok: true,
         feature: {
           learning: {
             active: false,
-            eventCount: s.events.length,
-            tabId: s.tabId,
+            eventCount: s2.events.length,
+            tabId: s2.tabId,
             saved: true,
             kind: k.includes(`checkin`) ? `checkin` : `login`,
             savedKinds: k,
-            intent: l3 === `login` ? `login` : `both`,
+            intent: l2 === `login` ? `login` : `both`,
             ...O ? { checkinSavedAs: O } : {},
-            ...ed(s.events, c2) ? { loginAsCheckinAvailable: true } : {},
+            ...ed(s2.events, c2) ? { loginAsCheckinAvailable: true } : {},
             ...j.length ? { warnings: j } : {},
             report: (() => {
-              let e3 = Ap(s.events, c2, {
+              let e3 = Ap(s2.events, c2, {
                 loginAsCheckin: O === `login-as-checkin`,
                 hasStoredLoginConfig: Ep(re, d2.loginMethod),
                 siteCheckinMethod: re.checkin?.method,
@@ -7236,7 +7232,7 @@
     }
     let c = (await bgPlatformState.t.get(bgPlatformState.r.accounts, [])).find((t) => t.id === e2);
     if (!c) return { ok: false, error: `账号不存在` };
-    let l2 = await bgPlatformState.t.get(bgPlatformState.r.sites, []), u = bgSitesState.Y(c.siteId, l2);
+    let l = await bgPlatformState.t.get(bgPlatformState.r.sites, []), u = bgSitesState.Y(c.siteId, l);
     if (!u) return { ok: false, error: `站点配置不存在` };
     if ((await bgCheckinState.Z.active())?.accountId === e2)
       return { ok: false, error: `该账号正在签到，请先停止任务` };
@@ -7286,7 +7282,7 @@
         }), { ok: false, error: `学习页面加载失败：${e3 instanceof Error ? e3.message : String(e3)}` };
       }
     let _ = {
-      runId: bgPlatformState.Ti(`learn`),
+      runId: bgPlatformState.createPrefixedId(`learn`),
       accountId: e2,
       siteId: u.id,
       kind: i ?? `checkin`,
@@ -7367,8 +7363,8 @@
         if (Array.isArray(i2?.unlearnedNotes))
           for (let e3 of i2.unlearnedNotes) typeof e3 == `string` && r.add(e3);
         if (i2?.inactive === true) continue;
-        let s = typeof i2?.checkinControlSeen == `boolean` ? i2.checkinControlSeen : void 0;
-        s === true ? a = true : s === void 0 && a !== true && (o == null || (() => {
+        let s2 = typeof i2?.checkinControlSeen == `boolean` ? i2.checkinControlSeen : void 0;
+        s2 === true ? a = true : s2 === void 0 && a !== true && (o == null || (() => {
           try {
             return new URL(n2.url).origin === o;
           } catch {
@@ -7413,7 +7409,7 @@
   }
   async function Um(e2) {
     let t = await bgProxiesState.Mm(e2);
-    return t ? (await Vm(t), bgPlatformState.$(), { ok: true, feature: { learning: { active: false, eventCount: 0, tabId: t.tabId } } }) : { ok: false, error: `该账号当前没有在进行的签到学习` };
+    return t ? (await Vm(t), bgPlatformState.notifyStatusChanged(), { ok: true, feature: { learning: { active: false, eventCount: 0, tabId: t.tabId } } }) : { ok: false, error: `该账号当前没有在进行的签到学习` };
   }
   async function Wm(e2, t, r) {
     let i = t.tab?.id;
@@ -7421,16 +7417,16 @@
     let o = await bgPlatformState.n.get(bgLearningState.a(i), null);
     if (!o || o.runId !== r) return { ok: false, error: `学习会话已结束` };
     if (!await Fm(o, t)) return { ok: false, error: `学习事件来自本站之外的页面，已忽略` };
-    let s = Uf(e2);
-    if (!s) return { ok: false, error: `学习事件格式无效` };
-    let c = Mf(o, s);
+    let s2 = Uf(e2);
+    if (!s2) return { ok: false, error: `学习事件格式无效` };
+    let c = Mf(o, s2);
     if (!c.ok) return c.expired && await bgCheckinState.Em(o), { ok: false, error: c.error };
-    let l2;
+    let l;
     try {
-      l2 = nr(c.learning.events);
+      l = nr(c.learning.events);
     } catch {
     }
-    let u = l2 ? { ...c.learning, preview: l2 } : c.learning;
+    let u = l ? { ...c.learning, preview: l } : c.learning;
     return await bgPlatformState.n.set(bgLearningState.a(i), u), {
       ok: true,
       feature: {
@@ -7438,7 +7434,7 @@
           active: true,
           eventCount: c.learning.events.length,
           tabId: i,
-          ...l2 ? { preview: l2 } : {}
+          ...l ? { preview: l } : {}
         }
       }
     };
@@ -7927,143 +7923,154 @@
 
   // src/modules/settings/service.js
   var bgSettingsState = { store: {} };
-  async function Ie(e2) {
+  async function setSidePanelLaunchBehavior(launchMode) {
     if (!chrome.sidePanel?.setPanelBehavior)
       throw Error(`当前 Chrome 版本不支持侧边栏启动模式，请升级浏览器`);
-    let t = e2 === `sidepanel`;
-    if (await chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: t }), chrome.sidePanel.getPanelBehavior && (await chrome.sidePanel.getPanelBehavior()).openPanelOnActionClick !== t)
+    let openPanelOnActionClick = launchMode === `sidepanel`;
+    if (await chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick }), chrome.sidePanel.getPanelBehavior && (await chrome.sidePanel.getPanelBehavior()).openPanelOnActionClick !== openPanelOnActionClick)
       throw Error(`Chrome 未应用启动模式，请重新加载扩展后重试`);
   }
-  function $o(e2) {
-    return e2 === `sidepanel` || e2 === `tab`;
+  function isSupportedLaunchMode(launchMode) {
+    return launchMode === `sidepanel` || launchMode === `tab`;
   }
-  async function es(e2 = bgSettingsState.Fe) {
-    let n = await bgPlatformState.t.get(bgPlatformState.r.launchMode, e2);
-    return $o(n) ? n : e2;
+  async function getStoredLaunchMode(fallbackLaunchMode = bgSettingsState.Fe) {
+    let storedLaunchMode = await bgPlatformState.t.get(
+      bgPlatformState.r.launchMode,
+      fallbackLaunchMode
+    );
+    return isSupportedLaunchMode(storedLaunchMode) ? storedLaunchMode : fallbackLaunchMode;
   }
-  async function ts() {
+  async function getBrowserLaunchMode() {
     if (chrome.sidePanel?.getPanelBehavior)
       return (await chrome.sidePanel.getPanelBehavior()).openPanelOnActionClick ? `sidepanel` : `tab`;
   }
-  async function ns(e2) {
-    await es() !== e2 && await bgPlatformState.t.set(bgPlatformState.r.launchMode, e2);
+  async function storeLaunchModeIfChanged(launchMode) {
+    await getStoredLaunchMode() !== launchMode && await bgPlatformState.t.set(bgPlatformState.r.launchMode, launchMode);
   }
-  async function rs(e2) {
-    let t = [];
+  async function restoreLaunchMode(requestedLaunchMode) {
+    let restoreErrors = [];
     try {
-      await Ie(e2);
+      await setSidePanelLaunchBehavior(requestedLaunchMode);
       try {
-        await ns(e2);
+        await storeLaunchModeIfChanged(requestedLaunchMode);
         return;
-      } catch (e3) {
-        t.push(e3);
+      } catch (storageError) {
+        restoreErrors.push(storageError);
       }
-    } catch (e3) {
-      t.push(e3);
+    } catch (browserError) {
+      restoreErrors.push(browserError);
     }
     try {
-      await Ie(await es());
+      await setSidePanelLaunchBehavior(await getStoredLaunchMode());
       return;
-    } catch (e3) {
-      t.push(e3);
+    } catch (storedModeError) {
+      restoreErrors.push(storedModeError);
     }
     try {
-      let e3 = await ts();
-      if (e3) {
-        await ns(e3);
+      let browserLaunchMode = await getBrowserLaunchMode();
+      if (browserLaunchMode) {
+        await storeLaunchModeIfChanged(browserLaunchMode);
         return;
       }
-    } catch (e3) {
-      t.push(e3);
+    } catch (browserReadError) {
+      restoreErrors.push(browserReadError);
     }
     throw Error(
-      `无法恢复启动模式一致性：${t.map((e3) => e3 instanceof Error ? e3.message : String(e3)).join(`；`)}`
+      `无法恢复启动模式一致性：${restoreErrors.map((error) => error instanceof Error ? error.message : String(error)).join(`；`)}`
     );
   }
-  function is() {
-    let e2 = 0, n = 0, i = 0, a, o = Promise.resolve();
-    function s(e3) {
-      let t = o.then(e3, e3);
-      return o = t.catch(() => {
-      }), t;
+  function createLaunchModeCoordinator() {
+    let requestSequence = 0, submittedRequestCount = 0, outstandingRequestCount = 0, latestRequest, operationQueue = Promise.resolve();
+    function enqueueOperation(operation) {
+      let queuedOperation = operationQueue.then(operation, operation);
+      return operationQueue = queuedOperation.catch(() => {
+      }), queuedOperation;
     }
-    function c(e3) {
-      return a?.requestId === e3.requestId && a.sequence === e3.sequence;
+    function isLatestRequest(request) {
+      return latestRequest?.requestId === request.requestId && latestRequest.sequence === request.sequence;
     }
-    async function l2(e3) {
-      let n2 = await es();
-      if (c(e3))
+    async function applyLaunchModeRequest(request) {
+      let previousLaunchMode = await getStoredLaunchMode();
+      if (isLatestRequest(request))
         try {
-          if (await Ie(e3.mode), !c(e3)) {
-            await rs(n2);
+          if (await setSidePanelLaunchBehavior(request.mode), !isLatestRequest(request)) {
+            await restoreLaunchMode(previousLaunchMode);
             return;
           }
-          await bgPlatformState.t.set(bgPlatformState.r.launchMode, e3.mode);
-        } catch (e4) {
+          await bgPlatformState.t.set(bgPlatformState.r.launchMode, request.mode);
+        } catch (requestError) {
           try {
-            await rs(n2);
-          } catch (t) {
-            let n3 = e4 instanceof Error ? e4.message : String(e4), r = t instanceof Error ? t.message : String(t);
-            throw Error(`${n3}；恢复失败：${r}`);
+            await restoreLaunchMode(previousLaunchMode);
+          } catch (restoreError) {
+            let requestErrorMessage = requestError instanceof Error ? requestError.message : String(requestError), restoreErrorMessage = restoreError instanceof Error ? restoreError.message : String(restoreError);
+            throw Error(`${requestErrorMessage}；恢复失败：${restoreErrorMessage}`);
           }
-          throw e4;
+          throw requestError;
         }
     }
     return {
-      submit(t, r) {
-        let o2 = { mode: t, requestId: r, sequence: ++e2 };
-        return a = o2, n += 1, i += 1, s(async () => {
+      submit(launchMode, requestId) {
+        let request = { mode: launchMode, requestId, sequence: ++requestSequence };
+        return latestRequest = request, submittedRequestCount += 1, outstandingRequestCount += 1, enqueueOperation(async () => {
           try {
-            c(o2) && await l2(o2);
+            isLatestRequest(request) && await applyLaunchModeRequest(request);
           } finally {
-            --i, i === 0 && a === o2 && (a = void 0);
+            --outstandingRequestCount, outstandingRequestCount === 0 && latestRequest === request && (latestRequest = void 0);
           }
         });
       },
-      sync(e3) {
-        let t = n;
-        return s(async () => {
-          if (i > 0 || t !== n) return;
-          let r = await es(e3);
-          if (!(i > 0 || t !== n))
+      sync(fallbackLaunchMode) {
+        let requestCountAtStart = submittedRequestCount;
+        return enqueueOperation(async () => {
+          if (outstandingRequestCount > 0 || requestCountAtStart !== submittedRequestCount) return;
+          let storedLaunchMode = await getStoredLaunchMode(fallbackLaunchMode);
+          if (!(outstandingRequestCount > 0 || requestCountAtStart !== submittedRequestCount))
             try {
-              await Ie(r);
-            } catch (e4) {
+              await setSidePanelLaunchBehavior(storedLaunchMode);
+            } catch (syncError) {
               try {
-                await rs(r);
-              } catch (t2) {
-                let n2 = e4 instanceof Error ? e4.message : String(e4), r2 = t2 instanceof Error ? t2.message : String(t2);
-                throw Error(`${n2}；恢复失败：${r2}`);
+                await restoreLaunchMode(storedLaunchMode);
+              } catch (restoreError) {
+                let syncErrorMessage = syncError instanceof Error ? syncError.message : String(syncError), restoreErrorMessage = restoreError instanceof Error ? restoreError.message : String(restoreError);
+                throw Error(`${syncErrorMessage}；恢复失败：${restoreErrorMessage}`);
               }
-              throw e4;
+              throw syncError;
             }
         });
       }
     };
   }
-  Object.assign(bgSettingsState, { Ie, $o, es, ts, ns, rs, is });
-  async function handleSettingsMessage(e2, i) {
-    switch (e2.type) {
+  Object.assign(bgSettingsState, {
+    Ie: setSidePanelLaunchBehavior,
+    $o: isSupportedLaunchMode,
+    es: getStoredLaunchMode,
+    ts: getBrowserLaunchMode,
+    ns: storeLaunchModeIfChanged,
+    rs: restoreLaunchMode,
+    is: createLaunchModeCoordinator
+  });
+  async function handleSettingsMessage(message, sender) {
+    switch (message.type) {
       case `SET_LAUNCH_MODE`:
-        return await bgSettingsState.Zp.submit(e2.mode, e2.requestId), { ok: true };
+        return await bgSettingsState.Zp.submit(message.mode, message.requestId), { ok: true };
       case `TEST_NOTIFY`:
         return { ok: false, error: `通知功能尚未实现，无法发送测试通知` };
     }
   }
-  function initializeBackgroundSettings(step) {
-    switch (step) {
+  function initializeBackgroundSettings(initializationStep) {
+    switch (initializationStep) {
       case 41: {
         bgSettingsState.Fe = `sidepanel`;
         break;
       }
       case 305: {
-        bgSettingsState.Zp = is();
+        bgSettingsState.Zp = createLaunchModeCoordinator();
         break;
       }
     }
   }
   var settingsService = Object.freeze({
-    getLaunchMode: (...args) => es(...args),
+    getLaunchMode: (...args) => getStoredLaunchMode(...args),
     setLaunchMode: (...args) => bgSettingsState.Zp.submit(...args),
     handleMessage: handleSettingsMessage
   });
@@ -8088,7 +8095,6 @@
         tokenHeader: source.tokenHeader ?? "Authorization",
         tokenPrefix: source.tokenPrefix ?? "Bearer ",
         pagePath: source.pagePath ?? "/user/profile",
-        // An absent/blank endpoint is a request to use the validated current-user location.
         endpoint: "https://server.orevx.ai/api/user/me"
       }
     };
@@ -8173,40 +8179,40 @@
     let n = [];
     if (!t || !Array.isArray(t.steps) || t.steps.length === 0) return [`工作流至少需要一个步骤`];
     n.push(...at(e2, t.route)), n.push(...ot(e2, t.identityPath, t.route));
-    let r = 0, i = 0, a = (t2, o, s, c) => {
-      s > bgCheckinState.ze ? n.push(`${o}条件嵌套超过 ${bgCheckinState.ze} 层`) : (r += t2.length, !(r > bgCheckinState.Le) && t2.forEach((t3, r2) => {
-        let l2 = `${o}${r2 + 1}`;
-        if (!qe(t3) || typeof t3.type != `string`) n.push(`${l2}格式无效`);
+    let r = 0, i = 0, a = (t2, o, s2, c) => {
+      s2 > bgCheckinState.ze ? n.push(`${o}条件嵌套超过 ${bgCheckinState.ze} 层`) : (r += t2.length, !(r > bgCheckinState.Le) && t2.forEach((t3, r2) => {
+        let l = `${o}${r2 + 1}`;
+        if (!qe(t3) || typeof t3.type != `string`) n.push(`${l}格式无效`);
         else
           switch (t3.type) {
             case `if`: {
               let e3 = t3.condition;
-              !qe(e3) || typeof e3.type != `string` ? n.push(`${l2}缺少有效 condition`) : e3.type === `text` ? ((!Array.isArray(e3.words) || e3.words.length === 0 || e3.words.some((e4) => typeof e4 != `string` || !e4.trim())) && n.push(`${l2}的 text 条件需要非空 words`), e3.match !== void 0 && e3.match !== `any` && e3.match !== `all` && n.push(`${l2}的 text 条件 match 无效`)) : e3.type === `selector` ? (typeof e3.selector != `string` || !e3.selector.trim()) && n.push(`${l2}的 selector 条件缺少 selector`) : e3.type === `path` ? (typeof e3.pattern != `string` || !e3.pattern.trim()) && n.push(`${l2}的 path 条件缺少 pattern`) : n.push(`${l2}包含不支持的 condition 类型`), !Array.isArray(t3.then) || t3.then.length === 0 ? n.push(`${l2}的 then 分支不能为空`) : a(t3.then, `${l2}.then.`, s + 1, false), t3.else !== void 0 && (Array.isArray(t3.else) ? a(t3.else, `${l2}.else.`, s + 1, false) : n.push(`${l2}的 else 分支格式无效`));
+              !qe(e3) || typeof e3.type != `string` ? n.push(`${l}缺少有效 condition`) : e3.type === `text` ? ((!Array.isArray(e3.words) || e3.words.length === 0 || e3.words.some((e4) => typeof e4 != `string` || !e4.trim())) && n.push(`${l}的 text 条件需要非空 words`), e3.match !== void 0 && e3.match !== `any` && e3.match !== `all` && n.push(`${l}的 text 条件 match 无效`)) : e3.type === `selector` ? (typeof e3.selector != `string` || !e3.selector.trim()) && n.push(`${l}的 selector 条件缺少 selector`) : e3.type === `path` ? (typeof e3.pattern != `string` || !e3.pattern.trim()) && n.push(`${l}的 path 条件缺少 pattern`) : n.push(`${l}包含不支持的 condition 类型`), !Array.isArray(t3.then) || t3.then.length === 0 ? n.push(`${l}的 then 分支不能为空`) : a(t3.then, `${l}.then.`, s2 + 1, false), t3.else !== void 0 && (Array.isArray(t3.else) ? a(t3.else, `${l}.else.`, s2 + 1, false) : n.push(`${l}的 else 分支格式无效`));
               break;
             }
             case `navigate`:
-              i += 1, (!c || r2 !== 0) && n.push(`${l2}只能把 navigate 放在第一步`), typeof t3.url != `string` || !t3.url.trim() ? n.push(`${l2}缺少 url`) : it(e2, t3.url) || n.push(`${l2}必须与登录站点同源`);
+              i += 1, (!c || r2 !== 0) && n.push(`${l}只能把 navigate 放在第一步`), typeof t3.url != `string` || !t3.url.trim() ? n.push(`${l}缺少 url`) : it(e2, t3.url) || n.push(`${l}必须与登录站点同源`);
               break;
             case `click`:
-              (typeof t3.selector != `string` || !t3.selector.trim()) && n.push(`${l2}缺少 selector`), t3.waitFor !== void 0 && (typeof t3.waitFor != `string` || !t3.waitFor.trim()) && n.push(`${l2}的 waitFor 无效`), t3.timeoutMs !== void 0 && !Je(t3.timeoutMs, 0) && n.push(`${l2}的 timeoutMs 超出范围`), nt(t3, l2, n), $e(t3, l2, n);
+              (typeof t3.selector != `string` || !t3.selector.trim()) && n.push(`${l}缺少 selector`), t3.waitFor !== void 0 && (typeof t3.waitFor != `string` || !t3.waitFor.trim()) && n.push(`${l}的 waitFor 无效`), t3.timeoutMs !== void 0 && !Je(t3.timeoutMs, 0) && n.push(`${l}的 timeoutMs 超出范围`), nt(t3, l, n), $e(t3, l, n);
               break;
             case `fill`:
-              (typeof t3.selector != `string` || !t3.selector.trim()) && n.push(`${l2}缺少 selector`), typeof t3.value != `string` && n.push(`${l2}缺少 value`), t3.timeoutMs !== void 0 && !Je(t3.timeoutMs, 0) && n.push(`${l2}的 timeoutMs 超出范围`), rt(t3, l2, n), $e(t3, l2, n);
+              (typeof t3.selector != `string` || !t3.selector.trim()) && n.push(`${l}缺少 selector`), typeof t3.value != `string` && n.push(`${l}缺少 value`), t3.timeoutMs !== void 0 && !Je(t3.timeoutMs, 0) && n.push(`${l}的 timeoutMs 超出范围`), rt(t3, l, n), $e(t3, l, n);
               break;
             case `scroll`:
-              Ye(t3.ratio) || n.push(`${l2}的 ratio 必须是 0..1 的数字`), t3.container !== void 0 && !Ze(t3.container) && n.push(`${l2}的 container 必须是安全的 CSS 选择器`), t3.settleMs !== void 0 && !Je(t3.settleMs, 0) && n.push(`${l2}的 settleMs 超出范围`), t3.timeoutMs !== void 0 && !Je(t3.timeoutMs, 0) && n.push(`${l2}的 timeoutMs 超出范围`);
+              Ye(t3.ratio) || n.push(`${l}的 ratio 必须是 0..1 的数字`), t3.container !== void 0 && !Ze(t3.container) && n.push(`${l}的 container 必须是安全的 CSS 选择器`), t3.settleMs !== void 0 && !Je(t3.settleMs, 0) && n.push(`${l}的 settleMs 超出范围`), t3.timeoutMs !== void 0 && !Je(t3.timeoutMs, 0) && n.push(`${l}的 timeoutMs 超出范围`);
               break;
             case `drag`:
-              et(t3, `selector`, l2, n), et(t3, `toSelector`, l2, n), t3.anchor !== void 0 && tt(t3.anchor, `anchor`, l2, n), t3.toAnchor !== void 0 && tt(t3.toAnchor, `toAnchor`, l2, n), t3.steps !== void 0 && (!Number.isSafeInteger(t3.steps) || t3.steps < 0 || t3.steps > bgCheckinState.Ve) && n.push(`${l2}的 steps 必须是 0-${bgCheckinState.Ve} 的整数`), t3.timeoutMs !== void 0 && !Je(t3.timeoutMs, 0) && n.push(`${l2}的 timeoutMs 超出范围`), $e(t3, l2, n);
+              et(t3, `selector`, l, n), et(t3, `toSelector`, l, n), t3.anchor !== void 0 && tt(t3.anchor, `anchor`, l, n), t3.toAnchor !== void 0 && tt(t3.toAnchor, `toAnchor`, l, n), t3.steps !== void 0 && (!Number.isSafeInteger(t3.steps) || t3.steps < 0 || t3.steps > bgCheckinState.Ve) && n.push(`${l}的 steps 必须是 0-${bgCheckinState.Ve} 的整数`), t3.timeoutMs !== void 0 && !Je(t3.timeoutMs, 0) && n.push(`${l}的 timeoutMs 超出范围`), $e(t3, l, n);
               break;
             case `wait`: {
               let e3 = typeof t3.selector == `string` && t3.selector.trim().length > 0, r3 = t3.ms !== void 0;
-              e3 && r3 && n.push(`${l2}只能设置 selector 或 ms 其中一个`), r3 && !Je(t3.ms, 0) && n.push(`${l2}的 ms 超出范围`), t3.timeoutMs !== void 0 && !Je(t3.timeoutMs, 0) && n.push(`${l2}的 timeoutMs 超出范围`);
+              e3 && r3 && n.push(`${l}只能设置 selector 或 ms 其中一个`), r3 && !Je(t3.ms, 0) && n.push(`${l}的 ms 超出范围`), t3.timeoutMs !== void 0 && !Je(t3.timeoutMs, 0) && n.push(`${l}的 timeoutMs 超出范围`);
               break;
             }
             case `assert`: {
               let e3 = typeof t3.selector == `string` && t3.selector.trim().length > 0, r3 = Array.isArray(t3.text) && t3.text.some((e4) => typeof e4 == `string` && e4.trim());
-              !e3 && !r3 && n.push(`${l2}需要 selector 或 text`), t3.text !== void 0 && (!Array.isArray(t3.text) || t3.text.some((e4) => typeof e4 != `string`)) && n.push(`${l2}的 text 必须是字符串数组`), t3.result !== void 0 && t3.result !== `success` && t3.result !== `already` && n.push(`${l2}的 result 无效`), t3.timeoutMs !== void 0 && !Je(t3.timeoutMs, 0) && n.push(`${l2}的 timeoutMs 超出范围`);
+              !e3 && !r3 && n.push(`${l}需要 selector 或 text`), t3.text !== void 0 && (!Array.isArray(t3.text) || t3.text.some((e4) => typeof e4 != `string`)) && n.push(`${l}的 text 必须是字符串数组`), t3.result !== void 0 && t3.result !== `success` && t3.result !== `already` && n.push(`${l}的 result 无效`), t3.timeoutMs !== void 0 && !Je(t3.timeoutMs, 0) && n.push(`${l}的 timeoutMs 超出范围`);
               break;
             }
             case `leilei-daily`: {
@@ -8221,11 +8227,11 @@
                 r3 = t5.protocol === `https:` && t5.hostname.toLowerCase() === `fapi.leileihog.top` && !t5.port;
               } catch {
               }
-              (t4 !== `fapi.leileihog.top` || !r3) && n.push(`${l2}的 leilei-daily 仅允许用于 fapi.leileihog.top`);
+              (t4 !== `fapi.leileihog.top` || !r3) && n.push(`${l}的 leilei-daily 仅允许用于 fapi.leileihog.top`);
               break;
             }
             default:
-              n.push(`${l2}包含不支持的步骤类型`);
+              n.push(`${l}包含不支持的步骤类型`);
           }
       }));
     };
@@ -8406,17 +8412,17 @@
     let t = Et(e2);
     if (t.length) throw Error(t[0]);
   }
-  function wi(e2, t = bgPlatformState.Ci()) {
+  function wi(e2, t = bgPlatformState.formatLocalDate()) {
     return `${e2}:${t}`;
   }
   function Ki(e2) {
     if (!e2 || typeof e2 != `object`) return { ...bgCheckinState.Wi };
-    let t = e2, n = t.time !== void 0, r = typeof t.time == `string` && bgCheckinState.Gi.test(t.time), i = t.weekdays !== void 0, a = t.accountIds !== void 0, o = Array.isArray(t.accountIds) && t.accountIds.every((e3) => typeof e3 == `string` && e3.length > 0), s = Array.isArray(t.weekdays) ? [...new Set(t.weekdays.filter((e3) => Number.isInteger(e3) && e3 >= 0 && e3 <= 6))].sort(
+    let t = e2, n = t.time !== void 0, r = typeof t.time == `string` && bgCheckinState.Gi.test(t.time), i = t.weekdays !== void 0, a = t.accountIds !== void 0, o = Array.isArray(t.accountIds) && t.accountIds.every((e3) => typeof e3 == `string` && e3.length > 0), s2 = Array.isArray(t.weekdays) ? [...new Set(t.weekdays.filter((e3) => Number.isInteger(e3) && e3 >= 0 && e3 <= 6))].sort(
       (e3, t2) => e3 - t2
-    ) : [], c = Array.isArray(t.accountIds) ? [...new Set(t.accountIds.filter((e3) => typeof e3 == `string` && e3.length > 0))].sort() : [], l2 = t.enabled === true && (!n || !i) || n && !r || i && s.length === 0 || a && !o, u = {
-      enabled: t.enabled === true && !l2,
+    ) : [], c = Array.isArray(t.accountIds) ? [...new Set(t.accountIds.filter((e3) => typeof e3 == `string` && e3.length > 0))].sort() : [], l = t.enabled === true && (!n || !i) || n && !r || i && s2.length === 0 || a && !o, u = {
+      enabled: t.enabled === true && !l,
       time: r ? t.time : bgCheckinState.Wi.time,
-      weekdays: s.length ? s : [...bgCheckinState.Wi.weekdays]
+      weekdays: s2.length ? s2 : [...bgCheckinState.Wi.weekdays]
     };
     return a && (u.accountIds = c), u;
   }
@@ -8491,23 +8497,23 @@
     async function o() {
       return bgPlatformState.n.get(bgCheckinState.bo, bgCheckinState.xo());
     }
-    async function s(e3) {
+    async function s2(e3) {
       await bgPlatformState.n.set(bgCheckinState.bo, e3);
     }
     function c() {
       return i = true, r ||= (async () => {
-        for (; i; ) i = false, await l2();
+        for (; i; ) i = false, await l();
       })().finally(() => {
         r = null, i && c();
       }), r;
     }
-    async function l2() {
+    async function l() {
       for (; ; ) {
         let t2 = await a(async () => {
           let e3 = await o();
           if (e3.active || e3.pendingAccountIds.length === 0) return null;
           let t3 = e3.pendingAccountIds.shift();
-          return e3.active = { accountId: t3, tabId: 0, startedAt: Date.now(), launching: true }, await s(e3), t3;
+          return e3.active = { accountId: t3, tabId: 0, startedAt: Date.now(), launching: true }, await s2(e3), t3;
         });
         if (!t2) return;
         let n = await e2.launch(
@@ -8515,14 +8521,14 @@
           (e3) => a(async () => {
             let n2 = await o();
             if (n2.active?.accountId !== t2) throw Error(`签到任务已被取消`);
-            n2.active = { accountId: t2, tabId: e3, startedAt: Date.now() }, await s(n2);
+            n2.active = { accountId: t2, tabId: e3, startedAt: Date.now() }, await s2(n2);
           })
         ).catch((e3) => ({ ok: false, error: e3 instanceof Error ? e3.message : String(e3) }));
         if (n.ok && n.completedResult) {
           let r2 = n.completedResult, i2 = await a(async () => {
             let n2 = await o();
             if (n2.active?.accountId !== t2) return { kind: `stolen` };
-            delete n2.active, await s(n2);
+            delete n2.active, await s2(n2);
             try {
               return await e2.complete?.(t2, r2), { kind: `done` };
             } catch (e3) {
@@ -8535,7 +8541,7 @@
           if (n.ok && n.tabId != null) {
             if (!await a(async () => {
               let e3 = await o();
-              return e3.active?.accountId === t2 && (e3.active = { accountId: t2, tabId: n.tabId, startedAt: Date.now() }, await s(e3), true);
+              return e3.active?.accountId === t2 && (e3.active = { accountId: t2, tabId: n.tabId, startedAt: Date.now() }, await s2(e3), true);
             })) {
               await e2.abandon({ accountId: t2, tabId: n.tabId, startedAt: Date.now() });
               return;
@@ -8545,7 +8551,7 @@
           }
           if (await a(async () => {
             let e3 = await o();
-            return e3.active?.accountId === t2 && (delete e3.active, await s(e3), true);
+            return e3.active?.accountId === t2 && (delete e3.active, await s2(e3), true);
           }))
             await e2.fail(t2, n.error || `无法启动签到任务`), e2.changed();
           else return;
@@ -8559,26 +8565,26 @@
           e3.active && n2.add(e3.active.accountId);
           let r2 = 0;
           for (let i2 of t2) i2 && !n2.has(i2) && (n2.add(i2), e3.pendingAccountIds.push(i2), r2 += 1);
-          return await s(e3), { queued: r2, skipped: t2.length - r2 };
+          return await s2(e3), { queued: r2, skipped: t2.length - r2 };
         });
         return e2.changed(), c(), n;
       },
       async finish(t2) {
         await a(async () => {
           let e3 = await o();
-          return !e3.active || e3.active.tabId !== t2 ? false : (delete e3.active, await s(e3), true);
+          return !e3.active || e3.active.tabId !== t2 ? false : (delete e3.active, await s2(e3), true);
         }) && (e2.changed(), c());
       },
       async cancel(t2) {
         let n = new Set(t2);
         if (n.size === 0) return 0;
-        let i2 = r, { active: l3, removed: u } = await a(async () => {
+        let i2 = r, { active: l2, removed: u } = await a(async () => {
           let e3 = await o(), t3 = e3.pendingAccountIds.length;
           e3.pendingAccountIds = e3.pendingAccountIds.filter((e4) => !n.has(e4));
           let r2 = t3 - e3.pendingAccountIds.length, i3 = e3.active && n.has(e3.active.accountId) ? e3.active : void 0;
-          return i3 && delete e3.active, await s(e3), { active: i3, removed: r2 + +!!i3 };
+          return i3 && delete e3.active, await s2(e3), { active: i3, removed: r2 + +!!i3 };
         });
-        return l3 && await e2.abandon(l3), u && e2.changed(), l3 && i2 && await i2.catch(() => {
+        return l2 && await e2.abandon(l2), u && e2.changed(), l2 && i2 && await i2.catch(() => {
         }), u && c(), u;
       },
       async recover() {
@@ -8593,7 +8599,7 @@
           }
           await a(async () => {
             let e3 = await o();
-            e3.active?.accountId === n.accountId && delete e3.active, await s(e3);
+            e3.active?.accountId === n.accountId && delete e3.active, await s2(e3);
           }), await e2.fail(n.accountId, `浏览器后台重启，原签到页面已失效`);
         }
         e2.changed(), await c();
@@ -8601,7 +8607,7 @@
       async rebindActiveTab(t2, n) {
         return a(async () => {
           let r2 = await o();
-          return !r2.active || r2.active.tabId !== t2 ? false : (r2.active = { ...r2.active, tabId: n, startedAt: Date.now() }, await s(r2), e2.changed(), true);
+          return !r2.active || r2.active.tabId !== t2 ? false : (r2.active = { ...r2.active, tabId: n, startedAt: Date.now() }, await s2(r2), e2.changed(), true);
         });
       },
       async active() {
@@ -8846,12 +8852,12 @@
       } catch {
         continue;
       }
-      let s = bgRecordsState.mi(o);
-      if (s)
+      let s2 = bgRecordsState.mi(o);
+      if (s2)
         return {
-          quota: s.quota,
-          usedQuota: s.usedQuota,
-          ...s.symbol ? { symbol: s.symbol } : {},
+          quota: s2.quota,
+          usedQuota: s2.usedQuota,
+          ...s2.symbol ? { symbol: s2.symbol } : {},
           at: e2.now()
         };
     }
@@ -8887,8 +8893,8 @@
     } catch {
       return null;
     }
-    let s = await Xs(e2, o, { method: `GET`, headers: r }, 4e3);
-    return s ? bgRecordsState.zs(s.status, s.contentType, s.body) : null;
+    let s2 = await Xs(e2, o, { method: `GET`, headers: r }, 4e3);
+    return s2 ? bgRecordsState.zs(s2.status, s2.contentType, s2.body) : null;
   }
   function tc(e2) {
     return {
@@ -8919,9 +8925,9 @@
       };
     if (!o.checkin.some((e3) => Qs(t, e3)))
       return { verdict: `unsupported`, message: `站点没有可安全访问的同源签到接口`, steps: r };
-    let s = Js(e2, t, o.auth);
-    if (s.__missingBearer)
-      return delete s.__missingBearer, {
+    let s2 = Js(e2, t, o.auth);
+    if (s2.__missingBearer)
+      return delete s2.__missingBearer, {
         verdict: `auth-expired`,
         message: `该站点需要 Bearer 令牌，但账号还没有抓取过登录态`,
         steps: r
@@ -8929,13 +8935,13 @@
     if (Ys(e2, n.now()))
       return { verdict: `auth-expired`, message: `抓取的访问令牌已过期，需要重新登录`, steps: r };
     r.push(`尝试 API 直连签到（${o.explicit ? `站点配置的接口` : `${a} 家族默认接口`}）`);
-    let c = bgRecordsState.Rs(n.now()), l2 = o.checkin[0], u = !!l2 && $s(a, t, o, l2), d = u && l2 ? await ec(n, t, l2, s, c) : null;
+    let c = bgRecordsState.Rs(n.now()), l = o.checkin[0], u = !!l && $s(a, t, o, l), d = u && l ? await ec(n, t, l, s2, c) : null;
     if (d) {
       if (r.push(`已读到站点签到台账（本月 ${d.records.length} 条记录）`), !d.enabled)
         return { verdict: `unsupported`, message: `站点已关闭签到功能`, steps: r };
       if (d.checkedInToday) {
         r.push(`台账显示今日已签到，无需再发签到请求`);
-        let e3 = await Zs(n, t, o.balance, s);
+        let e3 = await Zs(n, t, o.balance, s2);
         return e3 && r.push(`已采集当前额度`), {
           verdict: `already`,
           message: `站点台账显示今日已签到`,
@@ -8944,10 +8950,10 @@
         };
       }
     }
-    let f = await Zs(n, t, o.balance, s);
+    let f = await Zs(n, t, o.balance, s2);
     if (f ? r.push(`已采集签到前额度快照`) : r.push(`读不到签到前额度，本次无法用守恒差分确认结果`), !d && !f)
       return r.push(`缺少可用的只读验证通道，已在发送签到请求前停止直连`), { verdict: `inconclusive`, message: `直连缺少可用的只读验证通道，改用浏览器签到`, steps: r };
-    let p = { ...s }, m = t.checkin?.apiBody;
+    let p = { ...s2 }, m = t.checkin?.apiBody;
     m && o.method !== `GET` && (p[`Content-Type`] = `application/json`);
     let h = null;
     for (let a2 of o.checkin) {
@@ -8973,16 +8979,16 @@
       if (h = v, r.push(`签到接口返回 HTTP ${_.status}：${v.message}`), v.verdict === `auth-expired`)
         return { verdict: `auth-expired`, message: v.message, steps: r };
       if (v.verdict !== `unsupported`)
-        return v.verdict === `claims-failure` ? { verdict: `inconclusive`, message: v.message, steps: r } : rc(n, e2, t, o, s, f, d, u && d && a2 === l2 ? () => ec(n, t, l2, s, c) : null, v, r);
+        return v.verdict === `claims-failure` ? { verdict: `inconclusive`, message: v.message, steps: r } : rc(n, e2, t, o, s2, f, d, u && d && a2 === l ? () => ec(n, t, l, s2, c) : null, v, r);
     }
     return { verdict: `unsupported`, message: h?.message ?? `站点没有可用的签到接口`, steps: r };
   }
-  async function rc(e2, t, n, r, i, a, o, s, c, l2) {
+  async function rc(e2, t, n, r, i, a, o, s2, c, l) {
     await e2.sleep(bgCheckinState.Us);
-    let u = s ? await s() : null, d = bgRecordsState.Bs(o, u);
-    d != null && l2.push(`签到台账已记入本次奖励`);
+    let u = s2 ? await s2() : null, d = bgRecordsState.Bs(o, u);
+    d != null && l.push(`签到台账已记入本次奖励`);
     let f = await Zs(e2, n, r.balance, i);
-    f ? l2.push(`已采集签到后额度快照`) : l2.push(`读不到签到后额度快照`);
+    f ? l.push(`已采集签到后额度快照`) : l.push(`读不到签到后额度快照`);
     let p = (e3) => f ? { ...e3, balance: f } : e3;
     if (d != null) {
       let e3 = {
@@ -8992,22 +8998,22 @@
         ...f ? { quotaAfter: f.quota } : {},
         ...f?.symbol ? { balanceSymbol: f.symbol } : {}
       };
-      return p({ verdict: `confirmed`, message: c.message, steps: l2, metrics: e3 });
+      return p({ verdict: `confirmed`, message: c.message, steps: l, metrics: e3 });
     }
     if (c.verdict === `claims-already`) {
       if (a && f) {
         let e3 = bgRecordsState.xi(a, f);
-        return l2.push(`额度差分：${e3.verdict}`), p({
+        return l.push(`额度差分：${e3.verdict}`), p({
           verdict: e3.verdict === `rewarded` ? `confirmed` : `already`,
           message: c.message,
-          steps: l2,
+          steps: l,
           metrics: e3
         });
       }
-      return p({ verdict: `already`, message: c.message, steps: l2 });
+      return p({ verdict: `already`, message: c.message, steps: l });
     }
     if (u?.checkedInToday && !o?.checkedInToday) {
-      l2.push(`台账已从未签到翻为已签到`);
+      l.push(`台账已从未签到翻为已签到`);
       let e3 = a && f ? bgRecordsState.xi(a, f) : null, t2 = e3?.verdict === `rewarded` ? e3 : f ? {
         verdict: `unknown`,
         quotaAfter: f.quota,
@@ -9016,21 +9022,21 @@
       return p({
         verdict: `confirmed`,
         message: c.message,
-        steps: l2,
+        steps: l,
         ...t2 ? { metrics: t2 } : {}
       });
     }
     if (!a || !f)
-      return l2.push(`写请求已发出但验证证据不完整，为避免重复签到不再自动重试`), p({
+      return l.push(`写请求已发出但验证证据不完整，为避免重复签到不再自动重试`), p({
         verdict: `write-unverified`,
         message: `接口声称成功但无法取得完整额度差分；为避免重复签到，未再自动重试`,
-        steps: l2
+        steps: l
       });
     let m = bgRecordsState.xi(a, f);
-    return l2.push(`额度差分：${m.verdict}`), m.verdict === `rewarded` ? p({ verdict: `confirmed`, message: c.message, steps: l2, metrics: m }) : (l2.push(`写请求已发出但额度未增加，为避免重复签到不再自动重试`), p({
+    return l.push(`额度差分：${m.verdict}`), m.verdict === `rewarded` ? p({ verdict: `confirmed`, message: c.message, steps: l, metrics: m }) : (l.push(`写请求已发出但额度未增加，为避免重复签到不再自动重试`), p({
       verdict: `write-unverified`,
       message: `接口声称成功但额度未增加；为避免重复签到，未再自动重试`,
-      steps: l2,
+      steps: l,
       metrics: m
     }));
   }
@@ -9063,16 +9069,16 @@
     if (e2.accountId !== t) return e2;
     let n = bgSitesState.so(e2.site), r = n.checkin?.method ?? `auto`;
     if (n === e2.site && e2.effectiveCheckinMethod === r) return e2;
-    let i = e2.effectiveCheckinMethod ?? e2.site.checkin?.method ?? `auto`, a = `；签到方式：`, o = false, s = (e2.steps ?? []).map((e3) => {
+    let i = e2.effectiveCheckinMethod ?? e2.site.checkin?.method ?? `auto`, a = `；签到方式：`, o = false, s2 = (e2.steps ?? []).map((e3) => {
       let t2 = e3.indexOf(a);
       return t2 < 0 ? e3 : (o = true, `${e3.slice(0, t2)}${a}${r}（站点配置）`);
     });
-    return i !== r && (o || s.push(`签到方式：${r}（站点配置）`), s.push(`后台恢复任务时已同步最新签到方式（${i} -> ${r}）`)), {
+    return i !== r && (o || s2.push(`签到方式：${r}（站点配置）`), s2.push(`后台恢复任务时已同步最新签到方式（${i} -> ${r}）`)), {
       ...e2,
       site: n,
       effectiveCheckinMethod: r,
       ...JSON.stringify(n.checkin?.workflow) === JSON.stringify(e2.site.checkin?.workflow) ? {} : { workflowRouteIndex: void 0 },
-      steps: s
+      steps: s2
     };
   }
   async function Gp(e2) {
@@ -9091,9 +9097,9 @@
     let i = r.openerTabId, a = await bgCheckinState.V.get(i);
     if (a?.runId && Wo(a) && a.usesExtensionProxy && Ko(a, t) && (await fm(e2, i, Go(a, t)), r = await bgCheckinState.H.get(e2) ?? r), !a?.runId || !Tt(a.stage))
       return;
-    let o = Jo(a, t), s = (a.effectiveLoginMethod === `oauth` || a.effectiveLoginMethod === `github` || a.effectiveLoginMethod === `passkey`) && bt(t);
-    if (o || s) {
-      if (s) {
+    let o = Jo(a, t), s2 = (a.effectiveLoginMethod === `oauth` || a.effectiveLoginMethod === `github` || a.effectiveLoginMethod === `passkey`) && bt(t);
+    if (o || s2) {
+      if (s2) {
         if (!a.usesExtensionProxy || !await fm(e2, i, `google`)) return;
         if (!await chrome.tabs.get(e2).then(() => true).catch(() => false)) {
           await bgProxiesState.W.release(e2).catch(() => {
@@ -9103,7 +9109,7 @@
       } else if (a.usesExtensionProxy && !await fm(e2, i, `github`))
         await bgCheckinState.H.clearProxyTransferred(e2);
       else if (await bgCheckinState.V.rebind(i, e2, a.runId))
-        await bgCheckinState.Z.rebindActiveTab(i, e2) ? (await bgCheckinState.H.forget(e2), bgPlatformState.$()) : (await bgCheckinState.V.rebind(e2, i, a.runId).catch(() => null), a.usesExtensionProxy && (await bgProxiesState.W.transfer(e2, i).catch(() => {
+        await bgCheckinState.Z.rebindActiveTab(i, e2) ? (await bgCheckinState.H.forget(e2), bgPlatformState.notifyStatusChanged()) : (await bgCheckinState.V.rebind(e2, i, a.runId).catch(() => null), a.usesExtensionProxy && (await bgProxiesState.W.transfer(e2, i).catch(() => {
         }), await bgCheckinState.H.clearProxyTransferred(e2)));
       else {
         if ((await bgCheckinState.V.get(e2))?.runId === a.runId) return;
@@ -9119,7 +9125,7 @@
     })));
     let r = await bgPlatformState.n.get(bgLearningState.a(e2), null);
     r && (await bgLearningState.Vm(r).catch(() => {
-    }), bgPlatformState.$());
+    }), bgPlatformState.notifyStatusChanged());
     let i = await bgCheckinState.V.get(e2), o = await bgCheckinState.H.entriesOf(e2);
     if (i?.runId && Wo(i)) {
       let t2 = await bgCheckinState.Z.active();
@@ -9147,7 +9153,7 @@
         else {
           for (let [e3, t2] of n)
             e3 !== r && (t2.proxyTransferred && await bgCheckinState.H.clearProxyTransferred(e3), await bgCheckinState.H.forget(e3));
-          return await bgCheckinState.H.forget(r), bgPlatformState.$(), true;
+          return await bgCheckinState.H.forget(r), bgPlatformState.notifyStatusChanged(), true;
         }
       }
     }
@@ -9244,9 +9250,9 @@
     }
   }
   async function Sm(e2, i) {
-    let a = Qi(i, e2.time), o = await bgPlatformState.n.get(bgCheckinState.Vp, {}), s = Yi(e2);
-    if (o.key === a && o.signature === s) return;
-    let c = bgPlatformState.Ci(/* @__PURE__ */ new Date()), [l2, u, d, f] = await Promise.all([
+    let a = Qi(i, e2.time), o = await bgPlatformState.n.get(bgCheckinState.Vp, {}), s2 = Yi(e2);
+    if (o.key === a && o.signature === s2) return;
+    let c = bgPlatformState.formatLocalDate(/* @__PURE__ */ new Date()), [l, u, d, f] = await Promise.all([
       bgPlatformState.t.get(bgPlatformState.r.accounts, []),
       bgPlatformState.t.get(bgPlatformState.r.status, {}),
       bgPlatformState.t.get(bgPlatformState.r.sites, []),
@@ -9256,8 +9262,8 @@
       ...bgSitesState.j.filter((e3) => !p.has(e3.id)).map((e3) => e3.id)
     ]), h = Ji(
       e2,
-      l2.map((e3) => e3.id)
-    ), g = new Set(h), _ = l2.filter((e3) => {
+      l.map((e3) => e3.id)
+    ), g = new Set(h), _ = l.filter((e3) => {
       if (!m.has(e3.siteId) || !g.has(e3.id)) return false;
       let t = u[wi(e3.id, c)];
       return t !== `done` && t !== `running` && t !== `attention`;
@@ -9269,9 +9275,9 @@
         console.warn(`[定时签到] 入队失败：${e3.error}`);
         return;
       }
-      bgPlatformState.$();
+      bgPlatformState.notifyStatusChanged();
     }
-    await bgPlatformState.n.set(bgCheckinState.Vp, { key: a, signature: s });
+    await bgPlatformState.n.set(bgCheckinState.Vp, { key: a, signature: s2 });
   }
   function Cm(e2, t) {
     let n = e2.githubUsername?.trim(), r = e2.stage === `github-logout` && (gt(t) || _t(t)), i = yt(t) && Tt(e2.stage);
@@ -9347,7 +9353,7 @@
           ...n?.balanceSymbol ? { symbol: n.balanceSymbol } : {},
           at: Date.now(),
           source: `api`
-        }), bgPlatformState.$();
+        }), bgPlatformState.notifyStatusChanged();
       } catch {
       }
   }
@@ -9361,7 +9367,7 @@
     }
     let a = [];
     try {
-      let [o, s] = await Promise.all([
+      let [o, s2] = await Promise.all([
         bgPlatformState.t.get(bgPlatformState.r.accounts, []),
         bgCheckinState.Z.snapshot()
       ]);
@@ -9369,7 +9375,7 @@
         siteId: n,
         accountId: i,
         accounts: o,
-        queue: { pendingAccountIds: s.pendingAccountIds, activeAccountId: s.active?.accountId }
+        queue: { pendingAccountIds: s2.pendingAccountIds, activeAccountId: s2.active?.accountId }
       })) {
         await No(n, e2);
         return;
@@ -9389,9 +9395,9 @@
       if (a < 0) return { ok: true };
       let o = n2[a];
       if (!o.checkin) return { ok: true };
-      let s = o.checkin.claimUsedTexts ?? [];
-      if (s.includes(i)) return { ok: true };
-      let c = [...s, i].slice(-60);
+      let s2 = o.checkin.claimUsedTexts ?? [];
+      if (s2.includes(i)) return { ok: true };
+      let c = [...s2, i].slice(-60);
       return n2[a] = { ...o, checkin: { ...o.checkin, claimUsedTexts: c } }, await bgPlatformState.t.set(bgPlatformState.r.sites, n2), { ok: true };
     });
   }
@@ -9400,29 +9406,34 @@
       let { accounts: t, userSites: n, removedBuiltinSiteIds: r } = await bgEntryState.store.load(), i = new Set(r), a = /* @__PURE__ */ new Set([
         ...n.map((e3) => e3.id),
         ...bgSitesState.j.filter((e3) => !i.has(e3.id)).map((e3) => e3.id)
-      ]), o = new Set(t.filter((e3) => a.has(e3.siteId)).map((e3) => e3.id)), s = e2.filter((e3) => o.has(e3));
-      if (s.length === 0) return { ok: false, error: `没有找到已归属站点的可执行账号` };
+      ]), o = new Set(t.filter((e3) => a.has(e3.siteId)).map((e3) => e3.id)), s2 = e2.filter((e3) => o.has(e3));
+      if (s2.length === 0) return { ok: false, error: `没有找到已归属站点的可执行账号` };
       if (!await bgCheckinState.Z.busy()) {
         let e3 = await bgProxiesState.jm(`queue`);
         if (e3) return { ok: false, error: e3 };
       }
-      let c = await bgCheckinState.Z.enqueue(s);
+      let c = await bgCheckinState.Z.enqueue(s2);
       return { ok: true, queued: c.queued, skipped: e2.length - c.queued };
     });
   }
-  async function eh(e2) {
-    let t = [...new Set(e2.filter(Boolean))];
-    if (t.length === 0) return 0;
-    let n = new Set(t), r = await bgCheckinState.Z.active(), i = Eo(await chrome.storage.session.get(null)).filter((e3) => n.has(e3.accountId)), a = new Set(i.map((e3) => e3.tabId).filter((e3) => e3 > 0));
-    r && n.has(r.accountId) && r.tabId > 0 && a.add(r.tabId);
-    for (let e3 of a)
-      await bgCheckinState.V.remove(e3), await jh(e3, true).catch(() => {
-      }), await Pp(e3).catch(() => {
+  async function eh(accountIds) {
+    let uniqueAccountIds = [...new Set(accountIds.filter(Boolean))];
+    if (uniqueAccountIds.length === 0) return 0;
+    let accountIdSet = new Set(uniqueAccountIds), activeTask = await bgCheckinState.Z.active(), storedSessionTasks = Eo(await chrome.storage.session.get(null)).filter(
+      (storedTask) => accountIdSet.has(storedTask.accountId)
+    ), tabsToStop = new Set(
+      storedSessionTasks.map((storedTask) => storedTask.tabId).filter((tabId) => tabId > 0)
+    );
+    activeTask && accountIdSet.has(activeTask.accountId) && activeTask.tabId > 0 && tabsToStop.add(activeTask.tabId);
+    for (let tabId of tabsToStop)
+      await bgCheckinState.V.remove(tabId), await jh(tabId, true).catch(() => {
+      }), await Pp(tabId).catch(() => {
       });
-    let o = await bgCheckinState.Z.cancel(t), s = 0;
-    for (let e3 of t) await bgCheckinState.V.clearInFlight(e3) && (s += 1);
-    let c = new Set(i.map((e3) => e3.accountId)).size;
-    return Math.max(o, s, c);
+    let canceledQueueTaskCount = await bgCheckinState.Z.cancel(uniqueAccountIds), clearedInFlightTaskCount = 0;
+    for (let accountId of uniqueAccountIds)
+      await bgCheckinState.V.clearInFlight(accountId) && (clearedInFlightTaskCount += 1);
+    let storedTaskAccountCount = new Set(storedSessionTasks.map((storedTask) => storedTask.accountId)).size;
+    return Math.max(canceledQueueTaskCount, clearedInFlightTaskCount, storedTaskAccountCount);
   }
   async function th(e2) {
     return (await bgPlatformState.t.get(bgPlatformState.r.accounts, [])).some(
@@ -9456,11 +9467,11 @@
     if (a) return a.id;
     if (Dh(e2.loginUrl, i)) return (r.find((e3) => e3.active) ?? r[0])?.id;
   }
-  function Dh(e2, t) {
-    if (!e2) return false;
+  function Dh(candidateUrl, referenceUrl) {
+    if (!candidateUrl) return false;
     try {
-      let n = new URL(e2), r = new URL(t), i = (e3) => e3.replace(/\/+$/, ``) || `/`;
-      return n.origin === r.origin && i(n.pathname) === i(r.pathname);
+      let candidate = new URL(candidateUrl), reference = new URL(referenceUrl), normalizePath = (path) => path.replace(/\/+$/, ``) || `/`;
+      return candidate.origin === reference.origin && normalizePath(candidate.pathname) === normalizePath(reference.pathname);
     } catch {
       return false;
     }
@@ -9527,9 +9538,9 @@
   async function Ah(e2, n) {
     let i = await bgPlatformState.t.get(bgPlatformState.r.accounts, []), a = i.find((t) => t.id === e2);
     if (!a) return { ok: false, error: `账号不存在` };
-    let o = await bgPlatformState.t.get(bgPlatformState.r.sites, []), s = bgSitesState.Y(a.siteId, o);
-    if (!s) return { ok: false, error: `站点配置不存在` };
-    let d = withSiteIdentityRecipe(s), f = bgAccountsState.jt(a, d), p = bgAccountsState.Mt(f.loginMethod);
+    let o = await bgPlatformState.t.get(bgPlatformState.r.sites, []), s2 = bgSitesState.Y(a.siteId, o);
+    if (!s2) return { ok: false, error: `站点配置不存在` };
+    let d = withSiteIdentityRecipe(s2), f = bgAccountsState.jt(a, d), p = bgAccountsState.Mt(f.loginMethod);
     if (!p) return { ok: false, error: `本账号选择的登录方式无效，请重新选择` };
     if (!a.username?.trim())
       return { ok: false, error: `该账号缺少可核验的站点用户名或完整邮箱，请编辑账号后填写` };
@@ -9613,7 +9624,7 @@
     if (!C || C.id == null) return { ok: false, error: `无法创建标签页` };
     let w = Date.now(), T = a.githubUsername?.trim(), E = bgRecordsState.ki(h, w), loginEntry = sanitizeLoginEntry(a.loginEntry), D = {
       tabId: C.id,
-      runId: bgPlatformState.Ti(`run`),
+      runId: bgPlatformState.createPrefixedId(`run`),
       accountId: a.id,
       siteId: d.id,
       username: a.username,
@@ -9651,7 +9662,7 @@
       stage: `login`,
       ...E ? { context: { loginCheckinBalanceBefore: E } } : {},
       steps: [
-        `扩展版本 ${bgPlatformState.im()}`,
+        `扩展版本 ${bgPlatformState.getExtensionVersion()}`,
         bgAccountsState.Nt(f),
         S ? (() => {
           let e3 = bgProxiesState._e(S), t = e3.scheme === S.scheme ? `` : `，已将本地 https 网关修正为 http`, n2 = (a.proxyMode ?? `inherit`) === `inherit` ? `站点` : `账号`;
@@ -9673,7 +9684,7 @@
       }), await bgProxiesState.W.release(C.id).catch(() => {
       }), { ok: false, error: e3 instanceof Error ? e3.message : String(e3) };
     }
-    return bgPlatformState.$(), { ok: true, tabId: C.id };
+    return bgPlatformState.notifyStatusChanged(), { ok: true, tabId: C.id };
   }
   async function jh(e2, t = false) {
     let n = await bgCheckinState.H.entriesOf(e2);
@@ -9704,7 +9715,7 @@
         throw await bgCheckinState.V.put(e2.tabId, n).catch(() => {
         }), t2;
       }
-      return e2.closeTab && await Jm(e2.tabId), await qm(`释放代理`, () => jh(e2.tabId)), await qm(`推进签到队列`, () => bgCheckinState.Z.finish(e2.tabId)), bgPlatformState.$(), true;
+      return e2.closeTab && await Jm(e2.tabId), await qm(`释放代理`, () => jh(e2.tabId)), await qm(`推进签到队列`, () => bgCheckinState.Z.finish(e2.tabId)), bgPlatformState.notifyStatusChanged(), true;
     });
   }
   async function Nh(e2, t) {
@@ -9733,7 +9744,7 @@
         requireActive: true
       });
     !e2 || Date.now() - e2.startedAt <= bgCheckinState.Hp || (await bgCheckinState.V.statusOf(e2.accountId) === `attention` ? (await jh(e2.tabId).catch(() => {
-    }), await bgCheckinState.Z.finish(e2.tabId), bgPlatformState.$()) : e2.tabId > 0 && await Mh({
+    }), await bgCheckinState.Z.finish(e2.tabId), bgPlatformState.notifyStatusChanged()) : e2.tabId > 0 && await Mh({
       tabId: e2.tabId,
       accountId: e2.accountId,
       failure: `签到超过 10 分钟未完成，后台已结束任务`,
@@ -9745,7 +9756,7 @@
       t.tabId > 0 && (await Pp(t.tabId).catch(() => {
       }), await jh(t.tabId));
       let n = await bgCheckinState.V.statusOf(t.accountId);
-      n !== `done` && n !== `failed` && await bgCheckinState.V.fail(t.accountId, `签到任务状态丢失，后台已安全结束`), await bgCheckinState.Z.finish(t.tabId), bgPlatformState.$();
+      n !== `done` && n !== `failed` && await bgCheckinState.V.fail(t.accountId, `签到任务状态丢失，后台已安全结束`), await bgCheckinState.Z.finish(t.tabId), bgPlatformState.notifyStatusChanged();
     }));
   }
   async function Fh() {
@@ -9755,15 +9766,15 @@
       chrome.storage.session.get(null)
     ]), o = Oo({
       statuses: e2,
-      day: bgPlatformState.Ci(),
+      day: bgPlatformState.formatLocalDate(),
       activeAccountId: i.active?.accountId,
       pendingAccountIds: i.pendingAccountIds,
       liveAccountIds: Eo(a).map((e3) => e3.accountId)
     });
     if (o.length === 0) return;
-    let s = 0;
-    for (let e3 of o) await bgCheckinState.V.clearInFlight(e3) && (s += 1);
-    s && bgPlatformState.$();
+    let s2 = 0;
+    for (let e3 of o) await bgCheckinState.V.clearInFlight(e3) && (s2 += 1);
+    s2 && bgPlatformState.notifyStatusChanged();
   }
   async function Ih(e2) {
     if (!e2) return;
@@ -9916,7 +9927,7 @@
         return bgEntryState.Q(i) ? bgPlatformState.X(
           async () => bgPlatformState.rm(async () => {
             let t = await eh(e2.accountIds);
-            return bgPlatformState.$(), { ok: true, feature: { stopped: t } };
+            return bgPlatformState.notifyStatusChanged(), { ok: true, feature: { stopped: t } };
           })
         ) : { ok: false, error: `仅扩展管理页可以停止签到` };
       case `GET_TASK`: {
@@ -9948,9 +9959,9 @@
             t.runId,
             `OAuth 等待你在授权页面完成操作`,
             t.steps ?? []
-          ) && bgPlatformState.$(), { ok: true, task: null });
+          ) && bgPlatformState.notifyStatusChanged(), { ok: true, task: null });
         }
-        return await bgCheckinState.V.resumeAttention(e3, t.runId) && bgPlatformState.$(), { ok: true, task: t };
+        return await bgCheckinState.V.resumeAttention(e3, t.runId) && bgPlatformState.notifyStatusChanged(), { ok: true, task: t };
       }
       case `RESOLVE_LOGIN_METHOD`:
         return bgPlatformState.X(async () => {
@@ -10021,7 +10032,7 @@
           e2.stage,
           e2.steps,
           e2.resetLoginMethod === true
-        ) ? (bgPlatformState.$(), { ok: true }) : { ok: false, error: `任务已结束` };
+        ) ? (bgPlatformState.notifyStatusChanged(), { ok: true }) : { ok: false, error: `任务已结束` };
       }
       case `GITHUB_LOGOUT_COMPLETE`: {
         let t = i.tab?.id, n = i.url ?? i.tab?.url;
@@ -10031,7 +10042,7 @@
         if (!r || r.runId !== e2.runId || r.stage !== `github-logout` || r.effectiveLoginMethod !== `github` || !r.githubUsername || !r.githubPassword)
           return { ok: false, error: `任务已结束或不允许切换 GitHub 账号` };
         let a = [...e2.steps, `当前 GitHub 会话已退出，返回站点并登录目标账号`];
-        return await bgCheckinState.V.setGithubCredentialsSubmitted(t, r.runId, false), await bgCheckinState.V.updateStage(t, r.runId, `login`, a) ? (bgPlatformState.$(), await chrome.tabs.update(t, { url: r.site.loginUrl }), { ok: true }) : { ok: false, error: `任务已结束` };
+        return await bgCheckinState.V.setGithubCredentialsSubmitted(t, r.runId, false), await bgCheckinState.V.updateStage(t, r.runId, `login`, a) ? (bgPlatformState.notifyStatusChanged(), await chrome.tabs.update(t, { url: r.site.loginUrl }), { ok: true }) : { ok: false, error: `任务已结束` };
       }
       case `CONFIRM_IDENTITY`: {
         let t = i.tab?.id;
@@ -10050,7 +10061,7 @@
         if (t == null) return { ok: false, error: `缺少任务标签页` };
         let n = (await bgCheckinState.V.get(t))?.runId ? t : yt(i.url ?? i.tab?.url) ? (await bgCheckinState.Z.active())?.tabId ?? t : t;
         return ht(i.url ?? i.tab?.url) && await bgCheckinState.V.setGithubCredentialsSubmitted(n, e2.runId, false), await bgCheckinState.V.markAttention(n, e2.runId, e2.message, e2.steps) ? (await jh(n).catch(() => {
-        }), await bgCheckinState.Z.finish(n), bgPlatformState.$(), { ok: true }) : { ok: false, error: `任务已结束` };
+        }), await bgCheckinState.Z.finish(n), bgPlatformState.notifyStatusChanged(), { ok: true }) : { ok: false, error: `任务已结束` };
       }
       case `MANUAL_LOGIN_WAITING`:
         return bgPlatformState.rm(async () => {
@@ -10076,7 +10087,7 @@
             tabId,
             (current) => current.runId === task.runId ? { ...current, manualLoginWaitUntil: deadline } : current
           );
-          bgPlatformState.$();
+          bgPlatformState.notifyStatusChanged();
           return { ok: true, feature: { manualLoginWaitUntil: deadline } };
         });
       case `TASK_RESULT`: {
@@ -10112,7 +10123,7 @@
       }
       case `SYNC_PROGRESS`: {
         let t = i.tab?.id;
-        return t == null ? { ok: false, error: `缺少任务标签页` } : await bgCheckinState.V.updateProgress(t, e2.runId, e2.steps) ? (bgPlatformState.$(), { ok: true }) : { ok: false, error: `任务已结束` };
+        return t == null ? { ok: false, error: `缺少任务标签页` } : await bgCheckinState.V.updateProgress(t, e2.runId, e2.steps) ? (bgPlatformState.notifyStatusChanged(), { ok: true }) : { ok: false, error: `任务已结束` };
       }
       case `CLAIM_TEXT_USED`: {
         let t = i.tab?.id;
@@ -10268,7 +10279,7 @@
       case 146: {
         Object.assign(bgCheckinState.store, {
           updateSchedule(e2) {
-            return bgPlatformState.R(async () => {
+            return bgPlatformState.withAppDataLock(async () => {
               await bgPlatformState.t.set(bgPlatformState.r.schedule, Ki(e2));
             });
           }
@@ -10278,7 +10289,7 @@
       case 147: {
         Object.assign(bgCheckinState.store, {
           async setStatus(e2, n) {
-            return bgPlatformState.R(async () => {
+            return bgPlatformState.withAppDataLock(async () => {
               let i = await bgPlatformState.t.get(bgPlatformState.r.status, {});
               return n === `pending` ? delete i[e2] : i[e2] = n, await bgPlatformState.t.set(bgPlatformState.r.status, i), { ...i };
             });
@@ -10289,7 +10300,7 @@
       case 148: {
         Object.assign(bgCheckinState.store, {
           async clearInFlightStatus(e2) {
-            return bgPlatformState.R(async () => {
+            return bgPlatformState.withAppDataLock(async () => {
               let n = await bgPlatformState.t.get(bgPlatformState.r.status, {});
               return n[e2] !== `running` && n[e2] !== `attention` ? false : (delete n[e2], await bgPlatformState.t.set(bgPlatformState.r.status, n), true);
             });
@@ -10308,7 +10319,7 @@
       case 150: {
         Object.assign(bgCheckinState.store, {
           markDone(e2) {
-            return bgPlatformState.R(async () => {
+            return bgPlatformState.withAppDataLock(async () => {
               let [n, i, a] = await Promise.all([
                 bgPlatformState.t.get(bgPlatformState.r.status, {}),
                 bgPlatformState.t.get(bgPlatformState.r.results, {}),
@@ -10326,7 +10337,7 @@
       case 151: {
         Object.assign(bgCheckinState.store, {
           async setStatusUnlessTerminal(e2, n) {
-            return bgPlatformState.R(async () => {
+            return bgPlatformState.withAppDataLock(async () => {
               let i = await bgPlatformState.t.get(bgPlatformState.r.status, {});
               return i[e2] === `done` || i[e2] === `failed` ? false : (n === `pending` ? delete i[e2] : i[e2] = n, await bgPlatformState.t.set(bgPlatformState.r.status, i), true);
             });
@@ -10337,7 +10348,7 @@
       case 152: {
         Object.assign(bgCheckinState.store, {
           async setStatusIfExpected(e2, n, i) {
-            return bgPlatformState.R(async () => {
+            return bgPlatformState.withAppDataLock(async () => {
               let a = await bgPlatformState.t.get(bgPlatformState.r.status, {});
               return a[e2] === n && (i === `pending` ? delete a[e2] : a[e2] = i, await bgPlatformState.t.set(bgPlatformState.r.status, a), true);
             });
@@ -10348,7 +10359,7 @@
       case 153: {
         Object.assign(bgCheckinState.store, {
           setStatusAndResult(e2, n) {
-            return bgPlatformState.R(async () => {
+            return bgPlatformState.withAppDataLock(async () => {
               let [i, a] = await Promise.all([
                 bgPlatformState.t.get(bgPlatformState.r.status, {}),
                 bgPlatformState.t.get(bgPlatformState.r.results, {})
@@ -10442,10 +10453,10 @@
             return B(async () => {
               let o = await bgPlatformState.n.get(bgCheckinState.i(e2), null);
               if (!o || o.runId !== t) return null;
-              let s = { ...o, stage: r, steps: a };
+              let s2 = { ...o, stage: r, steps: a };
               if (![`verify-manual`, `relogin-verify-manual`].includes(r))
-                delete s.manualLoginWaitUntil;
-              return (r === `login` || r === `github-logout` || r === `relogin`) && (s.identityConfirmed = false, delete s.workflowRouteIndex, s.formCredentialsSubmitted = false, s.loginMethodPreference === `auto` && r !== `github-logout` && (o.stage !== r || resetLoginMethod) && (s.effectiveLoginMethod = `auto`, delete s.loginEntry, s.site = { ...s.site, loginEntry: void 0 }, s.githubCredentialsSubmitted = false), r !== `relogin` && (s.githubCredentialsSubmitted = false)), await bgPlatformState.n.set(bgCheckinState.i(e2), s), await bgCheckinState.store.setStatusUnlessTerminal(wi(o.accountId), `running`), s;
+                delete s2.manualLoginWaitUntil;
+              return (r === `login` || r === `github-logout` || r === `relogin`) && (s2.identityConfirmed = false, delete s2.workflowRouteIndex, s2.formCredentialsSubmitted = false, s2.loginMethodPreference === `auto` && r !== `github-logout` && (o.stage !== r || resetLoginMethod) && (s2.effectiveLoginMethod = `auto`, delete s2.loginEntry, s2.site = { ...s2.site, loginEntry: void 0 }, s2.githubCredentialsSubmitted = false), r !== `relogin` && (s2.githubCredentialsSubmitted = false)), await bgPlatformState.n.set(bgCheckinState.i(e2), s2), await bgCheckinState.store.setStatusUnlessTerminal(wi(o.accountId), `running`), s2;
             });
           },
           updateProgress(e2, t, r) {
@@ -10470,8 +10481,8 @@
               let a = await bgPlatformState.n.get(bgCheckinState.i(e2), null), o = a?.effectiveCheckinMethod ?? a?.site.checkin?.method;
               if (!a || a.runId !== t || a.stage !== `checkin` || o !== `button` || (a.siteAccountCount ?? 0) > 1 && !a.identityConfirmed)
                 return null;
-              let s = { ...a, context: { ...a.context, balanceBefore: r, buttonCheckinPending: true } };
-              return await bgPlatformState.n.set(bgCheckinState.i(e2), s), s;
+              let s2 = { ...a, context: { ...a.context, balanceBefore: r, buttonCheckinPending: true } };
+              return await bgPlatformState.n.set(bgCheckinState.i(e2), s2), s2;
             });
           },
           saveWorkflowRouteIndex(e2, t, r) {
@@ -10480,8 +10491,8 @@
               if (!a || a.runId !== t || !o?.length || !Number.isInteger(r) || r < 0 || r >= o.length)
                 return null;
               if (a.workflowRouteIndex !== void 0 && r < a.workflowRouteIndex) return a;
-              let s = { ...a, workflowRouteIndex: r };
-              return await bgPlatformState.n.set(bgCheckinState.i(e2), s), s;
+              let s2 = { ...a, workflowRouteIndex: r };
+              return await bgPlatformState.n.set(bgCheckinState.i(e2), s2), s2;
             });
           },
           confirmIdentity(e2, t) {
@@ -10537,7 +10548,7 @@
               let o = { ...a.siteAccountUserIds ?? {} };
               if (r.userId && (o[r.userId] || a.accountIdentityUserId && a.accountIdentityUserId !== r.userId))
                 return null;
-              let s = {
+              let s2 = {
                 ...a,
                 ...r.userId ? { accountIdentityUserId: r.userId } : {},
                 ...r.username ? { accountIdentityUsername: r.username } : {},
@@ -10545,7 +10556,7 @@
                 siteAccountUserIds: o,
                 ...r.userId ? { site: { ...a.site, adapter: { ...a.site.adapter, userId: r.userId } } } : {}
               };
-              return await bgPlatformState.n.set(bgCheckinState.i(e2), s), s;
+              return await bgPlatformState.n.set(bgCheckinState.i(e2), s2), s2;
             });
           },
           resumeAttention(e2, t) {
@@ -10558,13 +10569,13 @@
             return B(async () => {
               let o = await bgPlatformState.n.get(bgCheckinState.i(e2), null);
               if (!o || o.runId !== t) return null;
-              let s = { ...o, steps: a };
-              return await bgPlatformState.n.set(bgCheckinState.i(e2), s), await bgCheckinState.store.setStatusAndResult(`attention`, {
+              let s2 = { ...o, steps: a };
+              return await bgPlatformState.n.set(bgCheckinState.i(e2), s2), await bgCheckinState.store.setStatusAndResult(`attention`, {
                 accountId: o.accountId,
                 ok: false,
                 message: r,
                 steps: a
-              }), s;
+              }), s2;
             });
           },
           async setStatus(e2, t) {
@@ -10904,7 +10915,7 @@
             n !== `done` && n !== `failed` && await bgCheckinState.V.fail(e2, t);
           },
           async complete(e2, t) {
-            await bgCheckinState.V.complete(t), bgPlatformState.$();
+            await bgCheckinState.V.complete(t), bgPlatformState.notifyStatusChanged();
           },
           async isAlive(e2) {
             if (e2.tabId <= 0) return false;
@@ -10920,7 +10931,7 @@
             t && await dm(e2, t) || (await um(e2.tabId, t), await bgCheckinState.V.remove(e2.tabId), await Pp(e2.tabId).catch(() => {
             }), await jh(e2.tabId));
           },
-          changed: bgPlatformState.$
+          changed: bgPlatformState.notifyStatusChanged
         });
         break;
       }
@@ -10940,7 +10951,7 @@
         let t = i.tab?.id;
         if (t == null) return { ok: false, error: `缺少任务标签页` };
         if (i.frameId !== 0) {
-          let n2 = await bgSliderState._u(i, e2.runId, e2.frameSessionId);
+          let n2 = await bgSliderState.getActiveSliderFrameContext(i, e2.runId, e2.frameSessionId);
           if (e2.anchor && e2.anchor.kind !== `center` || !/^p-[a-z0-9-]{8,80}$/i.test(e2.targetToken))
             return { ok: false, error: `验证码内嵌页只允许点击本轮标记的控件中心` };
           let r2 = await bgPlatformState.cc(t, n2, e2.targetToken, { kind: `center` });
@@ -10966,7 +10977,7 @@
         if (!r || r.runId !== e2.runId) return { ok: false, error: `任务已结束` };
         let a = r.effectiveLoginMethod === `github` && bgCheckinState.Tt(r.stage) && bgCheckinState.ht(n), o = a && !!r.githubUsername?.trim() && !!r.githubPassword;
         if (!bgCheckinState.ut(r, n) && !a) return { ok: false, error: `当前页面不属于该签到任务` };
-        let s = async () => {
+        let s2 = async () => {
           let e3 = await bgCheckinState.V.setGithubCredentialsSubmitted(t, r.runId, true);
           if (!e3) {
             let t2 = await bgCheckinState.Z.active();
@@ -10999,7 +11010,7 @@
                 } : {}
               },
               Math.random,
-              { ...o ? { afterClick: s } : {} }
+              { ...o ? { afterClick: s2 } : {} }
             )
           }
         };
@@ -11215,8 +11226,8 @@
     }
     let [i, a] = await Promise.all([Ht(n), Ht(r)]);
     if (!i?.ok) return null;
-    let o = await i.text().catch(() => ``), s = (e3) => /\b404\b|not\s*found|页面不存在|找不到页面/i.test(e3.slice(0, 2e4));
-    return s(o) || !(!a || a.status === 404 || a.ok && s(await a.text().catch(() => ``)) && !Gt(o)) ? null : Vt(
+    let o = await i.text().catch(() => ``), s2 = (e3) => /\b404\b|not\s*found|页面不存在|找不到页面/i.test(e3.slice(0, 2e4));
+    return s2(o) || !(!a || a.status === 404 || a.ok && s2(await a.text().catch(() => ``)) && !Gt(o)) ? null : Vt(
       t,
       `/api/user/self 符合 new-api 系，且站点使用 /sign-in 登录、没有 /login 路由（新版界面）`
     );
@@ -11733,13 +11744,13 @@
       } catch {
         return e2.loginUrl;
       }
-    })(), a = t.checkin, o = t.adapter, s = e2.selectors.submit === `button[type="submit"]`, c = e2.successIndicator === `a[href="/console/token"], a[href="/console/topup"]`;
+    })(), a = t.checkin, o = t.adapter, s2 = e2.selectors.submit === `button[type="submit"]`, c = e2.successIndicator === `a[href="/console/token"], a[href="/console/topup"]`;
     return {
       ...e2,
       loginUrl: i,
       pointerMode: e2.pointerMode ?? t.pointerMode,
       loginMethod: e2.loginMethod || t.loginMethod || `auto`,
-      selectors: { ...t.selectors, ...e2.selectors, ...s ? { submit: t.selectors.submit } : {} },
+      selectors: { ...t.selectors, ...e2.selectors, ...s2 ? { submit: t.selectors.submit } : {} },
       successIndicator: !e2.successIndicator || c ? t.successIndicator : e2.successIndicator,
       ...n ? {
         checkin: {
@@ -11971,7 +11982,7 @@
       return { userSites: e2, accounts: n };
     let a = bgSitesState.j.find((e3) => e3.id === bgSitesState.va);
     if (!a) return { userSites: e2, accounts: n };
-    let o = e2.find((e3) => e3.id === bgSitesState.va), s = /* @__PURE__ */ new Set([
+    let o = e2.find((e3) => e3.id === bgSitesState.va), s2 = /* @__PURE__ */ new Set([
       ...a.checkin?.claimUsedTexts ?? [],
       ...o?.checkin?.claimUsedTexts ?? [],
       ...i.flatMap((e3) => e3.checkin?.claimUsedTexts ?? [])
@@ -11979,17 +11990,17 @@
       ...o ?? a,
       id: bgSitesState.va,
       builtin: true,
-      checkin: { method: `claim`, ...(o ?? a).checkin, claimUsedTexts: [...s] }
-    }, l2 = e2.filter((e3) => !ya(e3) && e3.id !== bgSitesState.va).concat(c), u = new Set(i.map((e3) => e3.id).concat(`real-sharedchat`)), d = n.map((e3) => u.has(e3.siteId) ? { ...e3, siteId: bgSitesState.va } : e3);
+      checkin: { method: `claim`, ...(o ?? a).checkin, claimUsedTexts: [...s2] }
+    }, l = e2.filter((e3) => !ya(e3) && e3.id !== bgSitesState.va).concat(c), u = new Set(i.map((e3) => e3.id).concat(`real-sharedchat`)), d = n.map((e3) => u.has(e3.siteId) ? { ...e3, siteId: bgSitesState.va } : e3);
     return await bgPlatformState.t.setMany({
-      [bgPlatformState.r.sites]: l2,
+      [bgPlatformState.r.sites]: l,
       [bgPlatformState.r.accounts]: d
-    }), { userSites: l2, accounts: d };
+    }), { userSites: l, accounts: d };
   }
   async function ho(e2, n) {
     let i = new Set(bgSitesState.j.map((e3) => e3.id)), a = e2.filter((e3) => e3.id.startsWith(`builtin-`) && e3.builtin !== false && !i.has(e3.id));
     if (a.length === 0) return { userSites: e2, accounts: n };
-    let o = new Set(a.map((e3) => e3.id)), s = new Set(n.map((e3) => e3.siteId)), c = e2.flatMap((e3) => o.has(e3.id) ? s.has(e3.id) ? [{ ...e3, builtin: false }] : [] : [e3]);
+    let o = new Set(a.map((e3) => e3.id)), s2 = new Set(n.map((e3) => e3.siteId)), c = e2.flatMap((e3) => o.has(e3.id) ? s2.has(e3.id) ? [{ ...e3, builtin: false }] : [] : [e3]);
     return await bgPlatformState.t.set(bgPlatformState.r.sites, c), { userSites: c, accounts: n };
   }
   function Y(e2, t) {
@@ -12161,7 +12172,7 @@
     };
   }
   async function saveLoginDiscovery(siteId, loginUrl, urlKey, result) {
-    return bgPlatformState.R(async () => {
+    return bgPlatformState.withAppDataLock(async () => {
       const sites = await bgPlatformState.t.get(bgPlatformState.r.sites, []), removed = await bgPlatformState.t.get(bgPlatformState.r.removedBuiltinSiteIds, []), latest = bgSitesState.Y(siteId, sites);
       if (!latest || removed.includes(siteId))
         return {
@@ -12195,7 +12206,7 @@
       if (index >= 0) updatedSites[index] = { ...sites[index], loginDiscovery };
       else updatedSites.push({ ...latest, loginDiscovery });
       await bgPlatformState.t.set(bgPlatformState.r.sites, updatedSites);
-      bgPlatformState.$();
+      bgPlatformState.notifyStatusChanged();
       return {
         ...readSavedLoginDiscovery({ ...latest, loginDiscovery }, urlKey),
         source: keepPrevious ? `saved` : `page`
@@ -13185,7 +13196,7 @@
               selectors: [`#email + *, input#email`],
               endpoint: {
                 path: `/api/v1/auth/me`,
-                match: (e2) => bgPlatformState.l(e2) && typeof e2.code == `string`
+                match: (e2) => bgPlatformState.isObjectRecord(e2) && typeof e2.code == `string`
               }
             },
             preset: {
@@ -13221,7 +13232,7 @@
               selectors: [`.semi-modal-close`, `.semi-button`, `#username`],
               endpoint: {
                 path: `/api/user/self`,
-                match: (e2) => bgPlatformState.l(e2) && e2.success === false
+                match: (e2) => bgPlatformState.isObjectRecord(e2) && e2.success === false
               }
             },
             preset: {
@@ -13342,14 +13353,14 @@
       case 126: {
         Object.assign(bgSitesState.store, {
           async moveSite(e2, n, i) {
-            return bgPlatformState.R(async () => {
-              let a = await bgPlatformState.t.get(bgPlatformState.r.sites, []), o = bgSitesState.j.filter((e3) => !a.some((t) => t.id === e3.id)), s = [...a, ...o], c;
+            return bgPlatformState.withAppDataLock(async () => {
+              let a = await bgPlatformState.t.get(bgPlatformState.r.sites, []), o = bgSitesState.j.filter((e3) => !a.some((t) => t.id === e3.id)), s2 = [...a, ...o], c;
               if (i?.length) {
                 let e3 = /* @__PURE__ */ new Map();
                 for (let [t, n2] of i.entries()) e3.has(n2) || e3.set(n2, t);
-                c = s.map((t, n2) => ({ site: t, key: e3.get(t.id) ?? i.length + n2 })).sort((e4, t) => e4.key - t.key).map(({ site: e4 }) => e4);
+                c = s2.map((t, n2) => ({ site: t, key: e3.get(t.id) ?? i.length + n2 })).sort((e4, t) => e4.key - t.key).map(({ site: e4 }) => e4);
               } else {
-                c = s.map((e3, t2) => ({ ...e3, sortOrder: e3.sortOrder ?? t2 })).sort((e3, t2) => e3.sortOrder - t2.sortOrder || e3.name.localeCompare(t2.name));
+                c = s2.map((e3, t2) => ({ ...e3, sortOrder: e3.sortOrder ?? t2 })).sort((e3, t2) => e3.sortOrder - t2.sortOrder || e3.name.localeCompare(t2.name));
                 let t = c.findIndex((t2) => t2.id === e2), r = n === `up` ? t - 1 : t + 1;
                 if (t < 0 || r < 0 || r >= c.length) return;
                 [c[t], c[r]] = [c[r], c[t]];
@@ -13366,7 +13377,7 @@
       case 127: {
         Object.assign(bgSitesState.store, {
           addSite(e2) {
-            return bgPlatformState.R(async () => {
+            return bgPlatformState.withAppDataLock(async () => {
               bgCheckinState.Dt(e2);
               let [n, i] = await Promise.all([
                 bgPlatformState.t.get(bgPlatformState.r.sites, []),
@@ -13374,7 +13385,7 @@
               ]);
               bgProxiesState.vo(e2.proxyId, bgProxiesState.go(i)), await bgPlatformState.t.set(
                 bgPlatformState.r.sites,
-                n.concat({ ...e2, id: bgPlatformState.Ti(`site`) })
+                n.concat({ ...e2, id: bgPlatformState.createPrefixedId(`site`) })
               );
             });
           }
@@ -13384,19 +13395,19 @@
       case 128: {
         Object.assign(bgSitesState.store, {
           addSites(e2, n, i = false) {
-            return bgPlatformState.R(async () => {
+            return bgPlatformState.withAppDataLock(async () => {
               e2.forEach(bgCheckinState.Dt);
               let [a, o] = await Promise.all([
                 bgPlatformState.t.get(bgPlatformState.r.sites, []),
                 bgPlatformState.t.get(bgPlatformState.r.proxies, [])
-              ]), s = bgProxiesState.go(o), c = new Set(n);
+              ]), s2 = bgProxiesState.go(o), c = new Set(n);
               a.forEach((e3) => c.add(e3.loginUrl.trim()));
-              let l2 = [];
+              let l = [];
               for (let t of e2) {
                 let e3 = t.loginUrl.trim();
-                !e3 || !i && c.has(e3) || t.proxyId && !s.has(t.proxyId) || (c.add(e3), l2.push({ ...t, id: bgPlatformState.Ti(`site`) }));
+                !e3 || !i && c.has(e3) || t.proxyId && !s2.has(t.proxyId) || (c.add(e3), l.push({ ...t, id: bgPlatformState.createPrefixedId(`site`) }));
               }
-              return l2.length && await bgPlatformState.t.set(bgPlatformState.r.sites, a.concat(l2)), l2.length;
+              return l.length && await bgPlatformState.t.set(bgPlatformState.r.sites, a.concat(l)), l.length;
             });
           }
         });
@@ -13405,13 +13416,13 @@
       case 129: {
         Object.assign(bgSitesState.store, {
           updateSite(e2, n) {
-            return bgPlatformState.R(async () => {
+            return bgPlatformState.withAppDataLock(async () => {
               let [i, a] = await Promise.all([
                 bgPlatformState.t.get(bgPlatformState.r.sites, []),
                 bgPlatformState.t.get(bgPlatformState.r.proxies, [])
-              ]), o = bgSitesState.j.find((t) => t.id === e2), s = i.find((t) => t.id === e2) ?? o;
-              `proxyId` in n && n.proxyId !== s?.proxyId && bgProxiesState.vo(n.proxyId, bgProxiesState.go(a));
-              let c = false, l2 = i.map((t) => {
+              ]), o = bgSitesState.j.find((t) => t.id === e2), s2 = i.find((t) => t.id === e2) ?? o;
+              `proxyId` in n && n.proxyId !== s2?.proxyId && bgProxiesState.vo(n.proxyId, bgProxiesState.go(a));
+              let c = false, l = i.map((t) => {
                 if (t.id !== e2) return t;
                 c = true;
                 let r = { ...t, ...n, ...o ? { builtin: true } : {} };
@@ -13419,9 +13430,9 @@
               });
               if (!c && o) {
                 let e3 = { ...o, ...n, builtin: true };
-                bgCheckinState.Dt(e3), l2.push(e3);
+                bgCheckinState.Dt(e3), l.push(e3);
               }
-              await bgPlatformState.t.set(bgPlatformState.r.sites, l2);
+              await bgPlatformState.t.set(bgPlatformState.r.sites, l);
             });
           }
         });
@@ -13591,8 +13602,8 @@
         i = false;
         continue;
       }
-      let o = e3 || bgAccountsState.Dr.test(a), s = i && /^[^\s<>]{2,80}(?:\s*[·|]\s*[^\r\n]{1,40})?$/.test(a);
-      (t || o || s) && n.push(a), i = o;
+      let o = e3 || bgAccountsState.Dr.test(a), s2 = i && /^[^\s<>]{2,80}(?:\s*[·|]\s*[^\r\n]{1,40})?$/.test(a);
+      (t || o || s2) && n.push(a), i = o;
     }
     return n.join(`
 `);
@@ -13808,7 +13819,7 @@
             return { ok: false, error: `账号归属已变更，已拒绝写入旧站身份` };
           if (n.effectiveLoginMethod === `manual` && (!current.username?.trim() || current.username.trim() !== n.username?.trim() || (current.loginMethod || `auto`) !== (n.loginMethodPreference || `auto`)))
             return { ok: false, error: `本账号的名称或登录偏好已改变，已拒绝旧页面的手动登录身份` };
-          let r = n.effectiveLoginMethod === `github` && n.githubCredentialsSubmitted === true && !!n.githubUsername?.trim() && !!n.githubPassword && current.githubUsername?.trim() === n.githubUsername.trim() && current.githubPassword === n.githubPassword || n.effectiveLoginMethod === `form` && n.formCredentialsSubmitted === true && !!n.username?.trim() && !!n.password && current.username?.trim() === n.username.trim() && current.password === n.password || n.effectiveLoginMethod === `token` && !!(n.session?.accessToken || n.apiToken) && (n.session?.accessToken ?? n.apiToken) === (current.identity?.session?.accessToken ?? current.apiToken), { verifiedByManagedLogin: a, ...o } = e2.identity, s = a === true && r ? { ...o, verifiedByManagedLogin: true } : o, c = Io(
+          let r = n.effectiveLoginMethod === `github` && n.githubCredentialsSubmitted === true && !!n.githubUsername?.trim() && !!n.githubPassword && current.githubUsername?.trim() === n.githubUsername.trim() && current.githubPassword === n.githubPassword || n.effectiveLoginMethod === `form` && n.formCredentialsSubmitted === true && !!n.username?.trim() && !!n.password && current.username?.trim() === n.username.trim() && current.password === n.password || n.effectiveLoginMethod === `token` && !!(n.session?.accessToken || n.apiToken) && (n.session?.accessToken ?? n.apiToken) === (current.identity?.session?.accessToken ?? current.apiToken), { verifiedByManagedLogin: a, ...o } = e2.identity, s2 = a === true && r ? { ...o, verifiedByManagedLogin: true } : o, c = Io(
             {
               ...n,
               formCredentialsSubmitted: n.effectiveLoginMethod === `form` && r,
@@ -13827,11 +13838,11 @@
                 ).map((account) => [account.identity.userId, account.label || account.username])
               )
             },
-            s
+            s2
           );
-          return c ? { ok: false, error: c } : (await bgAccountsState.store.saveAccountIdentity(n.accountId, s, {
+          return c ? { ok: false, error: c } : (await bgAccountsState.store.saveAccountIdentity(n.accountId, s2, {
             preserveBinding: true
-          }), await bgCheckinState.V.updateIdentity(t, e2.runId, s), { ok: true });
+          }), await bgCheckinState.V.updateIdentity(t, e2.runId, s2), { ok: true });
         });
       case `CAPTURE_SESSION`:
         return bgEntryState.Q(i) ? bgPlatformState.X(() => bgProxiesState.vh(e2.accountId, e2.tabId)) : { ok: false, error: `仅扩展管理页可以抓取登录态` };
@@ -14118,7 +14129,7 @@
       case 135: {
         Object.assign(bgAccountsState.store, {
           addAccount(e2) {
-            return bgPlatformState.R(async () => {
+            return bgPlatformState.withAppDataLock(async () => {
               let [n, i] = await Promise.all([
                 bgPlatformState.t.get(bgPlatformState.r.accounts, []),
                 bgPlatformState.t.get(bgPlatformState.r.proxies, [])
@@ -14129,7 +14140,7 @@
               }
               await bgPlatformState.t.set(
                 bgPlatformState.r.accounts,
-                n.concat(yo({ id: bgPlatformState.Ti(`acc`) }, e2))
+                n.concat(yo({ id: bgPlatformState.createPrefixedId(`acc`) }, e2))
               );
             });
           }
@@ -14139,16 +14150,16 @@
       case 136: {
         Object.assign(bgAccountsState.store, {
           addAccounts(e2, n, i = false) {
-            return bgPlatformState.R(async () => {
+            return bgPlatformState.withAppDataLock(async () => {
               let [a, o] = await Promise.all([
                 bgPlatformState.t.get(bgPlatformState.r.accounts, []),
                 bgPlatformState.t.get(bgPlatformState.r.proxies, [])
-              ]), s = bgProxiesState.go(o), c = new Set(a.map((e3) => `${e3.siteId}\0${e3.username.trim().toLowerCase()}`)), l2 = [];
+              ]), s2 = bgProxiesState.go(o), c = new Set(a.map((e3) => `${e3.siteId}\0${e3.username.trim().toLowerCase()}`)), l = [];
               for (let t of e2) {
                 let e3 = t.username.trim(), r = `${t.siteId}\0${e3.toLowerCase()}`;
-                n.has(t.siteId) && e3 && t.password && (i || !c.has(r)) && ((t.proxyMode ?? `inherit`) !== `pool` || t.proxyId && s.has(t.proxyId)) && (c.add(r), l2.push(
+                n.has(t.siteId) && e3 && t.password && (i || !c.has(r)) && ((t.proxyMode ?? `inherit`) !== `pool` || t.proxyId && s2.has(t.proxyId)) && (c.add(r), l.push(
                   yo(
-                    { id: bgPlatformState.Ti(`acc`) },
+                    { id: bgPlatformState.createPrefixedId(`acc`) },
                     {
                       ...t,
                       username: e3,
@@ -14157,7 +14168,7 @@
                   )
                 ));
               }
-              return l2.length && await bgPlatformState.t.set(bgPlatformState.r.accounts, a.concat(l2)), { added: l2.length, skipped: e2.length - l2.length };
+              return l.length && await bgPlatformState.t.set(bgPlatformState.r.accounts, a.concat(l)), { added: l.length, skipped: e2.length - l.length };
             });
           }
         });
@@ -14166,18 +14177,18 @@
       case 137: {
         Object.assign(bgAccountsState.store, {
           updateAccount(e2, n) {
-            return bgPlatformState.R(async () => {
-              let [i, a, o, s] = await Promise.all([
+            return bgPlatformState.withAppDataLock(async () => {
+              let [i, a, o, s2] = await Promise.all([
                 bgPlatformState.t.get(bgPlatformState.r.accounts, []),
                 bgPlatformState.t.get(bgPlatformState.r.sites, []),
                 bgPlatformState.t.get(bgPlatformState.r.removedBuiltinSiteIds, []),
                 bgPlatformState.t.get(bgPlatformState.r.proxies, [])
               ]), c = i.find((t) => t.id === e2);
               if (!c) throw Error(`账号不存在或已被删除`);
-              let l2 = yo(c, n);
-              if ((l2.proxyMode ?? `inherit`) === `pool` && (l2.proxyId !== c.proxyId || (c.proxyMode ?? `inherit`) !== `pool`)) {
-                if (!l2.proxyId) throw Error(`账号选择了代理池，但没有指定真实出口`);
-                bgProxiesState.vo(l2.proxyId, bgProxiesState.go(s));
+              let l = yo(c, n);
+              if ((l.proxyMode ?? `inherit`) === `pool` && (l.proxyId !== c.proxyId || (c.proxyMode ?? `inherit`) !== `pool`)) {
+                if (!l.proxyId) throw Error(`账号选择了代理池，但没有指定真实出口`);
+                bgProxiesState.vo(l.proxyId, bgProxiesState.go(s2));
               }
               if (typeof n.siteId != `string` || n.siteId === c.siteId) {
                 await bgPlatformState.t.set(
@@ -14219,7 +14230,7 @@
       case 138: {
         Object.assign(bgAccountsState.store, {
           saveAccountSession(e2, n) {
-            return bgPlatformState.R(async () => {
+            return bgPlatformState.withAppDataLock(async () => {
               let i = (await bgPlatformState.t.get(bgPlatformState.r.accounts, [])).map(
                 (t) => t.id === e2 ? { ...t, identity: { ...t.identity, session: n } } : t
               );
@@ -14232,41 +14243,41 @@
       case 139: {
         Object.assign(bgAccountsState.store, {
           saveAccountIdentity(e2, n, i = {}) {
-            return bgPlatformState.R(async () => {
+            return bgPlatformState.withAppDataLock(async () => {
               let a = await bgPlatformState.t.get(bgPlatformState.r.accounts, []), o = a.find((t) => t.id === e2);
               if (!o) return;
-              let s = Object.fromEntries(Object.entries(n).filter(([, e3]) => e3 != null && e3 !== ``)), c = typeof s.userId == `string` ? s.userId : void 0, l2 = new Set(
+              let s2 = Object.fromEntries(Object.entries(n).filter(([, e3]) => e3 != null && e3 !== ``)), c = typeof s2.userId == `string` ? s2.userId : void 0, l = new Set(
                 c ? a.filter(
                   (t) => t.id !== e2 && t.siteId === o.siteId && t.identity?.userId === c
                 ).map((e3) => e3.id) : []
               ), u = !!c && !!o.identity?.userId && o.identity.userId !== c;
               if (!c && findIdentityOwner(
-                s,
+                s2,
                 a.filter((account) => account.id !== e2 && account.siteId === o.siteId).map((account) => ({
                   ...account.identity,
                   label: account.label || account.username
                 }))
               ))
                 throw Error(`本站其他账号已占用该登录标识，已保留原账号数据`);
-              if (i.preserveBinding && !o.identity?.userId && (o.identity?.username || o.identity?.email) && compareAccountIdentity(s, o.username, void 0, {
+              if (i.preserveBinding && !o.identity?.userId && (o.identity?.username || o.identity?.email) && compareAccountIdentity(s2, o.username, void 0, {
                 expectedIdentity: o.identity
               }).match !== `confirmed`)
                 throw Error(`登录标识与本账号原有绑定不符，已保留原绑定`);
-              if (i.preserveBinding && (u || l2.size > 0))
+              if (i.preserveBinding && (u || l.size > 0))
                 throw Error(`身份绑定发生冲突，已保留原账号及其他账号的数据`);
-              let d = s.verifiedByManagedLogin === true || o.identity?.verifiedByManagedLogin === true && (!c || c === o.identity.userId) && s.source === void 0, f = a.map(
+              let d = s2.verifiedByManagedLogin === true || o.identity?.verifiedByManagedLogin === true && (!c || c === o.identity.userId) && s2.source === void 0, f = a.map(
                 (t) => t.id === e2 ? {
                   ...t,
                   identity: (() => {
-                    let e3 = { ...t.identity, ...s, fetchedAt: Date.now() };
+                    let e3 = { ...t.identity, ...s2, fetchedAt: Date.now() };
                     return d ? e3.verifiedByManagedLogin = true : delete e3.verifiedByManagedLogin, e3;
                   })()
-                } : l2.has(t.id) ? {
+                } : l.has(t.id) ? {
                   ...t,
                   identity: t.identity?.session ? { session: t.identity.session } : void 0
                 } : t
               );
-              if (l2.size === 0 && !u) {
+              if (l.size === 0 && !u) {
                 await bgPlatformState.t.set(bgPlatformState.r.accounts, f);
                 return;
               }
@@ -14274,9 +14285,9 @@
                 bgPlatformState.t.get(bgPlatformState.r.status, {}),
                 bgPlatformState.t.get(bgPlatformState.r.results, {}),
                 bgPlatformState.t.get(bgPlatformState.r.balances, {})
-              ]), g = new Set(l2);
+              ]), g = new Set(l);
               u && g.add(e2);
-              let _ = [...l2].map((e3) => `${e3}:`);
+              let _ = [...l].map((e3) => `${e3}:`);
               await bgPlatformState.t.setMany({
                 [bgPlatformState.r.accounts]: f,
                 [bgPlatformState.r.status]: Object.fromEntries(
@@ -14343,7 +14354,7 @@
       case `MUTATE_APP`: {
         if (!Q(i)) return { ok: false, error: `仅扩展管理页可以修改数据` };
         let t = await nh(e2.mutation);
-        return bgPlatformState.$(), t;
+        return bgPlatformState.notifyStatusChanged(), t;
       }
     }
   }
@@ -14365,8 +14376,8 @@
       case 125: {
         Object.assign(bgEntryState.store, {
           async load() {
-            return bgPlatformState.R(async () => {
-              let [e2, n, i, a, o, s, c, l2, u, d] = await Promise.all([
+            return bgPlatformState.withAppDataLock(async () => {
+              let [e2, n, i, a, o, s2, c, l, u, d] = await Promise.all([
                 bgPlatformState.t.get(bgPlatformState.r.sites, []),
                 bgPlatformState.t.get(bgPlatformState.r.accounts, []),
                 bgPlatformState.t.get(bgPlatformState.r.proxies, []),
@@ -14379,7 +14390,7 @@
                 bgPlatformState.t.get(bgPlatformState.r.headlessStats, {})
               ]), { userSites: f, accounts: p } = await bgSitesState.mo(e2, n), m = await bgSitesState.ho(f, p), h = bgSitesState.co(m.userSites), g = bgSitesState.ba(m.accounts), _ = bgSitesState.xa(g), v = _.size ? g.map((e3) => _.has(e3.id) ? bgSitesState.Sa(e3) : e3) : g, y = [..._].map((e3) => `${e3}:`), b = _.size ? Object.fromEntries(
                 Object.entries(a).filter(([e3]) => !y.some((t) => e3.startsWith(t)))
-              ) : a, x = _.size ? Object.fromEntries(Object.entries(o).filter(([e3]) => !_.has(e3))) : o, S = _.size ? Object.fromEntries(Object.entries(s).filter(([e3]) => !_.has(e3))) : s, C = bgCheckinState.la(
+              ) : a, x = _.size ? Object.fromEntries(Object.entries(o).filter(([e3]) => !_.has(e3))) : o, S = _.size ? Object.fromEntries(Object.entries(s2).filter(([e3]) => !_.has(e3))) : s2, C = bgCheckinState.la(
                 d,
                 [...bgSitesState.j, ...h].map((e3) => e3.id)
               ), w = bgSitesState.po(u, v), T = {};
@@ -14391,7 +14402,7 @@
                 results: x,
                 balances: S,
                 launchMode: c,
-                schedule: bgCheckinState.Ki(l2),
+                schedule: bgCheckinState.Ki(l),
                 removedBuiltinSiteIds: w
               };
             });
@@ -14402,8 +14413,8 @@
       case 130: {
         Object.assign(bgEntryState.store, {
           deleteEntities(e2, n) {
-            return bgPlatformState.R(async () => {
-              let i = new Set(e2), a = new Set(n), [o, s, c, l2, u, d, f, p] = await Promise.all([
+            return bgPlatformState.withAppDataLock(async () => {
+              let i = new Set(e2), a = new Set(n), [o, s2, c, l, u, d, f, p] = await Promise.all([
                 bgPlatformState.t.get(bgPlatformState.r.sites, []),
                 bgPlatformState.t.get(bgPlatformState.r.accounts, []),
                 bgPlatformState.t.get(bgPlatformState.r.status, {}),
@@ -14412,18 +14423,18 @@
                 bgPlatformState.t.get(bgPlatformState.r.schedule, bgCheckinState.Wi),
                 bgPlatformState.t.get(bgPlatformState.r.removedBuiltinSiteIds, []),
                 bgPlatformState.t.get(bgPlatformState.r.headlessStats, {})
-              ]), m = new Set(s.filter((e3) => a.has(e3.id)).map((e3) => e3.id)), h = [...m].map((e3) => `${e3}:`), g = bgCheckinState.qi(
+              ]), m = new Set(s2.filter((e3) => a.has(e3.id)).map((e3) => e3.id)), h = [...m].map((e3) => `${e3}:`), g = bgCheckinState.qi(
                 bgCheckinState.Ki(d),
-                s.filter((e3) => !m.has(e3.id)).map((e3) => e3.id)
+                s2.filter((e3) => !m.has(e3.id)).map((e3) => e3.id)
               ), _ = new Set(bgSitesState.j.map((e3) => e3.id)), v = e2.filter((e3) => _.has(e3)), y = [.../* @__PURE__ */ new Set([...f, ...v])];
               await bgPlatformState.t.setMany({
                 [bgPlatformState.r.sites]: o.filter((e3) => !i.has(e3.id)),
-                [bgPlatformState.r.accounts]: s.filter((e3) => !m.has(e3.id)),
+                [bgPlatformState.r.accounts]: s2.filter((e3) => !m.has(e3.id)),
                 [bgPlatformState.r.status]: Object.fromEntries(
                   Object.entries(c).filter(([e3]) => !h.some((t) => e3.startsWith(t)))
                 ),
                 [bgPlatformState.r.results]: Object.fromEntries(
-                  Object.entries(l2).filter(([e3]) => !m.has(e3))
+                  Object.entries(l).filter(([e3]) => !m.has(e3))
                 ),
                 [bgPlatformState.r.balances]: Object.fromEntries(
                   Object.entries(u).filter(([e3]) => !m.has(e3))

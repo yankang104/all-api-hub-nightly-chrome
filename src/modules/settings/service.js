@@ -1,174 +1,194 @@
-/** 设置后台：管理页/侧栏打开方式与设置请求；备份处理在同模块界面。 */
 import { bgPlatformState } from '../../shared/background-platform.js';
 
 export const bgSettingsState = { store: {} };
 
-async function Ie(e) {
+async function setSidePanelLaunchBehavior(launchMode) {
   if (!chrome.sidePanel?.setPanelBehavior)
     throw Error(`当前 Chrome 版本不支持侧边栏启动模式，请升级浏览器`);
-  let t = e === `sidepanel`;
+  let openPanelOnActionClick = launchMode === `sidepanel`;
   if (
-    (await chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: t }),
+    (await chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick }),
     chrome.sidePanel.getPanelBehavior &&
-      (await chrome.sidePanel.getPanelBehavior()).openPanelOnActionClick !== t)
+      (await chrome.sidePanel.getPanelBehavior()).openPanelOnActionClick !== openPanelOnActionClick)
   )
     throw Error(`Chrome 未应用启动模式，请重新加载扩展后重试`);
 }
 
-function $o(e) {
-  return e === `sidepanel` || e === `tab`;
+function isSupportedLaunchMode(launchMode) {
+  return launchMode === `sidepanel` || launchMode === `tab`;
 }
 
-async function es(e = bgSettingsState.Fe) {
-  let n = await bgPlatformState.t.get(bgPlatformState.r.launchMode, e);
-  return $o(n) ? n : e;
+async function getStoredLaunchMode(fallbackLaunchMode = bgSettingsState.Fe) {
+  let storedLaunchMode = await bgPlatformState.t.get(
+    bgPlatformState.r.launchMode,
+    fallbackLaunchMode,
+  );
+  return isSupportedLaunchMode(storedLaunchMode) ? storedLaunchMode : fallbackLaunchMode;
 }
 
-async function ts() {
+async function getBrowserLaunchMode() {
   if (chrome.sidePanel?.getPanelBehavior)
     return (await chrome.sidePanel.getPanelBehavior()).openPanelOnActionClick ? `sidepanel` : `tab`;
 }
 
-async function ns(e) {
-  (await es()) !== e && (await bgPlatformState.t.set(bgPlatformState.r.launchMode, e));
+async function storeLaunchModeIfChanged(launchMode) {
+  (await getStoredLaunchMode()) !== launchMode &&
+    (await bgPlatformState.t.set(bgPlatformState.r.launchMode, launchMode));
 }
 
-async function rs(e) {
-  let t = [];
+async function restoreLaunchMode(requestedLaunchMode) {
+  let restoreErrors = [];
   try {
-    await Ie(e);
+    await setSidePanelLaunchBehavior(requestedLaunchMode);
     try {
-      await ns(e);
+      await storeLaunchModeIfChanged(requestedLaunchMode);
       return;
-    } catch (e) {
-      t.push(e);
+    } catch (storageError) {
+      restoreErrors.push(storageError);
     }
-  } catch (e) {
-    t.push(e);
+  } catch (browserError) {
+    restoreErrors.push(browserError);
   }
   try {
-    await Ie(await es());
+    await setSidePanelLaunchBehavior(await getStoredLaunchMode());
     return;
-  } catch (e) {
-    t.push(e);
+  } catch (storedModeError) {
+    restoreErrors.push(storedModeError);
   }
   try {
-    let e = await ts();
-    if (e) {
-      await ns(e);
+    let browserLaunchMode = await getBrowserLaunchMode();
+    if (browserLaunchMode) {
+      await storeLaunchModeIfChanged(browserLaunchMode);
       return;
     }
-  } catch (e) {
-    t.push(e);
+  } catch (browserReadError) {
+    restoreErrors.push(browserReadError);
   }
   throw Error(
-    `无法恢复启动模式一致性：${t.map((e) => (e instanceof Error ? e.message : String(e))).join(`；`)}`,
+    `无法恢复启动模式一致性：${restoreErrors.map((error) => (error instanceof Error ? error.message : String(error))).join(`；`)}`,
   );
 }
 
-function is() {
-  let e = 0,
-    n = 0,
-    i = 0,
-    a,
-    o = Promise.resolve();
-  function s(e) {
-    let t = o.then(e, e);
-    return ((o = t.catch(() => {})), t);
+function createLaunchModeCoordinator() {
+  let requestSequence = 0,
+    submittedRequestCount = 0,
+    outstandingRequestCount = 0,
+    latestRequest,
+    operationQueue = Promise.resolve();
+  function enqueueOperation(operation) {
+    let queuedOperation = operationQueue.then(operation, operation);
+    return ((operationQueue = queuedOperation.catch(() => {})), queuedOperation);
   }
-  function c(e) {
-    return a?.requestId === e.requestId && a.sequence === e.sequence;
+  function isLatestRequest(request) {
+    return (
+      latestRequest?.requestId === request.requestId && latestRequest.sequence === request.sequence
+    );
   }
-  async function l(e) {
-    let n = await es();
-    if (c(e))
+  async function applyLaunchModeRequest(request) {
+    let previousLaunchMode = await getStoredLaunchMode();
+    if (isLatestRequest(request))
       try {
-        if ((await Ie(e.mode), !c(e))) {
-          await rs(n);
+        if ((await setSidePanelLaunchBehavior(request.mode), !isLatestRequest(request))) {
+          await restoreLaunchMode(previousLaunchMode);
           return;
         }
-        await bgPlatformState.t.set(bgPlatformState.r.launchMode, e.mode);
-      } catch (e) {
+        await bgPlatformState.t.set(bgPlatformState.r.launchMode, request.mode);
+      } catch (requestError) {
         try {
-          await rs(n);
-        } catch (t) {
-          let n = e instanceof Error ? e.message : String(e),
-            r = t instanceof Error ? t.message : String(t);
-          throw Error(`${n}；恢复失败：${r}`);
+          await restoreLaunchMode(previousLaunchMode);
+        } catch (restoreError) {
+          let requestErrorMessage =
+              requestError instanceof Error ? requestError.message : String(requestError),
+            restoreErrorMessage =
+              restoreError instanceof Error ? restoreError.message : String(restoreError);
+          throw Error(`${requestErrorMessage}；恢复失败：${restoreErrorMessage}`);
         }
-        throw e;
+        throw requestError;
       }
   }
   return {
-    submit(t, r) {
-      let o = { mode: t, requestId: r, sequence: ++e };
+    submit(launchMode, requestId) {
+      let request = { mode: launchMode, requestId, sequence: ++requestSequence };
       return (
-        (a = o),
-        (n += 1),
-        (i += 1),
-        s(async () => {
+        (latestRequest = request),
+        (submittedRequestCount += 1),
+        (outstandingRequestCount += 1),
+        enqueueOperation(async () => {
           try {
-            c(o) && (await l(o));
+            isLatestRequest(request) && (await applyLaunchModeRequest(request));
           } finally {
-            (--i, i === 0 && a === o && (a = void 0));
+            (--outstandingRequestCount,
+              outstandingRequestCount === 0 &&
+                latestRequest === request &&
+                (latestRequest = void 0));
           }
         })
       );
     },
-    sync(e) {
-      let t = n;
-      return s(async () => {
-        if (i > 0 || t !== n) return;
-        let r = await es(e);
-        if (!(i > 0 || t !== n))
+    sync(fallbackLaunchMode) {
+      let requestCountAtStart = submittedRequestCount;
+      return enqueueOperation(async () => {
+        if (outstandingRequestCount > 0 || requestCountAtStart !== submittedRequestCount) return;
+        let storedLaunchMode = await getStoredLaunchMode(fallbackLaunchMode);
+        if (!(outstandingRequestCount > 0 || requestCountAtStart !== submittedRequestCount))
           try {
-            await Ie(r);
-          } catch (e) {
+            await setSidePanelLaunchBehavior(storedLaunchMode);
+          } catch (syncError) {
             try {
-              await rs(r);
-            } catch (t) {
-              let n = e instanceof Error ? e.message : String(e),
-                r = t instanceof Error ? t.message : String(t);
-              throw Error(`${n}；恢复失败：${r}`);
+              await restoreLaunchMode(storedLaunchMode);
+            } catch (restoreError) {
+              let syncErrorMessage =
+                  syncError instanceof Error ? syncError.message : String(syncError),
+                restoreErrorMessage =
+                  restoreError instanceof Error ? restoreError.message : String(restoreError);
+              throw Error(`${syncErrorMessage}；恢复失败：${restoreErrorMessage}`);
             }
-            throw e;
+            throw syncError;
           }
       });
     },
   };
 }
 
-Object.assign(bgSettingsState, { Ie, $o, es, ts, ns, rs, is });
+Object.assign(bgSettingsState, {
+  Ie: setSidePanelLaunchBehavior,
+  $o: isSupportedLaunchMode,
+  es: getStoredLaunchMode,
+  ts: getBrowserLaunchMode,
+  ns: storeLaunchModeIfChanged,
+  rs: restoreLaunchMode,
+  is: createLaunchModeCoordinator,
+});
 
-export async function handleSettingsMessage(e, i) {
-  switch (e.type) {
+export async function handleSettingsMessage(message, sender) {
+  switch (message.type) {
     case `SET_LAUNCH_MODE`:
-      return (await bgSettingsState.Zp.submit(e.mode, e.requestId), { ok: !0 });
+      return (await bgSettingsState.Zp.submit(message.mode, message.requestId), { ok: !0 });
     case `TEST_NOTIFY`:
       return { ok: !1, error: `通知功能尚未实现，无法发送测试通知` };
   }
 }
 
-export async function handleSettingsMutation(e) {
-  switch (e.action) {
+export async function handleSettingsMutation(mutation) {
+  switch (mutation.action) {
   }
 }
 
-export function initializeBackgroundSettings(step) {
-  switch (step) {
+export function initializeBackgroundSettings(initializationStep) {
+  switch (initializationStep) {
     case 41: {
       bgSettingsState.Fe = `sidepanel`;
       break;
     }
     case 305: {
-      bgSettingsState.Zp = is();
+      bgSettingsState.Zp = createLaunchModeCoordinator();
       break;
     }
   }
 }
 
 export const settingsService = Object.freeze({
-  getLaunchMode: (...args) => es(...args),
+  getLaunchMode: (...args) => getStoredLaunchMode(...args),
   setLaunchMode: (...args) => bgSettingsState.Zp.submit(...args),
   handleMessage: handleSettingsMessage,
 });

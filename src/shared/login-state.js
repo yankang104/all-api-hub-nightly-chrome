@@ -4,10 +4,6 @@ import {
   stableIdentitySamples,
 } from './account-identity.js';
 
-/**
- * 所有登录方式共用同一套证据。页面读取由内容脚本提供，账号是否匹配仍由身份闸门判断。
- * 地址跳转、点击 OAuth 按钮、余额和本地保存的用户资料都不能单独证明登录成功。
- */
 export function classifyLoginState(page = {}, samples = []) {
   const result = (status, reason, detail, identity) => ({
     status,
@@ -151,7 +147,6 @@ function identityProbePendingState(site, messages) {
     : null;
 }
 
-/** 每次核验都读取本轮当前会话证据，不把目标账号注入身份请求。 */
 export class LoginStateResolver {
   constructor({
     readPage,
@@ -207,9 +202,7 @@ export class LoginStateResolver {
               },
             },
           });
-        } catch {
-          // Transport diagnostics belong to the shared identity reader and must never contain tokens.
-        }
+        } catch {}
         if (identity?.identityPending) {
           lastIdentityReason = null;
           lastProbeState = null;
@@ -224,7 +217,6 @@ export class LoginStateResolver {
             lastIdentityReason = state;
           if (state.status !== 'pending' || state.reason === 'oauth_pending') return state;
         } else {
-          // A failed re-read breaks continuity; an old sample cannot be reused as proof.
           samples = [];
           state = classifyLoginState(this.readPage(site));
           lastProbeState = identityProbePendingState(site, messages) ?? lastProbeState;

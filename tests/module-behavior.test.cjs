@@ -29,7 +29,6 @@ const backgroundBundle = esbuild.buildSync({
   platform: 'node',
   format: 'cjs',
   write: false,
-  // The real entry initializes every module; external events and browser APIs use fixture doubles.
 });
 
 function browserFixture(seed = {}, { checkinControlSeen = true } = {}) {
@@ -140,7 +139,6 @@ function browserFixture(seed = {}, { checkinControlSeen = true } = {}) {
     TextDecoder,
     AbortController,
     crypto: webcrypto,
-    // Awaited delays (including tab navigation) must keep the test process alive.
     setTimeout,
     clearTimeout,
     setInterval: (...args) => {
@@ -1257,7 +1255,6 @@ test('manual wait: expiry blocks identity writes and backend cleanup ends the ol
   assert.equal(fixture.session['task:1'], undefined);
   assert.equal(fixture.session.checkinQueue.active, undefined);
   assert.equal(fixture.session.proxyHolderTabId, undefined);
-  // The fixture reports no other window tab, so the existing close policy keeps its final page.
   assert.equal(fixture.tabs.has(1), true);
   const oldPage = await fixture.services.checkinService.handleMessage(
     { type: 'GET_TASK' },

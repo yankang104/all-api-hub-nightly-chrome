@@ -19,6 +19,7 @@ const legacyEntries = [
   'sidepanel.html',
   'preview.html',
   'shell-preview.html',
+  'academic-preview.html',
 ];
 
 function legacyTarget(name) {
@@ -43,7 +44,6 @@ function cleanLegacyRoot() {
   const marker = JSON.parse(fs.readFileSync(legacyMarker, 'utf8'));
   if (marker.format !== 'checkin-legacy-root-v1') throw new Error('Invalid legacy build marker.');
   for (const name of legacyEntries) {
-    // Every resolved delete target belongs to the fixed list of temporary build artifacts.
     fs.rmSync(legacyTarget(name), { recursive: true, force: true });
   }
   fs.unlinkSync(legacyMarker);
@@ -61,7 +61,6 @@ function copyTree(source, destination) {
 }
 
 async function build() {
-  // Only the extension build directory is disposable. Sources and public assets stay outside it.
   const expectedOutput = path.resolve(workspace, 'output', 'chrome-mv3');
   if (outputRoot !== expectedOutput || !outputRoot.startsWith(workspace + path.sep)) {
     throw new Error(`Refusing to replace a directory outside this workspace: ${outputRoot}`);
@@ -108,6 +107,7 @@ async function build() {
       'chunks/sidepanel-page': path.join(sourceRoot, 'entries', 'sidepanel-page.js'),
       'chunks/design-preview-page': path.join(sourceRoot, 'entries', 'design-preview-page.js'),
       'chunks/layout-preview-page': path.join(sourceRoot, 'entries', 'layout-preview-page.js'),
+      'chunks/academic-preview-page': path.join(sourceRoot, 'entries', 'academic-preview-page.js'),
     },
   });
   const metadata = {

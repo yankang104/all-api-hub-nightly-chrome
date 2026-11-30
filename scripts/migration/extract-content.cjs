@@ -1,9 +1,3 @@
-/**
- * 一次性从尚未迁移的发布脚本提取功能源码。
- *
- * 用法：node scripts/migration/extract-content.cjs [包含原发布文件的目录]
- * 正常构建直接使用 src，不再次运行此脚本。
- */
 const fs = require('node:fs');
 const path = require('node:path');
 const acorn = require('acorn');
@@ -96,7 +90,6 @@ function parseScope(config, kind) {
         (parent?.type === 'CallExpression' && parent.callee === identifier) ||
         (parent?.type === 'TaggedTemplateExpression' && parent.tag === identifier)
       ) {
-        // 原来的 identifier 调用没有对象 receiver，保持其 this 行为。
         replacement = `(0, ${replacement})`;
       } else if (parent?.type === 'Property' && parent.shorthand && parent.value === identifier) {
         replacement = `${identifier.name}: ${replacement}`;
@@ -158,7 +151,6 @@ function parseScope(config, kind) {
     } else if (statement.type === 'ReturnStatement') {
       startup = rewritten(statement.argument);
     } else {
-      // 原繁简表的 for-of 修改归通用文本支持，其它副作用跟随所属声明。
       const owner =
         kind === 'autoLogin' && statement.type === 'ForOfStatement' ? 'shared' : lastOwner;
       groups[owner].initializers.push({ order: order++, code: rewritten(statement) });
@@ -210,7 +202,6 @@ function factoryCode(owner, kind, group) {
   const suffix = kind === 'autoLogin' ? 'Auto' : 'Frame';
   const factory = `create${owner[0].toUpperCase()}${owner.slice(1)}${suffix}Content`;
   return `
-    /** ${headers[owner]} ${kind === 'sliderFrame' ? '验证码子框架独立作用域。' : ''} */
     export function ${factory}(${scopeName}) {
       const ${stateName} = bindContentState(${scopeName}, ${JSON.stringify(group.names)});
       ${group.functions.join('\n\n')}

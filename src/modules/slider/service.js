@@ -1,4 +1,3 @@
-/** 滑块验证后台：图片匹配、拖动轨迹、验证码框架会话及失败回报。 */
 import { bgCheckinState } from '../checkin/service.js';
 import { bgPlatformState } from '../../shared/background-platform.js';
 
@@ -1879,28 +1878,28 @@ async function gu(e, t) {
           { ok: !0 });
 }
 
-async function _u(e, t, n) {
+async function getActiveSliderFrameContext(sender, runId, frameSessionId) {
   mu();
-  let r = n ? bgSliderState.fu.get(n) : void 0;
+  let frameSession = frameSessionId ? bgSliderState.fu.get(frameSessionId) : void 0;
   if (
-    !r ||
-    r.state !== `running` ||
-    r.runId !== t ||
-    r.tabId !== e.tab?.id ||
-    r.frameId !== e.frameId ||
-    e.url !== r.frameUrl ||
-    (r.documentId && e.documentId !== r.documentId)
+    !frameSession ||
+    frameSession.state !== `running` ||
+    frameSession.runId !== runId ||
+    frameSession.tabId !== sender.tab?.id ||
+    frameSession.frameId !== sender.frameId ||
+    sender.url !== frameSession.frameUrl ||
+    (frameSession.documentId && sender.documentId !== frameSession.documentId)
   )
     throw Error(`验证码 iframe 没有有效的本轮拖动会话`);
-  let i = await bgCheckinState.V.get(r.tabId),
-    a = await chrome.tabs.get(r.tabId);
-  if (!i || i.runId !== t || !bgCheckinState.ut(i, a.url))
-    throw (pu(r), Error(`签到任务已结束或主页面已离开本站`));
+  let activeTask = await bgCheckinState.V.get(frameSession.tabId),
+    activeTab = await chrome.tabs.get(frameSession.tabId);
+  if (!activeTask || activeTask.runId !== runId || !bgCheckinState.ut(activeTask, activeTab.url))
+    throw (pu(frameSession), Error(`签到任务已结束或主页面已离开本站`));
   return {
-    frameId: r.frameId,
-    documentId: r.documentId,
-    frameToken: r.frameToken,
-    frameUrl: r.frameUrl,
+    frameId: frameSession.frameId,
+    documentId: frameSession.documentId,
+    frameToken: frameSession.frameToken,
+    frameUrl: frameSession.frameUrl,
   };
 }
 
@@ -1914,8 +1913,8 @@ async function vu(e, t, n, r) {
         y: (i.y + i.height * e) / t.viewportHeight,
       })),
     ]),
-    s = bgPlatformState.oc(o, t.viewportWidth, t.viewportHeight),
-    c = (e) => bgPlatformState.sc(e, o, s),
+    s = bgPlatformState.calculateViewportScale(o, t.viewportWidth, t.viewportHeight),
+    c = (e) => bgPlatformState.mapRectangleToFrameScreenshot(e, o, s),
     l = await cu(
       e,
       {
@@ -1957,13 +1956,19 @@ async function vu(e, t, n, r) {
   };
 }
 
-function yu(e) {
-  let t = e.toLowerCase();
-  if (t === `localhost` || t.includes(`:`) || /^\d+(?:\.\d+){3}$/.test(t)) return [t];
-  let n = t.split(`.`).filter(Boolean),
-    r = [];
-  for (let e = 0; e < Math.max(1, n.length - 1); e += 1) r.push(n.slice(e).join(`.`));
-  return r;
+function getCookieDomainCandidates(hostname) {
+  let normalizedHostname = hostname.toLowerCase();
+  if (
+    normalizedHostname === `localhost` ||
+    normalizedHostname.includes(`:`) ||
+    /^\d+(?:\.\d+){3}$/.test(normalizedHostname)
+  )
+    return [normalizedHostname];
+  let hostnameLabels = normalizedHostname.split(`.`).filter(Boolean),
+    domainCandidates = [];
+  for (let startIndex = 0; startIndex < Math.max(1, hostnameLabels.length - 1); startIndex += 1)
+    domainCandidates.push(hostnameLabels.slice(startIndex).join(`.`));
+  return domainCandidates;
 }
 
 Object.assign(bgSliderState, {
@@ -2029,9 +2034,9 @@ Object.assign(bgSliderState, {
   mu,
   hu,
   gu,
-  _u,
+  getActiveSliderFrameContext,
   vu,
-  yu,
+  getCookieDomainCandidates,
 });
 
 export async function handleSliderMessage(e, i) {
@@ -2046,7 +2051,7 @@ export async function handleSliderMessage(e, i) {
       let t = i.tab?.id;
       if (t == null) return { ok: !1, error: `缺少任务标签页` };
       if (i.frameId !== 0) {
-        let n = await _u(i, e.runId, e.frameSessionId);
+        let n = await getActiveSliderFrameContext(i, e.runId, e.frameSessionId);
         return { ok: !0, feature: { slider: await vu(t, e.slider, e.options, n) } };
       }
       let n = await bgCheckinState.V.get(t);
@@ -2338,7 +2343,6 @@ export function initializeBackgroundSlider(step) {
   }
 }
 
-// solved:true means a drag was dispatched; the executing page verifies acceptance.
 export const sliderService = Object.freeze({
   solve: (...args) => cu(...args),
   handleFrame: (...args) => gu(...args),

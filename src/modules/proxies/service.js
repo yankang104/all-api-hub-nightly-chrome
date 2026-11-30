@@ -1,4 +1,3 @@
-/** 代理管理后台：导入、Clash、订阅、出口分配和浏览器代理租约。 */
 import { bgAccountsState } from '../accounts/service.js';
 import { bgSitesState } from '../sites/service.js';
 import { bgLearningState } from '../learning/service.js';
@@ -9,68 +8,92 @@ import { bgEntryState } from '../../entries/background.js';
 
 export const bgProxiesState = { store: {} };
 
-function he(e) {
-  let t = e.trim().toLowerCase();
-  return t === `localhost` || t === `127.0.0.1` || t === `::1` || t === `[::1]`;
+function he(hostname) {
+  let normalizedHostname = hostname.trim().toLowerCase();
+  return (
+    normalizedHostname === `localhost` ||
+    normalizedHostname === `127.0.0.1` ||
+    normalizedHostname === `::1` ||
+    normalizedHostname === `[::1]`
+  );
 }
 
-function ge(e) {
-  let t = String(e.scheme).trim().toLowerCase(),
-    n =
-      t === `socks`
+function ge(proxy) {
+  let normalizedScheme = String(proxy.scheme).trim().toLowerCase(),
+    scheme =
+      normalizedScheme === `socks`
         ? `socks5`
-        : t === `mixed`
+        : normalizedScheme === `mixed`
           ? `http`
-          : t === `https` || t === `socks4` || t === `socks5`
-            ? t
+          : normalizedScheme === `https` ||
+              normalizedScheme === `socks4` ||
+              normalizedScheme === `socks5`
+            ? normalizedScheme
             : `http`;
-  return n === `https` && he(e.host) ? `http` : n;
+  return scheme === `https` && he(proxy.host) ? `http` : scheme;
 }
 
-function _e(e) {
-  let t = ge(e),
-    n = String(e.host)
+function _e(proxy) {
+  let scheme = ge(proxy),
+    host = String(proxy.host)
       .trim()
       .replace(/^\[|\]$/g, ``),
-    r = Number(e.port);
-  return t === e.scheme && n === e.host && r === e.port ? e : { ...e, scheme: t, host: n, port: r };
+    port = Number(proxy.port);
+  return scheme === proxy.scheme && host === proxy.host && port === proxy.port
+    ? proxy
+    : { ...proxy, scheme, host, port };
 }
 
-async function xe(e) {
-  if (bgSitesState.me(e)) throw Error(bgProxiesState.be);
-  let t = _e(e);
-  if (!t.host || !Number.isInteger(t.port) || t.port < 1 || t.port > 65535)
+async function xe(proxy) {
+  if (bgSitesState.me(proxy)) throw Error(bgProxiesState.be);
+  let normalizedProxy = _e(proxy);
+  if (
+    !normalizedProxy.host ||
+    !Number.isInteger(normalizedProxy.port) ||
+    normalizedProxy.port < 1 ||
+    normalizedProxy.port > 65535
+  )
     throw Error(`代理地址不完整，请重新导入或填写正确的主机和端口`);
-  let n = { scheme: t.scheme, host: t.host, port: t.port };
+  let proxyAddress = {
+    scheme: normalizedProxy.scheme,
+    host: normalizedProxy.host,
+    port: normalizedProxy.port,
+  };
   (await chrome.proxy.settings.set({
     value: {
       mode: `fixed_servers`,
-      rules: { singleProxy: n, bypassList: [`localhost`, `127.0.0.1`, `<local>`] },
+      rules: { singleProxy: proxyAddress, bypassList: [`localhost`, `127.0.0.1`, `<local>`] },
     },
     scope: `regular`,
   }),
-    await Se(n));
-  let r = e.username ?? ``,
-    i = e.password ?? ``;
-  r || i ? ((bgProxiesState.ve = { username: r, password: i }), De()) : (bgProxiesState.ve = null);
+    await Se(proxyAddress));
+  let username = proxy.username ?? ``,
+    password = proxy.password ?? ``;
+  username || password
+    ? ((bgProxiesState.ve = { username, password }), De())
+    : (bgProxiesState.ve = null);
 }
 
-async function Se(e) {
-  let t = await chrome.proxy.settings.get({ incognito: !1 }).catch(() => null);
-  if (!t) throw Error(`无法读取浏览器代理设置，代理未生效`);
-  let n = t.levelOfControl;
-  if (n !== `controlled_by_this_extension`)
+async function Se(expectedProxy) {
+  let browserProxySettings = await chrome.proxy.settings.get({ incognito: !1 }).catch(() => null);
+  if (!browserProxySettings) throw Error(`无法读取浏览器代理设置，代理未生效`);
+  let controlLevel = browserProxySettings.levelOfControl;
+  if (controlLevel !== `controlled_by_this_extension`)
     throw Error(
-      n === `controlled_by_other_extensions`
+      controlLevel === `controlled_by_other_extensions`
         ? `浏览器代理设置被其他扩展占用，本扩展改不动。请先停用那个扩展（常见的是 SwitchyOmega、各类加速器插件）`
-        : n === `not_controllable`
+        : controlLevel === `not_controllable`
           ? `浏览器代理设置被系统策略锁定，扩展无权修改`
-          : `浏览器代理设置未被本扩展接管（${n}），代理未生效`,
+          : `浏览器代理设置未被本扩展接管（${controlLevel}），代理未生效`,
     );
-  let r = t.value?.rules?.singleProxy;
-  if (!r || r.host !== e.host || r.port !== e.port)
+  let actualProxy = browserProxySettings.value?.rules?.singleProxy;
+  if (
+    !actualProxy ||
+    actualProxy.host !== expectedProxy.host ||
+    actualProxy.port !== expectedProxy.port
+  )
     throw Error(
-      `代理设置回读不一致：期望 ${e.host}:${e.port}，实际 ${r ? `${r.host}:${r.port}` : `空`}`,
+      `代理设置回读不一致：期望 ${expectedProxy.host}:${expectedProxy.port}，实际 ${actualProxy ? `${actualProxy.host}:${actualProxy.port}` : `空`}`,
     );
 }
 
@@ -79,20 +102,24 @@ async function Ce() {
 }
 
 async function we() {
-  let e = await chrome.proxy.settings.get({ incognito: !1 }).catch(() => null);
-  if (!e || e.levelOfControl !== `controlled_by_this_extension`) return null;
-  let t = e.value?.rules?.singleProxy;
-  return !t?.host || !Number.isInteger(t.port)
+  let browserProxySettings = await chrome.proxy.settings.get({ incognito: !1 }).catch(() => null);
+  if (
+    !browserProxySettings ||
+    browserProxySettings.levelOfControl !== `controlled_by_this_extension`
+  )
+    return null;
+  let activeProxy = browserProxySettings.value?.rules?.singleProxy;
+  return !activeProxy?.host || !Number.isInteger(activeProxy.port)
     ? null
-    : { host: String(t.host), port: Number(t.port) };
+    : { host: String(activeProxy.host), port: Number(activeProxy.port) };
 }
 
-function Te(e, t) {
-  return `本机 ${e}:${t} 上没有程序在监听 —— 内核（Clash Verge / mihomo 等）没启动，或该节点的本地端口还没生效`;
+function Te(host, port) {
+  return `本机 ${host}:${port} 上没有程序在监听 —— 内核（Clash Verge / mihomo 等）没启动，或该节点的本地端口还没生效`;
 }
 
-function Ee(e, t) {
-  return t && he(t.host) ? Te(t.host, t.port) : e;
+function Ee(errorMessage, proxy) {
+  return proxy && he(proxy.host) ? Te(proxy.host, proxy.port) : errorMessage;
 }
 
 function De() {
@@ -110,90 +137,102 @@ function De() {
 }
 
 async function ke() {
-  for (let e of bgProxiesState.Oe)
+  for (let endpoint of bgProxiesState.Oe)
     try {
-      let t = new AbortController(),
-        n = setTimeout(() => t.abort(), 6e3),
-        r = await fetch(e.url, { signal: t.signal, cache: `no-store` });
-      if ((clearTimeout(n), !r.ok)) continue;
-      let i = await r.json(),
-        a = i[e.ip],
-        o = i[e.country];
-      if (typeof a == `string` && a.trim())
+      let abortController = new AbortController(),
+        timeoutId = setTimeout(() => abortController.abort(), 6e3),
+        response = await fetch(endpoint.url, { signal: abortController.signal, cache: `no-store` });
+      if ((clearTimeout(timeoutId), !response.ok)) continue;
+      let responseData = await response.json(),
+        ipAddress = responseData[endpoint.ip],
+        countryName = responseData[endpoint.country];
+      if (typeof ipAddress == `string` && ipAddress.trim())
         return {
-          ip: a.trim(),
-          ...(typeof o == `string` && o.trim() ? { country: o.trim() } : {}),
+          ip: ipAddress.trim(),
+          ...(typeof countryName == `string` && countryName.trim()
+            ? { country: countryName.trim() }
+            : {}),
         };
     } catch {}
   return {};
 }
 
-async function Ae(e, t) {
-  if (!he(e)) return;
-  let n = new AbortController(),
-    r = !1,
-    i = setTimeout(() => {
-      ((r = !0), n.abort());
+async function Ae(host, port) {
+  if (!he(host)) return;
+  let abortController = new AbortController(),
+    timedOut = !1,
+    timeoutId = setTimeout(() => {
+      ((timedOut = !0), abortController.abort());
     }, 2500);
   try {
-    return (await fetch(`http://${e}:${t}/`, {
-      signal: n.signal,
+    return (await fetch(`http://${host}:${port}/`, {
+      signal: abortController.signal,
       cache: `no-store`,
       redirect: `manual`,
     }))
       ? `listening`
       : void 0;
   } catch {
-    return r ? void 0 : `closed`;
+    return timedOut ? void 0 : `closed`;
   } finally {
-    clearTimeout(i);
+    clearTimeout(timeoutId);
   }
 }
 
-async function je(e, t = `https://www.gstatic.com/generate_204`, n = !1, r = 12e3) {
-  if (bgSitesState.me(e)) return { ok: !1, ms: 0, message: bgProxiesState.be };
-  let i = Date.now(),
-    a = _e(e),
-    o = !1,
-    s;
+async function je(
+  proxy,
+  testUrl = `https://www.gstatic.com/generate_204`,
+  includeIpDetails = !1,
+  timeoutMs = 12e3,
+) {
+  if (bgSitesState.me(proxy)) return { ok: !1, ms: 0, message: bgProxiesState.be };
+  let startedAt = Date.now(),
+    normalizedProxy = _e(proxy),
+    proxyApplied = !1,
+    timeoutId;
   try {
-    (await xe(e), (o = !0), await new Promise((e) => setTimeout(e, 400)));
-    let c = new AbortController();
-    s = setTimeout(() => c.abort(), r);
-    let l = await fetch(t, { signal: c.signal, cache: `no-store` });
-    clearTimeout(s);
-    let u = Date.now() - i,
-      d = l.status === 204 || (l.status >= 200 && l.status < 400);
-    if (!d) return { ok: d, ms: u, message: `返回 ${l.status}` };
-    let f = n ? await ke() : {};
+    (await xe(proxy),
+      (proxyApplied = !0),
+      await new Promise((resolve) => setTimeout(resolve, 400)));
+    let abortController = new AbortController();
+    timeoutId = setTimeout(() => abortController.abort(), timeoutMs);
+    let response = await fetch(testUrl, { signal: abortController.signal, cache: `no-store` });
+    clearTimeout(timeoutId);
+    let elapsedMs = Date.now() - startedAt,
+      requestSucceeded =
+        response.status === 204 || (response.status >= 200 && response.status < 400);
+    if (!requestSucceeded)
+      return { ok: requestSucceeded, ms: elapsedMs, message: `返回 ${response.status}` };
+    let ipDetails = includeIpDetails ? await ke() : {};
     return {
-      ok: d,
-      ms: u,
-      message: `${a.scheme === e.scheme ? `` : `本地代理已自动改用 http，`}${f.country ? `${f.country} · ` : ``}连通，${u}ms`,
-      ...f,
+      ok: requestSucceeded,
+      ms: elapsedMs,
+      message: `${normalizedProxy.scheme === proxy.scheme ? `` : `本地代理已自动改用 http，`}${ipDetails.country ? `${ipDetails.country} · ` : ``}连通，${elapsedMs}ms`,
+      ...ipDetails,
     };
-  } catch (e) {
-    let t = Date.now() - i,
-      n = e instanceof Error ? e.message : String(e),
-      s = Math.max(1, Math.round(r / 1e3));
-    if (!o) return { ok: !1, ms: t, message: n };
-    if (n.includes(`abort`)) return { ok: !1, ms: t, message: `超时（${s}s）` };
-    if (he(a.host)) {
-      let e = await Ae(a.host, a.port),
-        n =
-          e === `closed`
-            ? `${a.host}:${a.port} 上没有任何程序在监听 —— Clash Verge 还没用上这份 listeners 配置(脚本没粘 / 粘错订阅 / 没重载)`
-            : e === `listening`
-              ? `${a.host}:${a.port} 端口正常在监听,但流量出不去 —— 多半是当前激活的订阅与脚本里的节点名对不上,或该节点已失效`
-              : `探测 ${a.host}:${a.port} 是否有程序监听时超时,无法判断是端口没生效还是节点连不通；请先在 Clash Verge 里确认该端口处于监听状态`;
+  } catch (error) {
+    let elapsedMs = Date.now() - startedAt,
+      errorMessage = error instanceof Error ? error.message : String(error),
+      timeoutSeconds = Math.max(1, Math.round(timeoutMs / 1e3));
+    if (!proxyApplied) return { ok: !1, ms: elapsedMs, message: errorMessage };
+    if (errorMessage.includes(`abort`))
+      return { ok: !1, ms: elapsedMs, message: `超时（${timeoutSeconds}s）` };
+    if (he(normalizedProxy.host)) {
+      let listenerStatus = await Ae(normalizedProxy.host, normalizedProxy.port),
+        listenerMessage =
+          listenerStatus === `closed`
+            ? `${normalizedProxy.host}:${normalizedProxy.port} 上没有任何程序在监听 —— Clash Verge 还没用上这份 listeners 配置(脚本没粘 / 粘错订阅 / 没重载)`
+            : listenerStatus === `listening`
+              ? `${normalizedProxy.host}:${normalizedProxy.port} 端口正常在监听,但流量出不去 —— 多半是当前激活的订阅与脚本里的节点名对不上,或该节点已失效`
+              : `探测 ${normalizedProxy.host}:${normalizedProxy.port} 是否有程序监听时超时,无法判断是端口没生效还是节点连不通；请先在 Clash Verge 里确认该端口处于监听状态`;
       return {
         ok: !1,
-        ms: t,
-        message: `无法通过本机代理 ${a.host}:${a.port} 连接测试地址。${n}`,
-        ...(e ? { listenerProbe: e } : {}),
+        ms: elapsedMs,
+        message: `无法通过本机代理 ${normalizedProxy.host}:${normalizedProxy.port} 连接测试地址。${listenerMessage}`,
+        ...(listenerStatus ? { listenerProbe: listenerStatus } : {}),
       };
     }
-    return { ok: !1, ms: t, message: n };
+    return { ok: !1, ms: elapsedMs, message: errorMessage };
   } finally {
     (s && clearTimeout(s), await Ce());
   }
@@ -918,7 +957,7 @@ function _o(e, t, n, r, i) {
     m = [];
   for (let e of s) {
     let t = d(e);
-    p.has(t) || (p.add(t), m.push({ ...e, id: bgPlatformState.Ti(`px`) }));
+    p.has(t) || (p.add(t), m.push({ ...e, id: bgPlatformState.createPrefixedId(`px`) }));
   }
   let h = i ? new Set(r.filter((e) => e.nameOnly !== !0).map(da)) : void 0,
     g = i ? new Set(r.filter((e) => e.nameOnly === !0).map((e) => ua(e.name))) : void 0,
@@ -1474,7 +1513,7 @@ async function vh(e, n) {
   };
   return (
     await bgAccountsState.store.saveAccountSession(e, u),
-    bgPlatformState.$(),
+    bgPlatformState.notifyStatusChanged(),
     { ok: !0, feature: { captured: { session: u, identity: l.identity, evidence: l.evidence } } }
   );
 }
@@ -1543,7 +1582,10 @@ async function bh(e) {
           : (s += 1)
         : (await bgRecordsState.store.saveBalanceError(t, `站点配置不存在`), (s += 1));
     }
-    return (bgPlatformState.$(), { ok: !0, feature: { refreshed: o, failed: s } });
+    return (
+      bgPlatformState.notifyStatusChanged(),
+      { ok: !0, feature: { refreshed: o, failed: s } }
+    );
   });
 }
 
@@ -1682,7 +1724,7 @@ async function Ch(e, n, i) {
     (await bgRecordsState.store.saveCheckinReward(
       e.id,
       w.reward,
-      bgPlatformState.Ci(),
+      bgPlatformState.formatLocalDate(),
       C,
       w.symbol,
     ));
@@ -1696,7 +1738,7 @@ async function Ch(e, n, i) {
       await bgRecordsState.store.saveCheckinReward(
         e.id,
         a.reward,
-        bgPlatformState.Ci(),
+        bgPlatformState.formatLocalDate(),
         C,
         a.symbol,
       ));
@@ -2062,11 +2104,11 @@ export function initializeBackgroundProxies(step) {
     case 140: {
       Object.assign(bgProxiesState.store, {
         addProxy(e) {
-          return bgPlatformState.R(async () => {
+          return bgPlatformState.withAppDataLock(async () => {
             let n = await bgPlatformState.t.get(bgPlatformState.r.proxies, []);
             await bgPlatformState.t.set(
               bgPlatformState.r.proxies,
-              n.concat({ ...e, id: bgPlatformState.Ti(`px`) }),
+              n.concat({ ...e, id: bgPlatformState.createPrefixedId(`px`) }),
             );
           });
         },
@@ -2076,7 +2118,7 @@ export function initializeBackgroundProxies(step) {
     case 141: {
       Object.assign(bgProxiesState.store, {
         addProxies(e) {
-          return bgPlatformState.R(async () => {
+          return bgPlatformState.withAppDataLock(async () => {
             let [n, i, a] = await Promise.all([
                 bgPlatformState.t.get(bgPlatformState.r.proxies, []),
                 bgPlatformState.t.get(bgPlatformState.r.accounts, []),
@@ -2099,7 +2141,7 @@ export function initializeBackgroundProxies(step) {
     case 142: {
       Object.assign(bgProxiesState.store, {
         syncClashProxies(e) {
-          return bgPlatformState.R(async () => {
+          return bgPlatformState.withAppDataLock(async () => {
             let [n, i, a] = await Promise.all([
                 bgPlatformState.t.get(bgPlatformState.r.proxies, []),
                 bgPlatformState.t.get(bgPlatformState.r.accounts, []),
@@ -2129,7 +2171,7 @@ export function initializeBackgroundProxies(step) {
     case 143: {
       Object.assign(bgProxiesState.store, {
         updateProxy(e, n) {
-          return bgPlatformState.R(async () => {
+          return bgPlatformState.withAppDataLock(async () => {
             let i = await bgPlatformState.t.get(bgPlatformState.r.proxies, []);
             await bgPlatformState.t.set(
               bgPlatformState.r.proxies,
@@ -2143,7 +2185,7 @@ export function initializeBackgroundProxies(step) {
     case 144: {
       Object.assign(bgProxiesState.store, {
         removeProxy(e) {
-          return bgPlatformState.R(async () => {
+          return bgPlatformState.withAppDataLock(async () => {
             let [n, i, a] = await Promise.all([
               bgPlatformState.t.get(bgPlatformState.r.proxies, []),
               bgPlatformState.t.get(bgPlatformState.r.sites, []),
@@ -2168,7 +2210,7 @@ export function initializeBackgroundProxies(step) {
     case 145: {
       Object.assign(bgProxiesState.store, {
         assignAccountProxies(e) {
-          return bgPlatformState.R(async () => {
+          return bgPlatformState.withAppDataLock(async () => {
             let [n, i] = await Promise.all([
                 bgPlatformState.t.get(bgPlatformState.r.accounts, []),
                 bgPlatformState.t.get(bgPlatformState.r.proxies, []),

@@ -3,7 +3,7 @@ import {
   uiExport_n,
   uiExport_r,
   uiExport_t
-} from "./shared-H24MTGK6.js";
+} from "./shared-JD4IH36G.js";
 import {
   c,
   f,
@@ -25,7 +25,7 @@ var _ = (e) => ({ quota: e, usedQuota: 0, at: Date.now(), symbol: `$` });
 p.set(`demo-1`, _(16092350)), p.set(`demo-2`, _(2660500));
 var v2 = (e) => p.get(e);
 var y = { version: `0.2.2-preview`, running: 1, attention: 1, total: 9, done: 6 };
-function b() {
+function LayoutPreviewApp() {
   let [e, t] = (0, l.useState)(`accounts`), [n, r] = (0, l.useState)(``), [c3, p2] = (0, l.useState)([]), [m2, _2] = (0, l.useState)(f2);
   return (0, u.jsxs)(uiExport_r, {
     view: e,
@@ -74,4 +74,4 @@ function b() {
 }
 var x = globalThis;
 var S = x.__shellPreviewRoot ?? (0, c2.createRoot)(document.getElementById(`root`));
-x.__shellPreviewRoot = S, S.render((0, u.jsx)(b, {}));
+x.__shellPreviewRoot = S, S.render((0, u.jsx)(LayoutPreviewApp, {}));

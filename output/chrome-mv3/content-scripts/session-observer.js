@@ -249,7 +249,6 @@
     }
     snapshot() {
       return [...this.entries.values()].filter(
-        // 拒绝结果的读取位置保留到新响应或登录切换，不能过期后改用页面旧身份。
         (entry) => !entry.replayable || this.now() - entry.observedAt <= lifetimeMs
       );
     }

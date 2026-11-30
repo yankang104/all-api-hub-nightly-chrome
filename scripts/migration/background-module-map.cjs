@@ -1,5 +1,3 @@
-// Migration ownership map for the original background IIFE.
-// Ranges identify AST declarations in the readable baseline; extraction is scope based.
 const ranges = [
   [6, 47, 'platform'],
   [48, 48, 'checkin'],

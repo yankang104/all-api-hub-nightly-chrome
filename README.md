@@ -24,7 +24,7 @@
 `src/entries/` 负责页面挂载、后台事件、消息路由和跨模块编排。
 `src/shared/` 保存平台操作、通信、事务、公共界面及作用域兼容桥接。
 `src/vendor/` 保留当前 React、Motion、图标和搜索依赖的发布实现。
-两个设计演示页面的源码在 `src/previews/`。
+设计演示页面的源码在 `src/previews/`。
 
 所有站点共用 `src/shared/account-identity.js` 读取、解析和比对当前账号身份。
 站点配置只描述接口、资料页和字段位置；每个账号独立保存本站用户 ID 或完整
@@ -65,6 +65,10 @@ npm run build
 运行 `npm run preview:login` 可在 `http://127.0.0.1:4176/` 查看 420px 侧边栏的实际组件。
 预览使用本地模拟站点和账号数据，支持检查登录入口、字段切换、添加和编辑；
 不会操作扩展中的真实账号或执行网络签到。
+
+运行 `npm run build` 后，再运行 `npm run preview:login`，打开
+`http://127.0.0.1:4176/academic-preview.html` 可查看现代学术风格预览。
+页面使用示例数据，支持切换趋势范围和演示加入签到队列。
 
 如果原来加载的是根目录，Chrome 按解压目录生成的扩展 ID 与新目录不同。
 可以先运行 `npm run build:legacy-root` 临时在原目录生成当前版本，继续使用原 ID

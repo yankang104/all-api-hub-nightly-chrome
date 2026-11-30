@@ -78,7 +78,6 @@ test('session responses: the original fetch Promise, options and response remain
   assert.equal(store.snapshot()[0].endpoint, `${origin}/api/me`);
   assert.equal(store.snapshot()[0].identity, undefined);
   assert.equal(store.snapshot()[0].responseFields, undefined);
-  // 主页面先取得资料，较晚启动的隔离脚本仍能读取这次真实返回。
   const client = createSessionEvidenceClient(fixture.window);
   const candidate = await client.read(site);
   assert.equal(candidate.source, 'observed-candidate');

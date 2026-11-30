@@ -16,8 +16,6 @@ const parser = import(
   pathToFileURL(path.join(workspace, 'src/modules/accounts/batch-input.js')).href
 );
 
-// Execute the production render/handler bodies with a small hook and JSX host.
-// Browser effects and unrelated child components stay outside these behavior tests.
 function declaration(source, name, type) {
   const matches = [];
   const ast = acorn.parse(source, { ecmaVersion: 'latest', sourceType: 'module' });

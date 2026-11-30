@@ -1,7 +1,4 @@
-/** src/entries/management-app.js: 功能模块实现，保留发布版本的符号以便逐步恢复命名。 */
 import { createUiModuleRuntime, createUiScope, initializeUiScope } from '../shared/ui-scope.js';
-
-// 管理应用编排和跨功能数据快照 — app published scope.
 
 export const appRuntime = createUiModuleRuntime({
   bindingNames: ['Li', 'zi', 'Ui', 'du'],
@@ -762,6 +759,10 @@ export const appRuntime = createUiModuleRuntime({
                                       }),
                                   ],
                                 }),
+                                (0, scope.W.jsx)(`p`, {
+                                  className: `mt-1 text-[10px] text-ink-800/45 dark:text-ink-100/40`,
+                                  children: `进入站点页并展开站点，可单独签到或学习流程；总览页顶部可设置定时签到。`,
+                                }),
                               ],
                             }),
                             (0, scope.W.jsxs)(`div`, {
@@ -815,6 +816,13 @@ export const appRuntime = createUiModuleRuntime({
                                   disabled: mt,
                                   onChange: sn,
                                 }),
+                                (0, scope.W.jsx)(scope.Jl, {
+                                  icon: (0, scope.W.jsx)(scope.ge, { className: `size-4` }),
+                                  label: d.enabled ? `定时 ${d.time}` : `定时签到`,
+                                  primary: d.enabled,
+                                  compact: U,
+                                  onClick: () => Ve(!0),
+                                }),
                                 q.actionable > 0 &&
                                   (0, scope.W.jsx)(scope.Jl, {
                                     icon: (0, scope.W.jsx)(scope.y, { className: `size-4` }),
@@ -834,13 +842,6 @@ export const appRuntime = createUiModuleRuntime({
                                   label: `备份迁移`,
                                   compact: U,
                                   onClick: () => Pe(!0),
-                                }),
-                                (0, scope.W.jsx)(scope.Jl, {
-                                  icon: (0, scope.W.jsx)(scope.ge, { className: `size-4` }),
-                                  label: d.enabled ? `定时 ${d.time}` : `定时签到`,
-                                  primary: d.enabled,
-                                  compact: U,
-                                  onClick: () => Ve(!0),
                                 }),
                                 (0, scope.W.jsx)(scope.Jl, {
                                   icon: (0, scope.W.jsx)(scope.yt, { className: `size-4` }),

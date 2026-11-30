@@ -1,4 +1,3 @@
-/** 账号管理后台：账号保存、批量添加、身份绑定、登录态与凭据。 */
 import { bgSitesState, sanitizeLoginEntry } from '../sites/service.js';
 import { bgLearningState } from '../learning/service.js';
 import { bgCheckinState } from '../checkin/service.js';
@@ -915,7 +914,7 @@ export function initializeBackgroundAccounts(step) {
     case 135: {
       Object.assign(bgAccountsState.store, {
         addAccount(e) {
-          return bgPlatformState.R(async () => {
+          return bgPlatformState.withAppDataLock(async () => {
             let [n, i] = await Promise.all([
               bgPlatformState.t.get(bgPlatformState.r.accounts, []),
               bgPlatformState.t.get(bgPlatformState.r.proxies, []),
@@ -926,7 +925,7 @@ export function initializeBackgroundAccounts(step) {
             }
             await bgPlatformState.t.set(
               bgPlatformState.r.accounts,
-              n.concat(yo({ id: bgPlatformState.Ti(`acc`) }, e)),
+              n.concat(yo({ id: bgPlatformState.createPrefixedId(`acc`) }, e)),
             );
           });
         },
@@ -936,7 +935,7 @@ export function initializeBackgroundAccounts(step) {
     case 136: {
       Object.assign(bgAccountsState.store, {
         addAccounts(e, n, i = !1) {
-          return bgPlatformState.R(async () => {
+          return bgPlatformState.withAppDataLock(async () => {
             let [a, o] = await Promise.all([
                 bgPlatformState.t.get(bgPlatformState.r.accounts, []),
                 bgPlatformState.t.get(bgPlatformState.r.proxies, []),
@@ -955,7 +954,7 @@ export function initializeBackgroundAccounts(step) {
                 (c.add(r),
                 l.push(
                   yo(
-                    { id: bgPlatformState.Ti(`acc`) },
+                    { id: bgPlatformState.createPrefixedId(`acc`) },
                     {
                       ...t,
                       username: e,
@@ -976,7 +975,7 @@ export function initializeBackgroundAccounts(step) {
     case 137: {
       Object.assign(bgAccountsState.store, {
         updateAccount(e, n) {
-          return bgPlatformState.R(async () => {
+          return bgPlatformState.withAppDataLock(async () => {
             let [i, a, o, s] = await Promise.all([
                 bgPlatformState.t.get(bgPlatformState.r.accounts, []),
                 bgPlatformState.t.get(bgPlatformState.r.sites, []),
@@ -1046,7 +1045,7 @@ export function initializeBackgroundAccounts(step) {
     case 138: {
       Object.assign(bgAccountsState.store, {
         saveAccountSession(e, n) {
-          return bgPlatformState.R(async () => {
+          return bgPlatformState.withAppDataLock(async () => {
             let i = (await bgPlatformState.t.get(bgPlatformState.r.accounts, [])).map((t) =>
               t.id === e ? { ...t, identity: { ...t.identity, session: n } } : t,
             );
@@ -1059,7 +1058,7 @@ export function initializeBackgroundAccounts(step) {
     case 139: {
       Object.assign(bgAccountsState.store, {
         saveAccountIdentity(e, n, i = {}) {
-          return bgPlatformState.R(async () => {
+          return bgPlatformState.withAppDataLock(async () => {
             let a = await bgPlatformState.t.get(bgPlatformState.r.accounts, []),
               o = a.find((t) => t.id === e);
             if (!o) return;

@@ -91,10 +91,6 @@ function hasHeader(record) {
   );
 }
 
-/**
- * Parses pasted site credentials without retaining raw rows or including
- * credential contents in diagnostic messages. Passwords keep their exact value.
- */
 export function parseAccountBatch(text, { siteId = '', uniformPassword = '', accounts = [] } = {}) {
   const content = String(text ?? '').replace(/^\uFEFF/, '');
   const delimiter = detectDelimiter(content);

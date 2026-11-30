@@ -191,7 +191,6 @@ function extract(scopeName, filename) {
       : '';
     const runtime = `${scopeName}Runtime`;
     const content = `
-// ${descriptions[owner]} — ${scopeName} published scope.
 ${declarations}
 export const ${runtime} = createUiModuleRuntime({
   bindingNames: ${JSON.stringify(data.names)},
@@ -303,7 +302,6 @@ async function main() {
     const helper = path.posix.relative(path.posix.dirname(filename), 'src/shared/ui-scope.js');
     const importPath = helper.startsWith('.') ? helper : './' + helper;
     const source =
-      `/** ${filename}: 功能模块实现，保留发布版本的符号以便逐步恢复命名。 */\n` +
       `import { createUiModuleRuntime, createUiScope, initializeUiScope } from ${JSON.stringify(importPath)};\n` +
       body;
     const formatted = await prettier.format(source, {

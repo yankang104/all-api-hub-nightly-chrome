@@ -1,20 +1,19 @@
-/** 共用后台平台：Chrome 存储、串行事务、可信指针与标签页薄适配。 */
 import { bgAccountsState } from '../modules/accounts/service.js';
 import { bgCheckinState } from '../modules/checkin/service.js';
 
 export const bgPlatformState = { store: {} };
 
-function l(e) {
-  return typeof e == `object` && !!e && !Array.isArray(e);
+function isObjectRecord(value) {
+  return typeof value == `object` && !!value && !Array.isArray(value);
 }
 
-function Ci(e = new Date()) {
-  return `${e.getFullYear()}-${String(e.getMonth() + 1).padStart(2, `0`)}-${String(e.getDate()).padStart(2, `0`)}`;
+function formatLocalDate(date = new Date()) {
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, `0`)}-${String(date.getDate()).padStart(2, `0`)}`;
 }
 
-function Ti(e = ``) {
-  let t = Math.random().toString(36).slice(2, 8) + Date.now().toString(36).slice(-4);
-  return e ? `${e}-${t}` : t;
+function createPrefixedId(prefix = ``) {
+  const uniqueSuffix = Math.random().toString(36).slice(2, 8) + Date.now().toString(36).slice(-4);
+  return prefix ? `${prefix}-${uniqueSuffix}` : uniqueSuffix;
 }
 
 function na(e, t) {
@@ -41,8 +40,8 @@ function ia(e, t) {
   return n ? na(e, async () => await n.request(e, { mode: `exclusive` }, () => t())) : na(e, t);
 }
 
-function R(e) {
-  return ia(bgPlatformState.ta.APP_DATA, e);
+function withAppDataLock(operation) {
+  return ia(bgPlatformState.ta.APP_DATA, operation);
 }
 
 async function ic(e) {
@@ -124,16 +123,25 @@ async function ac(e, t, n = []) {
   return r;
 }
 
-function oc(e, t, n) {
-  let r = e.width / t,
-    i = e.height / n;
-  if (![r, i].every((e) => Number.isFinite(e) && e >= 0.2 && e <= 5))
+function calculateViewportScale(frameScreenshot, viewportWidth, viewportHeight) {
+  let horizontalScale = frameScreenshot.width / viewportWidth,
+    verticalScale = frameScreenshot.height / viewportHeight;
+  if (
+    ![horizontalScale, verticalScale].every(
+      (scale) => Number.isFinite(scale) && scale >= 0.2 && scale <= 5,
+    )
+  )
     throw Error(`验证码 iframe 的视口缩放比例无效`);
-  return { x: r, y: i };
+  return { x: horizontalScale, y: verticalScale };
 }
 
-function sc(e, t, n) {
-  return { x: t.x + e.x * n.x, y: t.y + e.y * n.y, width: e.width * n.x, height: e.height * n.y };
+function mapRectangleToFrameScreenshot(rectangle, screenshotOrigin, viewportScale) {
+  return {
+    x: screenshotOrigin.x + rectangle.x * viewportScale.x,
+    y: screenshotOrigin.y + rectangle.y * viewportScale.y,
+    width: rectangle.width * viewportScale.x,
+    height: rectangle.height * viewportScale.y,
+  };
 }
 
 async function cc(e, t, n, r) {
@@ -169,8 +177,8 @@ async function cc(e, t, n, r) {
   )[0]?.result;
   if (!i) return null;
   let a = await ac(e, t, [{ x: i.x / i.viewportWidth, y: i.y / i.viewportHeight }]),
-    o = oc(a, i.viewportWidth, i.viewportHeight),
-    s = sc(i.rect, a, o);
+    o = calculateViewportScale(a, i.viewportWidth, i.viewportHeight),
+    s = mapRectangleToFrameScreenshot(i.rect, a, o);
   return {
     x: a.x + i.x * o.x,
     y: a.y + i.y * o.y,
@@ -336,7 +344,6 @@ async function Mc(e, t, n) {
         `Runtime.evaluate`,
         {
           expression: `(() => {
-      /* 影子根里的目标：document.querySelector 看不到，必须在每个影子根里继续查找。 */
       const findDeep = (root) => {
         const direct = root.querySelector('[data-aah-pointer-target="${t}"]');
         if (direct) return direct;
@@ -353,23 +360,12 @@ async function Mc(e, t, n) {
       const probes = root.${bgPlatformState.jc} || (root.${bgPlatformState.jc} = Object.create(null));
       const events = [];
       const handler = (event) => {
-        /*
-           * 影子根里的目标必须看穿透链。
-           *
-           * 影子树内发生的事件到达 document 监听器时 target 会被**重定向成宿主**：
-           * 宿主既不等于目标、也不 contains 目标，于是探针一个事件都收不到，
-           * 可信指针通道报「鼠标事件未到达目标控件」—— 而点击其实已经落下。
-           * composedPath() 是事件的方法，它还原被重定向掉的真实路径。
-           */
         const path = typeof event.composedPath === 'function' ? event.composedPath() : [event.target];
         const eventTarget = event.target;
         if (path.includes(el) || eventTarget === el || (eventTarget instanceof Node && el.contains(eventTarget))) {
           events.push({
             type: event.type,
             trusted: event.isTrusted === true,
-            // screenX/screenY 与 clientX/clientY 的差值应等于窗口左边距与浏览器界面
-            // 高度。Turnstile 会核对这个偏移；调试器信息栏改变界面高度后，CDP 若按
-            // 旧偏移填值就会对不上，这是目前唯一还没排除的拒发原因。
             screenX: event.screenX,
             screenY: event.screenY,
             clientX: event.clientX,
@@ -454,7 +450,6 @@ async function Pc(e, t, n, r, i) {
           `Runtime.evaluate`,
           {
             expression: `(() => {
-      /* 影子根里的目标：document.querySelector 看不到，必须在每个影子根里继续查找。 */
       const findDeep = (root) => {
         const direct = root.querySelector('[data-aah-pointer-target="${t}"]');
         if (direct) return direct;
@@ -471,14 +466,6 @@ async function Pc(e, t, n, r, i) {
       if (rect.width <= 0 || rect.height <= 0) return null;
       const x = Math.min(innerWidth - 1, Math.max(1, ${bgAccountsState.Wr(n)}));
       const y = Math.min(innerHeight - 1, Math.max(1, rect.top + rect.height / 2));
-      /*
-       * 穿透影子根取真实命中元素。
-       *
-       * elementFromPoint 只返回外部文档树节点：目标在影子根里时拿到的是宿主，
-       * 于是 hit / withinHost 双双为 false，可信指针通道直接抛「鼠标移动过程中
-       * 发生位移或被遮挡」—— 而目标就在那里、也点得到。逐层进宿主影子根重做命中
-       * 测试即可拿到真目标（Element 没有 composedPath，那是 Event 的方法）。
-       */
       let hit = document.elementFromPoint(x, y);
       while (hit && hit.shadowRoot) {
         const deeper = hit.shadowRoot.elementFromPoint(x, y);
@@ -1107,27 +1094,27 @@ function rm(e) {
   );
 }
 
-function im() {
-  let e = chrome.runtime.getManifest();
-  return e.version_name ?? e.version;
+function getExtensionVersion() {
+  const manifest = chrome.runtime.getManifest();
+  return manifest.version_name ?? manifest.version;
 }
 
-function $() {
+function notifyStatusChanged() {
   chrome.runtime.sendMessage({ type: `STATUS_CHANGED` }).catch(() => {});
 }
 
 Object.assign(bgPlatformState, {
-  l,
-  Ci,
-  Ti,
+  isObjectRecord,
+  formatLocalDate,
+  createPrefixedId,
   na,
   ra,
   ia,
-  R,
+  withAppDataLock,
   ic,
   ac,
-  oc,
-  sc,
+  calculateViewportScale,
+  mapRectangleToFrameScreenshot,
   cc,
   uc,
   dc,
@@ -1158,8 +1145,8 @@ Object.assign(bgPlatformState, {
   Yc,
   X,
   rm,
-  im,
-  $,
+  getExtensionVersion,
+  notifyStatusChanged,
 });
 
 export async function handlePlatformMutation(e) {

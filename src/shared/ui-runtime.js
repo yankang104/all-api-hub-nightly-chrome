@@ -1,4 +1,3 @@
-/** src/shared/ui-runtime.js: 功能模块实现，保留发布版本的符号以便逐步恢复命名。 */
 import { createUiModuleRuntime, createUiScope, initializeUiScope } from './ui-scope.js';
 
 const openModalPanels = new Set();
@@ -8,8 +7,6 @@ function topModalPanel() {
     .filter((panel) => openModalPanels.has(panel))
     .at(-1);
 }
-
-// React 运行引用、消息适配和公共界面 — sharedUi published scope.
 
 export const sharedUiRuntime = createUiModuleRuntime({
   bindingNames: [
@@ -429,8 +426,6 @@ export const sharedUiRuntime = createUiModuleRuntime({
   },
   storeProperties: {},
 });
-
-// React 运行引用、消息适配和公共界面 — app published scope.
 
 export const appRuntime = createUiModuleRuntime({
   bindingNames: [

@@ -11,7 +11,6 @@ function currentUserEndpoint(url, origin) {
   return discoverIdentityEndpoints([url.href], origin).length > 0;
 }
 
-/** 只保留当前用户候选地址及有效状态，不保存身份、请求头或响应正文。 */
 export class SessionObservationStore {
   constructor(origin, now = () => Date.now(), getBaseUrl = () => origin) {
     this.origin = origin;
@@ -60,14 +59,13 @@ export class SessionObservationStore {
     const { url, method } = request;
     const key = `${url.origin}${url.pathname}`;
     const previous = this.entries.get(key);
-    // 按请求发起顺序取较新的结果，晚回来的旧请求不能覆盖新账号。
+
     if (previous && previous.sequence > request.sequence) return;
     const identity =
       status >= 200 && status < 300 && responseUrl === url.href
         ? discoverIdentityResponse(body).identity
         : null;
     if (!identity) {
-      // 失败只使此前的结果失效；已经发出的较新请求仍可提供新的读取位置。
       this.invalidatedThrough = request.sequence;
       for (const [endpoint, entry] of this.entries)
         if (entry.sequence <= request.sequence) this.entries.delete(endpoint);
@@ -84,7 +82,6 @@ export class SessionObservationStore {
 
   snapshot() {
     return [...this.entries.values()].filter(
-      // 拒绝结果的读取位置保留到新响应或登录切换，不能过期后改用页面旧身份。
       (entry) => !entry.replayable || this.now() - entry.observedAt <= lifetimeMs,
     );
   }
@@ -113,7 +110,6 @@ async function readJsonCopy(response) {
   return JSON.parse(new TextDecoder().decode(bytes));
 }
 
-/** 在 MAIN world、document_start 执行，观察网页原请求，保留原 Promise 和响应。 */
 export function installSessionObserver(window) {
   const store = new SessionObservationStore(
     window.location.origin,
@@ -130,7 +126,6 @@ export function installSessionObserver(window) {
         options?.method ?? input.method ?? 'GET',
       );
     } catch {
-      // 旁路解析不能把原请求的 Promise 拒绝改成同步异常。
       return operation;
     }
     void operation
@@ -158,9 +153,7 @@ export function installSessionObserver(window) {
     const result = Reflect.apply(originalOpen, this, arguments);
     try {
       requests.set(this, { method, url: new URL(url, window.document.baseURI).href });
-    } catch {
-      // URL 观察失败不能改变原生 XHR.open 的返回或异常。
-    }
+    } catch {}
     return result;
   };
   prototype.send = function () {
@@ -186,7 +179,6 @@ export function installSessionObserver(window) {
                 : null;
           store.receive(request, this.status, body, this.responseURL);
         } catch {
-          // 旁路读取失败只意味着没有新增证据，不改变网页的请求结果。
           store.receive(request, this.status, null, this.responseURL);
         }
       },
@@ -217,7 +209,6 @@ export function installSessionObserver(window) {
   return store;
 }
 
-/** 网页消息只提供候选地址；身份字段必须由隔离环境重新读取。 */
 export function createSessionEvidenceClient(window) {
   let sequence = 0;
   const pending = new Map();

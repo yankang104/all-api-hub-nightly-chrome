@@ -1,7 +1,3 @@
-/**
- * 所有站点共用的当前账号身份读取与判断。
- * 站点提供读取位置；目标账号的 ID / 名称只用于比对，绝不作为当前身份填入请求。
- */
 export function readIdentitySource(site) {
   const source = site.identitySource;
   if (!source || typeof source !== 'object' || Array.isArray(source)) return null;
@@ -87,7 +83,6 @@ export function normalizeIdentityFieldValue(field, value) {
   return field === 'displayName' ? text : undefined;
 }
 
-/** ID 标签后可带注册天数等变化信息；只读取标签后的标识，不保存这些变化值。 */
 export function parseVisibleUserIdLabel(text) {
   if (typeof text !== 'string') return null;
   const match = text
@@ -101,7 +96,6 @@ export function parseVisibleUserIdLabel(text) {
     : null;
 }
 
-/** 读取已选中的单个字段。选择器定位元素，规则去掉标签，不包含账号的身份值。 */
 export function readIdentityField(node, field, rule = {}) {
   if (!node || !isIdentityElementVisible(node)) return undefined;
   if (node.closest?.('form')?.querySelector?.('input[type="password"]')) return undefined;
@@ -163,7 +157,6 @@ export function readIdentityField(node, field, rule = {}) {
   return normalizeIdentityFieldValue(field, value);
 }
 
-/** 仅使用结构或固定属性定位，不能生成 text=当前账号 / [data-user-id=当前ID]。 */
 export function buildIdentityFieldSelector(node, document, currentValue) {
   const quote = (value) => String(value).replace(/\\/g, '\\\\').replace(/"/g, '\\"');
   const stable = (value) =>
@@ -255,7 +248,6 @@ export function describeIdentityField(node, field, document, observedValue) {
   return selector ? { value, selector, rule } : null;
 }
 
-/** 识别当前用户地址的结构；地址出现过本身不证明请求成功或已登录。 */
 export function discoverIdentityEndpoints(entries, origin) {
   const result = [];
   for (const entry of entries ?? []) {
@@ -306,7 +298,6 @@ export function identitiesEqual(first, second) {
   );
 }
 
-/** 有些站点用 HTTP 200 返回应用层的会话拒绝。 */
 export function isIdentitySessionRejected(response) {
   const rejectionCode = /^(?:401|403)$/;
   const rejectionMessage = /unauthori[sz]ed|forbidden|login required/i;
@@ -319,7 +310,6 @@ export function isIdentitySessionRejected(response) {
   );
 }
 
-/** 只解析当前用户对象及明确的响应容器，不扫描用户列表、令牌或邀请对象。 */
 export function parseIdentityResponse(response, fieldPaths) {
   const record = (value) => !!value && typeof value === 'object' && !Array.isArray(value);
   const successful = (value) => {
@@ -361,7 +351,7 @@ export function parseIdentityResponse(response, fieldPaths) {
   function collect(value, depth = 0) {
     if (!record(value) || depth > 4 || seen.has(value) || !successful(value)) return;
     seen.add(value);
-    // Envelope IDs may identify a request rather than its user.
+
     const envelopes = ['data', 'result'].filter((key) => record(value[key]));
     if (Object.prototype.hasOwnProperty.call(value, 'data') || envelopes.length) {
       for (const key of envelopes) collect(value[key], depth + 1);
@@ -413,8 +403,7 @@ export function parseIdentityResponse(response, fieldPaths) {
       }
       mapped[field] = field === 'userId' ? identifier(value) : scalar(value);
     }
-    // Explicit mappings select the site's actual user-ID namespace and
-    // login fields; generic aliases may refer to a tenant or display name.
+
     for (const identity of candidates) for (const field of mappedFields) delete identity[field];
     if (mappedFields.has('userId')) conflictingIds.clear();
     if (mapped.userId || mapped.username || mapped.email) candidates.push(mapped);
@@ -435,7 +424,6 @@ export function parseIdentityResponse(response, fieldPaths) {
   return Object.keys(result).length ? result : null;
 }
 
-/** 从共用解析器认可的当前用户对象中取得字段路径，供本站以后所有账号重读。 */
 export function discoverIdentityResponse(response, configuredFields) {
   const identity = parseIdentityResponse(response, configuredFields);
   if (!identity || identity.identityConflict) return { identity, responseFields: undefined };
@@ -530,7 +518,6 @@ export function conflictingIdentitySamples(first, second) {
   );
 }
 
-/** ID 已绑定时必须核对 ID；没有 ID 的站点才按完整用户名 / 邮箱核对。 */
 export function compareAccountIdentity(identity, username, expectedUserId, options = {}) {
   if (identity?.identityConflict)
     return { match: 'unknown', detail: `身份证据冲突：${identity.identityConflict}` };
@@ -624,7 +611,6 @@ export function stableIdentitySamples(first, second) {
   return !!key && key === identitySampleKey(second);
 }
 
-/** 在已确认的身份页内才使用简写 ID；绝不从整页任意 ID / 昵称猜测当前账号。 */
 export function resolveIdentityPage(site, document, location) {
   const safeUrl = (path) => {
     try {
@@ -702,7 +688,6 @@ export class SiteIdentityResolver {
     });
   }
 
-  /** 网页主世界的消息只提供可疑候选地址，身份必须由本扩展独立读取。 */
   async read(site, explicitToken, options = {}) {
     const family = this.getFamily(site);
     const source = readIdentitySource(site);
@@ -749,7 +734,7 @@ export class SiteIdentityResolver {
           source: 'api',
           identityPending: '网站接口返回的当前账号与页面个人资料不同，等待页面更新',
         };
-      // serverOnly 不用页面字段补充接口身份，但仍须拒绝两边账号不同。
+
       if (options.serverOnly === true) return identity;
       const corroborated =
         (identity.userId && page?.userId && String(identity.userId) === String(page.userId)) ||
@@ -876,7 +861,7 @@ export class SiteIdentityResolver {
             );
             if (response.status === 401 || (response.status === 403 && type.includes('json'))) {
               sessionRejected = true;
-              // 保存的是读取位置，不是登录证明；以后仍须重新请求，不能回用旧资料。
+
               if (!url.search && !url.hash) this.transportHints.set(key, { endpoint, mode });
             }
             continue;
@@ -923,7 +908,7 @@ export class SiteIdentityResolver {
               : {}),
           };
           if (identity.identityConflict) return evidence;
-          // Name-only sites also remember their transport and still read fresh samples.
+
           if (identity.userId || (!partial && (identity.username || identity.email))) {
             if (!url.search && !url.hash) this.transportHints.set(key, { endpoint, mode });
             if (identity.userId) return evidence;
@@ -1006,7 +991,6 @@ export class SiteIdentityResolver {
         }
       }
       if (identity) return reconcilePage(identity);
-      // 会话失效不等于读取位置失效，后续仍从该位置读取当前会话。
     }
     if (!explicitToken) {
       const identity = await readCookie();
@@ -1066,32 +1050,36 @@ const identityPatterns = {
     /退出登录|退出账号|注销登录|个人资料|账户设置|账号设置|\b(?:log\s*out|sign\s*out|my account|account settings|profile)\b/i,
 };
 
-function filterIdentityText(e, t = !1) {
-  if (!e) return ``;
-  let n = [],
-    r = !1,
-    i = !1;
-  for (let a of e
+function filterIdentityText(identityText, includeUnlabeledLines = !1) {
+  if (!identityText) return ``;
+  let filteredLines = [],
+    insideExcludedSection = !1,
+    includeFollowingLineValue = !1;
+  for (let lineText of identityText
     .split(/[\r\n]+/)
-    .map((e) => e.trim())
+    .map((trimmedLine) => trimmedLine.trim())
     .filter(Boolean)) {
-    if (identityPatterns.excludedSection.test(a)) {
-      ((r = !0), (i = !1));
+    if (identityPatterns.excludedSection.test(lineText)) {
+      ((insideExcludedSection = !0), (includeFollowingLineValue = !1));
       continue;
     }
-    let e = identityPatterns.profileTitle.test(a);
+    let isProfileHeading = identityPatterns.profileTitle.test(lineText);
     if (
-      ((e || identityPatterns.personalLabel.test(a)) && (r = !1),
-      r || identityPatterns.excludedText.test(a))
+      ((isProfileHeading || identityPatterns.personalLabel.test(lineText)) &&
+        (insideExcludedSection = !1),
+      insideExcludedSection || identityPatterns.excludedText.test(lineText))
     ) {
-      i = !1;
+      includeFollowingLineValue = !1;
       continue;
     }
-    let o = e || identityPatterns.identityLabel.test(a),
-      s = i && /^[^\s<>]{2,80}(?:\s*[·|]\s*[^\r\n]{1,40})?$/.test(a);
-    ((t || o || s) && n.push(a), (i = o));
+    let hasIdentityLabel = isProfileHeading || identityPatterns.identityLabel.test(lineText),
+      followsIdentityLabel =
+        includeFollowingLineValue && /^[^\s<>]{2,80}(?:\s*[·|]\s*[^\r\n]{1,40})?$/.test(lineText);
+    ((includeUnlabeledLines || hasIdentityLabel || followsIdentityLabel) &&
+      filteredLines.push(lineText),
+      (includeFollowingLineValue = hasIdentityLabel));
   }
-  return n.join(`
+  return filteredLines.join(`
 `);
 }
 
@@ -1165,7 +1153,7 @@ function uniqueIdentityValue(e) {
 function parseVisibleIdentity(e) {
   if (!e) return null;
   let t = { source: `visible` },
-    ids = (0, findVisibleUserIds)(e, !0);
+    ids = (0, collectVisibleUserIds)(e, !0);
   if (ids.length > 1)
     return {
       source: `visible`,
@@ -1348,7 +1336,7 @@ export function readVisibleAccountIdentity(
       .trim()
       .match(/^(?:用户\s*ID|User\s*ID|UID|ID)\s*[:：#]\s*([\w.:-]{1,128})$/i);
     if (!match || excluded(tag) || !profileArea(tag, `ID`)) continue;
-    // 当前用户卡片：头像 + 登录名 + 用户角色 / ID 徽章。
+
     const nameNode = tag.parentElement?.previousElementSibling;
     const name = (nameNode?.innerText ?? nameNode?.textContent ?? ``).trim();
     if (!nameNode || !/^[\p{L}\p{N}@][\p{L}\p{N}._+@'-]{1,79}$/u.test(name)) continue;
@@ -1474,14 +1462,21 @@ export function readVisibleAccountIdentity(
   return identity.userId || identity.username || identity.email ? identity : null;
 }
 
-function findVisibleUserIds(e, all = !1) {
-  let t = /(?<![A-Za-z])(?:用户\s*ID|User\s*ID|UID)\s*[:：#]?\s*(\d{1,12})\b/gi,
-    n = new Set();
-  for (let r of e.matchAll(t)) {
-    let t = r[1];
-    if (!t) continue;
-    let i = e.slice(Math.max(0, (r.index ?? 0) - 14), r.index ?? 0);
-    identityPatterns.excludedText.test(i) || n.add(t);
+function collectVisibleUserIds(identityText, includeAll = !1) {
+  let userIdPattern = /(?<![A-Za-z])(?:用户\s*ID|User\s*ID|UID)\s*[:：#]?\s*(\d{1,12})\b/gi,
+    visibleUserIds = new Set();
+  for (let regexMatch of identityText.matchAll(userIdPattern)) {
+    let userId = regexMatch[1];
+    if (!userId) continue;
+    let precedingLabelText = identityText.slice(
+      Math.max(0, (regexMatch.index ?? 0) - 14),
+      regexMatch.index ?? 0,
+    );
+    identityPatterns.excludedText.test(precedingLabelText) || visibleUserIds.add(userId);
   }
-  return all ? [...n] : n.size === 1 ? [...n][0] : void 0;
+  return includeAll
+    ? [...visibleUserIds]
+    : visibleUserIds.size === 1
+      ? [...visibleUserIds][0]
+      : void 0;
 }

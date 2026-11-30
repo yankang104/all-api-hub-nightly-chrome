@@ -16,7 +16,6 @@ import {
 import { LoginStateResolver, classifyLoginState, loginStateLog } from '../../shared/login-state.js';
 import { readSiteLoginEvidence, withSiteIdentityRecipe } from '../../shared/site-login-recipes.js';
 
-/** 签到执行内容逻辑：登录、身份闸门、工作流回放、签到确认和任务进度。  */
 export function createCheckinAutoContent(__contentScope, sessionEvidence) {
   let identityResolver;
   const directLoginLabel =
@@ -1002,8 +1001,6 @@ export function createCheckinAutoContent(__contentScope, sessionEvidence) {
       o = e.checkin?.alreadyText?.length ? e.checkin.alreadyText : __contentScope.F,
       s = await (0, __contentScope.Yt)(a, o, t, r, i);
     if (s.closed === 0 && n) {
-      // A rendered login/business page can continue promptly. Every actual
-      // click still checks and clears any overlay that appears afterwards.
       let appearanceBudget =
           (0, __contentScope.On)(e) || (0, __contentScope.ar)(e)
             ? Math.min(250, __contentScope.Tt)
@@ -1185,8 +1182,7 @@ export function createCheckinAutoContent(__contentScope, sessionEvidence) {
       !__contentScope.nn.test(r)
     )
       return !1;
-    // A profile's editable email/username is not a login form. Username-only
-    // login steps also need a login route, heading, or an actual sign-in action.
+
     const region = n.form ?? n.closest?.(`form, [role="dialog"], main, section`) ?? document,
       heading = region.querySelector?.(`h1, h2, h3, [role="heading"]`),
       title = heading?.innerText ?? heading?.textContent ?? ``,
@@ -2407,8 +2403,7 @@ export function createCheckinAutoContent(__contentScope, sessionEvidence) {
     for (; Date.now() < i;) {
       if (location.href !== r)
         return (t.push(`已离开登录页，等待授权流程返回本站(${location.pathname})`), !0);
-      // A popup may finish OAuth without changing the opener's URL. Continue
-      // verification in this content run instead of waiting for a navigation event.
+
       if ((0, __contentScope.ar)(e)) return !1;
       const page = (0, __contentScope.readLoginSnapshot)(e);
       if (
@@ -2817,8 +2812,7 @@ export function createCheckinAutoContent(__contentScope, sessionEvidence) {
 
   function Ti(e, t) {
     let n = t ? [t] : [`localStorage`, `sessionStorage`];
-    // Orevx restores the first complete auth bundle in one storage area. A
-    // stale local token must not hide the current sessionStorage login.
+
     if (!t && e === `auth-token` && location.origin === `https://orevx.ai`)
       for (const areaName of n)
         try {
@@ -3099,8 +3093,7 @@ export function createCheckinAutoContent(__contentScope, sessionEvidence) {
         (0, __contentScope.Oi)(selected, source, explicitToken, readOptions),
       transportHints: __contentScope.identityProbeHints,
     });
-    // Per-read transport options must not leak into the next account's call.
-    // The shared resolver remembers read locations, never identities or credentials.
+
     const deadline = Date.now() + (options.timeoutMs ?? 4000),
       reader = Object.create(identityResolver);
     reader.readExternal = (selected, source, explicitToken) =>
@@ -7281,7 +7274,7 @@ export function createCheckinAutoContent(__contentScope, sessionEvidence) {
     if (github && account.githubUsername && account.githubPassword) return choose(github);
     if (native) return { ...native, loginEntry: nativeEntry };
     if (options.length === 1) return choose(options[0]);
-    // Existing automatic accounts must not silently choose among different providers.
+
     return null;
   }
 
@@ -7652,8 +7645,6 @@ export function createCheckinAutoContent(__contentScope, sessionEvidence) {
       return !!g() || !!m || !!h;
     }
     function canProbeLoginIdentityPage() {
-      // Leaving the login route permits a read-only identity probe, but is
-      // still insufficient to declare OAuth successful.
       return ![`oauth`, `github`, `passkey`].includes(r) || (0, __contentScope.rr)(e.site);
     }
     async function enterIdentityPage(
@@ -8108,9 +8099,7 @@ export function createCheckinAutoContent(__contentScope, sessionEvidence) {
         });
       };
       if (await o()) return !0;
-      // Some learned sites expose their only current-account evidence on a
-      // separate profile page. Visit that read-only page and resume verification
-      // there; the navigation itself is never accepted as login success.
+
       if (
         lastLoginState &&
         shouldProbeLoginIdentity(lastLoginState) &&
@@ -8359,8 +8348,6 @@ export function createCheckinAutoContent(__contentScope, sessionEvidence) {
       if (r.status === `interrupted`) return r.terminal ? C(r.message) : null;
       if (r.status === `navigate`) {
         let i = ve(r.url),
-          // Navigation attempts before an account switch belong to the old
-          // login session. Keep the logs, but reset every route budget together.
           a = Math.max((0, __contentScope.oh)(n, __contentScope.Zm), (0, __contentScope.ch)(n)),
           routeSteps = n.slice(a + 1),
           o = (0, __contentScope.ah)(routeSteps),
@@ -8732,7 +8719,7 @@ export function createCheckinAutoContent(__contentScope, sessionEvidence) {
       let u = (0, __contentScope.of)(i, _),
         d = (0, __contentScope.cf)(i),
         f = (0, __contentScope.lh)(n) || identityConfirmedThisRun;
-      // 站内入口只负责打开资料页；有入口时，等进入后再核对身份，签到动作仍在核对之后。
+
       if (!c && !o && !identityConfirmedThisRun) {
         const { evidence, verdict } = await ke();
         if (await enterIdentityPage(evidence, verdict, `checkin`)) return null;
@@ -9083,9 +9070,7 @@ export function createCheckinAutoContent(__contentScope, sessionEvidence) {
               return C(`当前页面尚未显示站内账密或第三方登录入口，请确认本站登录页能够正常打开`);
             }
           }
-          // Announcements, SPA rendering or a completed popup may change the
-          // session while login options are being prepared. Recheck before
-          // looking for a provider button or filling any credentials.
+
           await (0, __contentScope.U)(e.site, S, { waitForAppear: !0 });
           const beforeLoginState = await readCurrentLoginState(2500);
           if (beforeLoginState.status === `authenticated`) {

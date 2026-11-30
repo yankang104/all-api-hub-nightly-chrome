@@ -116,7 +116,6 @@ function checkRoot(root) {
 
   function reference(value, from, extensionRoot = false) {
     if (!value || /^(?:[a-z][a-z\d+.-]*:|\/\/|#)/i.test(value)) return null;
-    // Chrome favicon API 提供的虚拟资源，由浏览器生成，不是扩展内的文件。
     if (extensionRoot && /^\/?_favicon\/?$/.test(value)) return null;
     referenceCount++;
     const clean = value.split(/[?#]/)[0];
@@ -209,7 +208,6 @@ function checkRoot(root) {
         }
       } else if (node.type === 'NewExpression' && node.callee.type === 'Identifier') {
         if (['Worker', 'SharedWorker'].includes(node.callee.name)) {
-          // 当前扩展使用 chrome.runtime.getURL()；内层调用由 getURL 分支检查。
           reference(staticString(node.arguments[0]), filename);
         } else if (
           node.callee.name === 'URL' &&

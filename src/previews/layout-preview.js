@@ -1,6 +1,3 @@
-/**
- * 页面外壳预览：使用演示数据展示页面框架和各功能视图。
- */
 import { A as e, O as t, j as n, k as r } from '../vendor/react-dom-and-shared-icons.js';
 import { i, n as a, r as o, t as s } from '../shared/ui-components.js';
 var c = r(),
@@ -16,7 +13,7 @@ var c = r(),
 (p.set(`demo-1`, _(16092350)), p.set(`demo-2`, _(2660500)));
 var v = (e) => p.get(e),
   y = { version: `0.2.2-preview`, running: 1, attention: 1, total: 9, done: 6 };
-function b() {
+function LayoutPreviewApp() {
   let [e, t] = (0, l.useState)(`accounts`),
     [n, r] = (0, l.useState)(``),
     [c, p] = (0, l.useState)([]),
@@ -80,4 +77,4 @@ function b() {
 }
 var x = globalThis,
   S = x.__shellPreviewRoot ?? (0, c.createRoot)(document.getElementById(`root`));
-((x.__shellPreviewRoot = S), S.render((0, u.jsx)(b, {})));
+((x.__shellPreviewRoot = S), S.render((0, u.jsx)(LayoutPreviewApp, {})));

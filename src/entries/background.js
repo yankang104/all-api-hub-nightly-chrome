@@ -1,4 +1,3 @@
-/** 后台入口：连接功能模块、消息路由、启动初始化和跨模块变更编排。 */
 import {
   initializeBackgroundAccounts,
   handleAccountsMessage,
@@ -76,7 +75,7 @@ export async function handleEntryMessage(e, i) {
     case `MUTATE_APP`: {
       if (!Q(i)) return { ok: !1, error: `仅扩展管理页可以修改数据` };
       let t = await nh(e.mutation);
-      return (bgPlatformState.$(), t);
+      return (bgPlatformState.notifyStatusChanged(), t);
     }
   }
 }
@@ -106,7 +105,7 @@ export function initializeBackgroundEntry(step) {
     case 125: {
       Object.assign(bgEntryState.store, {
         async load() {
-          return bgPlatformState.R(async () => {
+          return bgPlatformState.withAppDataLock(async () => {
             let [e, n, i, a, o, s, c, l, u, d] = await Promise.all([
                 bgPlatformState.t.get(bgPlatformState.r.sites, []),
                 bgPlatformState.t.get(bgPlatformState.r.accounts, []),
@@ -169,7 +168,7 @@ export function initializeBackgroundEntry(step) {
     case 130: {
       Object.assign(bgEntryState.store, {
         deleteEntities(e, n) {
-          return bgPlatformState.R(async () => {
+          return bgPlatformState.withAppDataLock(async () => {
             let i = new Set(e),
               a = new Set(n),
               [o, s, c, l, u, d, f, p] = await Promise.all([

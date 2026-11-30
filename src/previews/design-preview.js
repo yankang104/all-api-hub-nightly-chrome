@@ -1,6 +1,3 @@
-/**
- * 界面设计预览：演示管理台布局、交互和学习步骤，不作为扩展正式入口。
- */
 import {
   A as e,
   C as t,
@@ -443,26 +440,26 @@ var Te = n(we),
     },
   ],
   ke = [`一`, `二`, `三`, `四`, `五`, `六`, `日`];
-function J({ title: e, subtitle: t, onClose: n, children: r, footer: i, wide: a = !1 }) {
+function ModalDialog({ title, subtitle, onClose, children, footer, wide = !1 }) {
   return (
     (0, G.useEffect)(() => {
       function e(e) {
-        e.key === `Escape` && n();
+        e.key === `Escape` && onClose();
       }
       return (
         window.addEventListener(`keydown`, e),
         () => window.removeEventListener(`keydown`, e)
       );
-    }, [n]),
+    }, [onClose]),
     (0, K.jsx)(`div`, {
       className: `modal-overlay`,
       role: `presentation`,
-      onClick: n,
+      onClick: onClose,
       children: (0, K.jsxs)(`div`, {
-        className: `modal-dialog${a ? ` wide` : ``}`,
+        className: `modal-dialog${wide ? ` wide` : ``}`,
         role: `dialog`,
         'aria-modal': `true`,
-        'aria-label': e,
+        'aria-label': title,
         onClick: (e) => e.stopPropagation(),
         children: [
           (0, K.jsxs)(`header`, {
@@ -471,38 +468,38 @@ function J({ title: e, subtitle: t, onClose: n, children: r, footer: i, wide: a 
               (0, K.jsxs)(`div`, {
                 className: `modal-heading`,
                 children: [
-                  (0, K.jsx)(`strong`, { children: e }),
-                  t && (0, K.jsx)(`span`, { children: t }),
+                  (0, K.jsx)(`strong`, { children: title }),
+                  subtitle && (0, K.jsx)(`span`, { children: subtitle }),
                 ],
               }),
               (0, K.jsx)(`button`, {
                 className: `modal-close`,
                 'aria-label': `关闭弹窗`,
-                onClick: n,
+                onClick: onClose,
                 children: (0, K.jsx)(b, { size: 16 }),
               }),
             ],
           }),
-          (0, K.jsx)(`div`, { className: `modal-body`, children: r }),
-          i && (0, K.jsx)(`footer`, { className: `modal-footer`, children: i }),
+          (0, K.jsx)(`div`, { className: `modal-body`, children: children }),
+          footer && (0, K.jsx)(`footer`, { className: `modal-footer`, children: footer }),
         ],
       }),
     })
   );
 }
-function Y({ label: e, hint: t, children: n }) {
+function FieldLabel({ label: label, hint: hint, children: children }) {
   return (0, K.jsxs)(`label`, {
     className: `field`,
     children: [
       (0, K.jsxs)(`span`, {
         className: `field-label`,
-        children: [e, t && (0, K.jsx)(`em`, { children: t })],
+        children: [label, hint && (0, K.jsx)(`em`, { children: hint })],
       }),
-      n,
+      children,
     ],
   });
 }
-function Ae({ sites: e, accounts: t, assignAccountId: n, onClose: r, onToast: i }) {
+function ProxyManagerDialog({ sites: e, accounts: t, assignAccountId: n, onClose: r, onToast: i }) {
   let [a, o] = (0, G.useState)(n ? `assign` : `exits`),
     [s, f] = (0, G.useState)(q),
     [p, g] = (0, G.useState)(``),
@@ -547,7 +544,7 @@ function Ae({ sites: e, accounts: t, assignAccountId: n, onClose: r, onToast: i 
     (f((e) => [...e, ...r]),
       i(r.length ? `${t}：导入 ${r.length} 个固定出口` : `${t}：没有新的出口`));
   }
-  return (0, K.jsxs)(J, {
+  return (0, K.jsxs)(ModalDialog, {
     title: `代理管理`,
     subtitle: `固定出口按账号绑定，避免同一账号在不同地区登录触发风控`,
     wide: !0,
@@ -1008,12 +1005,17 @@ function Ae({ sites: e, accounts: t, assignAccountId: n, onClose: r, onToast: i 
     ],
   });
 }
-function je({ sites: e, onClose: t, onSaved: n, onToast: r }) {
+function ScheduledCheckinDialog({
+  sites: sites,
+  onClose: onClose,
+  onSaved: onSaved,
+  onToast: onToast,
+}) {
   let [i, a] = (0, G.useState)(!0),
     [s, c] = (0, G.useState)(`08:30`),
     [l, u] = (0, G.useState)([0, 1, 2, 3, 4, 5, 6]),
-    [d, f] = (0, G.useState)(() => e.flatMap((e) => e.accounts.map((e) => e.id))),
-    p = e.reduce((e, t) => e + t.accounts.length, 0),
+    [d, f] = (0, G.useState)(() => sites.flatMap((e) => e.accounts.map((e) => e.id))),
+    p = sites.reduce((e, t) => e + t.accounts.length, 0),
     m = l.length > 0 && /^\d{2}:\d{2}$/.test(s) && d.length > 0,
     g = d.length === p ? `全部账号 (${p})` : `已选 ${d.length}/${p} 个账号`;
   function _() {
@@ -1028,22 +1030,24 @@ function je({ sites: e, onClose: t, onSaved: n, onToast: r }) {
   function v(e) {
     f((t) => (t.includes(e) ? t.filter((t) => t !== e) : [...t, e]));
   }
-  return (0, K.jsxs)(J, {
+  return (0, K.jsxs)(ModalDialog, {
     title: `定时签到`,
     wide: !0,
-    onClose: t,
+    onClose: onClose,
     footer: (0, K.jsxs)(K.Fragment, {
       children: [
         (0, K.jsx)(`span`, {
           className: `modal-footer-note`,
           children: i && m ? `${_()} · ${g}` : `未启用`,
         }),
-        (0, K.jsx)(`button`, { className: `modal-button`, onClick: t, children: `取消` }),
+        (0, K.jsx)(`button`, { className: `modal-button`, onClick: onClose, children: `取消` }),
         (0, K.jsxs)(`button`, {
           className: `modal-button primary`,
           disabled: !m,
           onClick: () => {
-            (n(i ? _() : `未启用`), r(i ? `定时签到已保存：${_()} · ${g}` : `已关闭定时签到`), t());
+            (onSaved(i ? _() : `未启用`),
+              onToast(i ? `定时签到已保存：${_()} · ${g}` : `已关闭定时签到`),
+              onClose());
           },
           children: [(0, K.jsx)(o, { size: 13 }), `保存计划`],
         }),
@@ -1076,7 +1080,7 @@ function je({ sites: e, onClose: t, onSaved: n, onToast: r }) {
       (0, K.jsxs)(`div`, {
         className: `form-grid`,
         children: [
-          (0, K.jsx)(Y, {
+          (0, K.jsx)(FieldLabel, {
             label: `执行时间`,
             children: (0, K.jsx)(`input`, {
               className: `input`,
@@ -1086,7 +1090,7 @@ function je({ sites: e, onClose: t, onSaved: n, onToast: r }) {
               onChange: (e) => c(e.target.value),
             }),
           }),
-          (0, K.jsx)(Y, {
+          (0, K.jsx)(FieldLabel, {
             label: `执行日`,
             hint: `至少一天`,
             children: (0, K.jsx)(`div`, {
@@ -1125,7 +1129,7 @@ function je({ sites: e, onClose: t, onSaved: n, onToast: r }) {
                 children: [
                   (0, K.jsxs)(`button`, {
                     className: `link-button`,
-                    onClick: () => f(e.flatMap((e) => e.accounts.map((e) => e.id))),
+                    onClick: () => f(sites.flatMap((e) => e.accounts.map((e) => e.id))),
                     children: [(0, K.jsx)(k, { size: 12 }), `全选`],
                   }),
                   (0, K.jsx)(`button`, {
@@ -1139,7 +1143,7 @@ function je({ sites: e, onClose: t, onSaved: n, onToast: r }) {
           }),
           (0, K.jsx)(`div`, {
             className: `account-picker`,
-            children: e.map((e) => {
+            children: sites.map((e) => {
               let t = e.accounts.map((e) => e.id),
                 n = t.every((e) => d.includes(e)),
                 r = !n && t.some((e) => d.includes(e));
@@ -1216,7 +1220,7 @@ function Me({ mode: e, site: t, proxies: n, onClose: r, onSave: i }) {
       proxy: t?.proxy ?? ``,
     }),
     c = a.name.trim().length > 0 && a.domain.trim().length > 0;
-  return (0, K.jsxs)(J, {
+  return (0, K.jsxs)(ModalDialog, {
     title: e === `new` ? `添加站点` : `编辑站点 · ${t?.name ?? ``}`,
     subtitle: `站点地址决定适配家族；不确定时先选自动识别，签到流程可以后续学习`,
     wide: !0,
@@ -1240,7 +1244,7 @@ function Me({ mode: e, site: t, proxies: n, onClose: r, onSave: i }) {
       (0, K.jsxs)(`div`, {
         className: `form-grid`,
         children: [
-          (0, K.jsx)(Y, {
+          (0, K.jsx)(FieldLabel, {
             label: `站点名称`,
             children: (0, K.jsx)(`input`, {
               className: `input`,
@@ -1250,7 +1254,7 @@ function Me({ mode: e, site: t, proxies: n, onClose: r, onSave: i }) {
               placeholder: `例如 AnyRouter`,
             }),
           }),
-          (0, K.jsx)(Y, {
+          (0, K.jsx)(FieldLabel, {
             label: `站点地址`,
             children: (0, K.jsx)(`input`, {
               className: `input`,
@@ -1260,7 +1264,7 @@ function Me({ mode: e, site: t, proxies: n, onClose: r, onSave: i }) {
               placeholder: `anyrouter.top 或完整登录页地址`,
             }),
           }),
-          (0, K.jsx)(Y, {
+          (0, K.jsx)(FieldLabel, {
             label: `签到方式`,
             children: (0, K.jsx)(`select`, {
               className: `input`,
@@ -1272,7 +1276,7 @@ function Me({ mode: e, site: t, proxies: n, onClose: r, onSave: i }) {
               ),
             }),
           }),
-          (0, K.jsx)(Y, {
+          (0, K.jsx)(FieldLabel, {
             label: `站点代理`,
             hint: `留空则跟随全局`,
             children: (0, K.jsxs)(`select`, {
@@ -1288,7 +1292,7 @@ function Me({ mode: e, site: t, proxies: n, onClose: r, onSave: i }) {
           }),
         ],
       }),
-      (0, K.jsx)(Y, {
+      (0, K.jsx)(FieldLabel, {
         label: `执行流程说明`,
         hint: `展示在站点卡片上`,
         children: (0, K.jsx)(`textarea`, {
@@ -1319,7 +1323,7 @@ function Ne({ mode: e, site: t, account: n, proxies: r, onClose: i, onSave: a })
       note: n?.note ?? ``,
     }),
     l = s.name.trim().length > 0;
-  return (0, K.jsxs)(J, {
+  return (0, K.jsxs)(ModalDialog, {
     title: e === `new` ? `添加账号 · ${t.name}` : `编辑账号 · ${n?.name ?? ``}`,
     subtitle: `账号密码存放在扩展本地存储，预览页不会读取或写入任何凭据`,
     onClose: i,
@@ -1342,7 +1346,7 @@ function Ne({ mode: e, site: t, account: n, proxies: r, onClose: i, onSave: a })
       (0, K.jsxs)(`div`, {
         className: `form-grid`,
         children: [
-          (0, K.jsx)(Y, {
+          (0, K.jsx)(FieldLabel, {
             label: `账号名称`,
             children: (0, K.jsx)(`input`, {
               className: `input`,
@@ -1352,7 +1356,7 @@ function Ne({ mode: e, site: t, account: n, proxies: r, onClose: i, onSave: a })
               placeholder: `用于区分多个账号，例如 主账号`,
             }),
           }),
-          (0, K.jsx)(Y, {
+          (0, K.jsx)(FieldLabel, {
             label: `标签`,
             hint: `可留空`,
             children: (0, K.jsx)(`input`, {
@@ -1365,7 +1369,7 @@ function Ne({ mode: e, site: t, account: n, proxies: r, onClose: i, onSave: a })
           }),
         ],
       }),
-      (0, K.jsx)(Y, {
+      (0, K.jsx)(FieldLabel, {
         label: `账号代理`,
         hint: `固定出口可避免异地登录风控`,
         children: (0, K.jsxs)(`select`, {
@@ -1379,7 +1383,7 @@ function Ne({ mode: e, site: t, account: n, proxies: r, onClose: i, onSave: a })
           ],
         }),
       }),
-      (0, K.jsx)(Y, {
+      (0, K.jsx)(FieldLabel, {
         label: `备注`,
         hint: `会显示在账号行；余额失败原因也写在这里`,
         children: (0, K.jsx)(`textarea`, {
@@ -1404,7 +1408,7 @@ function Pe({ siteCount: e, accountCount: t, onClose: n, onToast: r }) {
 `,
       )
       .filter((e) => e.trim().length > 0);
-  return (0, K.jsxs)(J, {
+  return (0, K.jsxs)(ModalDialog, {
     title: `备份与迁移`,
     subtitle: `备份包含站点、账号、代理与学习流程，不含明文密码`,
     wide: !0,
@@ -1571,7 +1575,7 @@ function Fe({ sites: e, onClose: t, onToast: n }) {
       .map((e) => e.trim())
       .filter(Boolean),
     o = a.filter((e) => e.includes(`----`) || e.includes(`,`) || e.includes(`	`));
-  return (0, K.jsxs)(J, {
+  return (0, K.jsxs)(ModalDialog, {
     title: `导入账号`,
     subtitle: `每行一个账号，格式：站点域名,账号,密码 或 域名----账号----密码`,
     wide: !0,
@@ -1653,7 +1657,7 @@ function Ie({ onClose: e, onToast: n }) {
       { id: `b4`, name: `其他中转站`, url: `https://example-relay.dev/signin` },
     ],
     [i, a] = (0, G.useState)([`b1`, `b2`]);
-  return (0, K.jsxs)(J, {
+  return (0, K.jsxs)(ModalDialog, {
     title: `从书签导入`,
     subtitle: `只读取书签标题和地址生成站点，不读取书签里的其他内容`,
     onClose: e,
@@ -1728,7 +1732,7 @@ function Le({
 }) {
   let u = e.accounts.filter((e) => e.status === `attention`),
     d = e.accounts.filter((e) => e.balance == null);
-  return (0, K.jsxs)(J, {
+  return (0, K.jsxs)(ModalDialog, {
     title: `${e.name} · 站点信息`,
     subtitle: e.domain,
     onClose: n,
@@ -1855,7 +1859,7 @@ function Re({
   onConfirm: a,
   onCancel: o,
 }) {
-  return (0, K.jsx)(J, {
+  return (0, K.jsx)(ModalDialog, {
     title: e,
     onClose: o,
     footer: (0, K.jsxs)(K.Fragment, {
@@ -3909,7 +3913,7 @@ function $() {
         ],
       }),
       B?.kind === `proxy` &&
-        (0, K.jsx)(Ae, {
+        (0, K.jsx)(ProxyManagerDialog, {
           sites: e,
           accounts: H,
           assignAccountId: B.assignAccountId,
@@ -3917,7 +3921,12 @@ function $() {
           onToast: $,
         }),
       B?.kind === `schedule` &&
-        (0, K.jsx)(je, { sites: e, onClose: () => V(null), onSaved: ve, onToast: $ }),
+        (0, K.jsx)(ScheduledCheckinDialog, {
+          sites: e,
+          onClose: () => V(null),
+          onSaved: ve,
+          onToast: $,
+        }),
       B?.kind === `backup` &&
         (0, K.jsx)(Pe, {
           siteCount: e.length,

@@ -1,4 +1,3 @@
-/** 站点管理后台：内置适配、配置校验、站点保存与学习流程配置。 */
 import { bgAccountsState } from '../accounts/service.js';
 import { bgCheckinState } from '../checkin/service.js';
 import { bgProxiesState } from '../proxies/service.js';
@@ -376,7 +375,6 @@ function wa(e) {
           }
         : e.checkin;
   const identitySource = { ...bgSitesState.f.identitySource, ...e.identitySource };
-  // 只迁移旧版自动预设；自定义地址或已学习的字段映射继续保留。
   if (
     e.identitySource?.endpoint === `/api/user/self` &&
     e.identitySource.storageKey === `user` &&
@@ -1556,7 +1554,7 @@ function readSavedLoginDiscovery(site, urlKey) {
 }
 
 async function saveLoginDiscovery(siteId, loginUrl, urlKey, result) {
-  return bgPlatformState.R(async () => {
+  return bgPlatformState.withAppDataLock(async () => {
     const sites = await bgPlatformState.t.get(bgPlatformState.r.sites, []),
       removed = await bgPlatformState.t.get(bgPlatformState.r.removedBuiltinSiteIds, []),
       latest = bgSitesState.Y(siteId, sites);
@@ -1600,7 +1598,7 @@ async function saveLoginDiscovery(siteId, loginUrl, urlKey, result) {
     if (index >= 0) updatedSites[index] = { ...sites[index], loginDiscovery };
     else updatedSites.push({ ...latest, loginDiscovery });
     await bgPlatformState.t.set(bgPlatformState.r.sites, updatedSites);
-    bgPlatformState.$();
+    bgPlatformState.notifyStatusChanged();
     return {
       ...readSavedLoginDiscovery({ ...latest, loginDiscovery }, urlKey),
       source: keepPrevious ? `saved` : `page`,
@@ -2635,7 +2633,7 @@ export function initializeBackgroundSites(step) {
             selectors: [`#email + *, input#email`],
             endpoint: {
               path: `/api/v1/auth/me`,
-              match: (e) => bgPlatformState.l(e) && typeof e.code == `string`,
+              match: (e) => bgPlatformState.isObjectRecord(e) && typeof e.code == `string`,
             },
           },
           preset: {
@@ -2671,7 +2669,7 @@ export function initializeBackgroundSites(step) {
             selectors: [`.semi-modal-close`, `.semi-button`, `#username`],
             endpoint: {
               path: `/api/user/self`,
-              match: (e) => bgPlatformState.l(e) && e.success === !1,
+              match: (e) => bgPlatformState.isObjectRecord(e) && e.success === !1,
             },
           },
           preset: {
@@ -2792,7 +2790,7 @@ export function initializeBackgroundSites(step) {
     case 126: {
       Object.assign(bgSitesState.store, {
         async moveSite(e, n, i) {
-          return bgPlatformState.R(async () => {
+          return bgPlatformState.withAppDataLock(async () => {
             let a = await bgPlatformState.t.get(bgPlatformState.r.sites, []),
               o = bgSitesState.j.filter((e) => !a.some((t) => t.id === e.id)),
               s = [...a, ...o],
@@ -2825,7 +2823,7 @@ export function initializeBackgroundSites(step) {
     case 127: {
       Object.assign(bgSitesState.store, {
         addSite(e) {
-          return bgPlatformState.R(async () => {
+          return bgPlatformState.withAppDataLock(async () => {
             bgCheckinState.Dt(e);
             let [n, i] = await Promise.all([
               bgPlatformState.t.get(bgPlatformState.r.sites, []),
@@ -2834,7 +2832,7 @@ export function initializeBackgroundSites(step) {
             (bgProxiesState.vo(e.proxyId, bgProxiesState.go(i)),
               await bgPlatformState.t.set(
                 bgPlatformState.r.sites,
-                n.concat({ ...e, id: bgPlatformState.Ti(`site`) }),
+                n.concat({ ...e, id: bgPlatformState.createPrefixedId(`site`) }),
               ));
           });
         },
@@ -2844,7 +2842,7 @@ export function initializeBackgroundSites(step) {
     case 128: {
       Object.assign(bgSitesState.store, {
         addSites(e, n, i = !1) {
-          return bgPlatformState.R(async () => {
+          return bgPlatformState.withAppDataLock(async () => {
             e.forEach(bgCheckinState.Dt);
             let [a, o] = await Promise.all([
                 bgPlatformState.t.get(bgPlatformState.r.sites, []),
@@ -2859,7 +2857,7 @@ export function initializeBackgroundSites(step) {
               !e ||
                 (!i && c.has(e)) ||
                 (t.proxyId && !s.has(t.proxyId)) ||
-                (c.add(e), l.push({ ...t, id: bgPlatformState.Ti(`site`) }));
+                (c.add(e), l.push({ ...t, id: bgPlatformState.createPrefixedId(`site`) }));
             }
             return (
               l.length && (await bgPlatformState.t.set(bgPlatformState.r.sites, a.concat(l))),
@@ -2873,7 +2871,7 @@ export function initializeBackgroundSites(step) {
     case 129: {
       Object.assign(bgSitesState.store, {
         updateSite(e, n) {
-          return bgPlatformState.R(async () => {
+          return bgPlatformState.withAppDataLock(async () => {
             let [i, a] = await Promise.all([
                 bgPlatformState.t.get(bgPlatformState.r.sites, []),
                 bgPlatformState.t.get(bgPlatformState.r.proxies, []),

@@ -1,9 +1,5 @@
 import { readIdentitySource } from './account-identity.js';
 
-/**
- * 从站点公开前端验证过的当前用户读取位置。只补齐位置，始终用当前页面的会话令牌。
- * 用户保存的接口配置优先；域名必须精确匹配，不能将令牌发往相似域名。
- */
 export function withSiteIdentityRecipe(site) {
   let origin;
   try {
@@ -23,16 +19,12 @@ export function withSiteIdentityRecipe(site) {
       tokenHeader: source.tokenHeader ?? 'Authorization',
       tokenPrefix: source.tokenPrefix ?? 'Bearer ',
       pagePath: source.pagePath ?? '/user/profile',
-      // An absent/blank endpoint is a request to use the validated current-user location.
+
       endpoint: 'https://server.orevx.ai/api/user/me',
     },
   };
 }
 
-/**
- * Orevx 的账号菜单使用 TreeGrid 菜单行；折叠时仍保留可访问标签和操作键。
- * 这些证据只判断登录界面状态，不返回、更不绑定当前用户名或用户 ID。
- */
 export function readSiteLoginEvidence(site, document, location, isVisible) {
   let origin;
   try {

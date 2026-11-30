@@ -1,7 +1,5 @@
-/** src/modules/settings/view.js: 功能模块实现，保留发布版本的符号以便逐步恢复命名。 */
 import { createUiModuleRuntime, createUiScope, initializeUiScope } from '../../shared/ui-scope.js';
 
-// 打开方式、备份加解密与迁移匹配 — app published scope.
 export let BackupMigrationDialog,
   encryptBackup,
   decryptBackup,
@@ -38,554 +36,699 @@ export const appRuntime = createUiModuleRuntime({
     'Xl',
     'Zl',
   ],
-  publish(name, value) {
-    switch (name) {
+  publish(bindingName, bindingValue) {
+    switch (bindingName) {
       case 'Ks':
-        BackupMigrationDialog = value;
+        BackupMigrationDialog = bindingValue;
         break;
       case 'Is':
-        encryptBackup = value;
+        encryptBackup = bindingValue;
         break;
       case 'Ls':
-        decryptBackup = value;
+        decryptBackup = bindingValue;
         break;
       case 'zs':
-        createBackupPayload = value;
+        createBackupPayload = bindingValue;
         break;
       case 'Vs':
-        validateBackupPayload = value;
+        validateBackupPayload = bindingValue;
         break;
       case 'Zl':
-        LaunchModeSettings = value;
+        LaunchModeSettings = bindingValue;
         break;
     }
   },
   register(scope) {
-    scope.wn = async function wn(e, t, n) {
-      let r = n ?? chrome.windows.WINDOW_ID_CURRENT;
-      if (e === `sidepanel`) {
-        if (t === `sidepanel`) return { optionsOpened: !1, sidePanelClosed: !0 };
+    scope.wn = async function wn(requestedLaunchMode, currentSurface, targetWindowId) {
+      let windowId = targetWindowId ?? chrome.windows.WINDOW_ID_CURRENT;
+      if (requestedLaunchMode === `sidepanel`) {
+        if (currentSurface === `sidepanel`) return { optionsOpened: !1, sidePanelClosed: !0 };
         if (typeof chrome.sidePanel?.open != `function`)
           throw Error(`当前 Chrome 不支持直接打开侧边栏，请点击扩展图标打开`);
         return (
-          await chrome.sidePanel.open({ windowId: r }),
+          await chrome.sidePanel.open({ windowId: windowId }),
           { optionsOpened: !1, sidePanelClosed: !0 }
         );
       }
-      let i = !1;
+      let optionsOpened = !1;
       if (
-        (t === `sidepanel` && (await chrome.runtime.openOptionsPage(), (i = !0)),
+        (currentSurface === `sidepanel` &&
+          (await chrome.runtime.openOptionsPage(), (optionsOpened = !0)),
         typeof chrome.sidePanel?.close != `function`)
       )
-        return { optionsOpened: i, sidePanelClosed: t !== `sidepanel` };
+        return { optionsOpened: optionsOpened, sidePanelClosed: currentSurface !== `sidepanel` };
       try {
         return (
-          await chrome.sidePanel.close({ windowId: r }),
-          { optionsOpened: i, sidePanelClosed: !0 }
+          await chrome.sidePanel.close({ windowId: windowId }),
+          { optionsOpened: optionsOpened, sidePanelClosed: !0 }
         );
       } catch {
-        return { optionsOpened: i, sidePanelClosed: t !== `sidepanel` };
+        return { optionsOpened: optionsOpened, sidePanelClosed: currentSurface !== `sidepanel` };
       }
     };
-    scope.js = function js(e) {
-      let t = ``,
-        n = 32768;
-      for (let r = 0; r < e.length; r += n) t += String.fromCharCode(...e.subarray(r, r + n));
-      return btoa(t);
+    scope.js = function js(bytes) {
+      let binaryString = ``,
+        chunkSize = 32768;
+      for (let byteOffset = 0; byteOffset < bytes.length; byteOffset += chunkSize)
+        binaryString += String.fromCharCode(...bytes.subarray(byteOffset, byteOffset + chunkSize));
+      return btoa(binaryString);
     };
-    scope.Ms = function Ms(e) {
-      let t = atob(e),
-        n = new Uint8Array(t.length);
-      for (let e = 0; e < t.length; e += 1) n[e] = t.charCodeAt(e);
-      return n;
+    scope.Ms = function Ms(encodedBytes) {
+      let binaryString = atob(encodedBytes),
+        bytes = new Uint8Array(binaryString.length);
+      for (let byteIndex = 0; byteIndex < binaryString.length; byteIndex += 1)
+        bytes[byteIndex] = binaryString.charCodeAt(byteIndex);
+      return bytes;
     };
-    scope.Ns = async function Ns(e, t, n) {
-      let r = await crypto.subtle.importKey(`raw`, new TextEncoder().encode(e), `PBKDF2`, !1, [
-        `deriveKey`,
-      ]);
+    scope.Ns = async function Ns(passphrase, salt, iterations) {
+      let passphraseKey = await crypto.subtle.importKey(
+        `raw`,
+        new TextEncoder().encode(passphrase),
+        `PBKDF2`,
+        !1,
+        [`deriveKey`],
+      );
       return crypto.subtle.deriveKey(
-        { name: `PBKDF2`, salt: t, iterations: n, hash: `SHA-256` },
-        r,
+        { name: `PBKDF2`, salt: salt, iterations: iterations, hash: `SHA-256` },
+        passphraseKey,
         { name: `AES-GCM`, length: 256 },
         !1,
         [`encrypt`, `decrypt`],
       );
     };
-    scope.Ps = function Ps(e) {
-      return typeof e == `number` && Number.isInteger(e) && e >= scope.Ds && e <= scope.Es;
-    };
-    scope.Fs = function Fs(e) {
-      if (typeof e != `object` || !e) return !1;
-      let t = e;
+    scope.Ps = function Ps(iterations) {
       return (
-        t.encrypted === !0 &&
-        t.cipher === `AES-GCM` &&
-        typeof t.iv == `string` &&
-        typeof t.payload == `string` &&
-        typeof t.kdf == `object` &&
-        t.kdf !== null &&
-        t.kdf.algo === `PBKDF2-SHA256` &&
-        (0, scope.Ps)(t.kdf.iterations) &&
-        typeof t.kdf.salt == `string`
+        typeof iterations == `number` &&
+        Number.isInteger(iterations) &&
+        iterations >= scope.Ds &&
+        iterations <= scope.Es
       );
     };
-    scope.Is = async function Is(e, t, n) {
-      if (!t) throw Error(`导出口令不能为空`);
-      let r = crypto.getRandomValues(new Uint8Array(scope.Os)),
-        i = crypto.getRandomValues(new Uint8Array(scope.ks)),
-        a = await (0, scope.Ns)(t, r, scope.Ts),
-        o = await crypto.subtle.encrypt({ name: `AES-GCM`, iv: i }, a, new TextEncoder().encode(e));
+    scope.Fs = function Fs(candidate) {
+      if (typeof candidate != `object` || !candidate) return !1;
+      let encryptedBackup = candidate;
+      return (
+        encryptedBackup.encrypted === !0 &&
+        encryptedBackup.cipher === `AES-GCM` &&
+        typeof encryptedBackup.iv == `string` &&
+        typeof encryptedBackup.payload == `string` &&
+        typeof encryptedBackup.kdf == `object` &&
+        encryptedBackup.kdf !== null &&
+        encryptedBackup.kdf.algo === `PBKDF2-SHA256` &&
+        (0, scope.Ps)(encryptedBackup.kdf.iterations) &&
+        typeof encryptedBackup.kdf.salt == `string`
+      );
+    };
+    scope.Is = async function Is(serializedBackup, passphrase, exportMetadata) {
+      if (!passphrase) throw Error(`导出口令不能为空`);
+      let salt = crypto.getRandomValues(new Uint8Array(scope.Os)),
+        initializationVector = crypto.getRandomValues(new Uint8Array(scope.ks)),
+        encryptionKey = await (0, scope.Ns)(passphrase, salt, scope.Ts),
+        encryptedBytes = await crypto.subtle.encrypt(
+          { name: `AES-GCM`, iv: initializationVector },
+          encryptionKey,
+          new TextEncoder().encode(serializedBackup),
+        );
       return {
         format: scope.As,
-        exportedAt: n.exportedAt,
-        ...(n.extensionVersion ? { extensionVersion: n.extensionVersion } : {}),
+        exportedAt: exportMetadata.exportedAt,
+        ...(exportMetadata.extensionVersion
+          ? { extensionVersion: exportMetadata.extensionVersion }
+          : {}),
         encrypted: !0,
-        kdf: { algo: `PBKDF2-SHA256`, iterations: scope.Ts, salt: (0, scope.js)(r) },
+        kdf: { algo: `PBKDF2-SHA256`, iterations: scope.Ts, salt: (0, scope.js)(salt) },
         cipher: `AES-GCM`,
-        iv: (0, scope.js)(i),
-        payload: (0, scope.js)(new Uint8Array(o)),
+        iv: (0, scope.js)(initializationVector),
+        payload: (0, scope.js)(new Uint8Array(encryptedBytes)),
       };
     };
-    scope.Ls = async function Ls(e, t) {
-      if (!t) throw Error(`请输入导出时设置的口令`);
-      if (!(0, scope.Ps)(e.kdf.iterations))
+    scope.Ls = async function Ls(encryptedBackup, passphrase) {
+      if (!passphrase) throw Error(`请输入导出时设置的口令`);
+      if (!(0, scope.Ps)(encryptedBackup.kdf.iterations))
         throw Error(`备份文件参数超出安全范围，可能不是本插件导出的文件或已被篡改`);
-      let n = e.kdf.iterations,
-        r,
-        i,
-        a;
+      let iterations = encryptedBackup.kdf.iterations,
+        salt,
+        initializationVector,
+        encryptedBytes;
       try {
-        ((r = (0, scope.Ms)(e.kdf.salt)),
-          (i = (0, scope.Ms)(e.iv)),
-          (a = (0, scope.Ms)(e.payload)));
+        ((salt = (0, scope.Ms)(encryptedBackup.kdf.salt)),
+          (initializationVector = (0, scope.Ms)(encryptedBackup.iv)),
+          (encryptedBytes = (0, scope.Ms)(encryptedBackup.payload)));
       } catch {
         throw Error(`备份文件的加密字段不是有效的 base64，文件可能已损坏`);
       }
-      let o = await (0, scope.Ns)(t, r, n),
-        s;
+      let encryptionKey = await (0, scope.Ns)(passphrase, salt, iterations),
+        decryptedBytes;
       try {
-        s = await crypto.subtle.decrypt({ name: `AES-GCM`, iv: i }, o, a);
+        decryptedBytes = await crypto.subtle.decrypt(
+          { name: `AES-GCM`, iv: initializationVector },
+          encryptionKey,
+          encryptedBytes,
+        );
       } catch {
         throw Error(`解密失败：口令不正确，或备份文件已损坏`);
       }
-      return new TextDecoder().decode(s);
+      return new TextDecoder().decode(decryptedBytes);
     };
-    scope.Rs = function Rs(e, t, n, r) {
+    scope.Rs = function Rs(account, siteLoginUrl, backupSiteKey, proxyNamesById) {
       let {
-          id: i,
-          siteId: a,
-          migrationSourceId: o,
-          proxyId: s,
-          identity: c,
-          customProxy: l,
-          ...u
-        } = e,
-        d = c ? { ...c } : void 0;
-      d && delete d.session;
-      let f = s ? r.get(s) : void 0;
+          id: accountId,
+          siteId: siteId,
+          migrationSourceId: migrationSourceId,
+          proxyId: proxyId,
+          identity: identity,
+          customProxy: customProxy,
+          ...accountFields
+        } = account,
+        backupIdentity = identity ? { ...identity } : void 0;
+      backupIdentity && delete backupIdentity.session;
+      let proxyName = proxyId ? proxyNamesById.get(proxyId) : void 0;
       return {
-        ...u,
-        backupAccountKey: o ?? e.id,
-        backupSiteKey: n,
-        siteLoginUrl: t,
-        ...(f ? { proxyName: f } : {}),
-        ...(l ? { customProxy: { ...l, password: void 0 } } : {}),
-        ...(d && Object.keys(d).length > 0 ? { identity: d } : {}),
+        ...accountFields,
+        backupAccountKey: migrationSourceId ?? account.id,
+        backupSiteKey: backupSiteKey,
+        siteLoginUrl: siteLoginUrl,
+        ...(proxyName ? { proxyName: proxyName } : {}),
+        ...(customProxy ? { customProxy: { ...customProxy, password: void 0 } } : {}),
+        ...(backupIdentity && Object.keys(backupIdentity).length > 0
+          ? { identity: backupIdentity }
+          : {}),
       };
     };
-    scope.zs = function zs(e, t, n = [], r = [], i) {
-      let a = new Map(e.map((e) => [e.id, e])),
-        o = new Map(n.map((e) => [e.id, e.name])),
-        s = e.map((e) => {
-          let { id: t, migrationSourceId: n, proxyId: r, ...i } = e,
-            a = r ? o.get(r) : void 0;
-          return { ...i, backupSiteKey: n ?? e.id, ...(a ? { proxyName: a } : {}) };
+    scope.zs = function zs(sites, accounts, proxies = [], listenerPlan = [], subscriptionUrl) {
+      let sitesById = new Map(sites.map((site) => [site.id, site])),
+        proxyNamesById = new Map(proxies.map((proxy) => [proxy.id, proxy.name])),
+        backupSites = sites.map((site) => {
+          let {
+              id: siteId,
+              migrationSourceId: migrationSourceId,
+              proxyId: proxyId,
+              ...siteFields
+            } = site,
+            proxyName = proxyId ? proxyNamesById.get(proxyId) : void 0;
+          return {
+            ...siteFields,
+            backupSiteKey: migrationSourceId ?? site.id,
+            ...(proxyName ? { proxyName: proxyName } : {}),
+          };
         }),
-        c = [];
-      for (let e of t) {
-        let t = a.get(e.siteId);
-        t && c.push((0, scope.Rs)(e, t.loginUrl, t.migrationSourceId ?? t.id, o));
+        backupAccounts = [];
+      for (let account of accounts) {
+        let site = sitesById.get(account.siteId);
+        site &&
+          backupAccounts.push(
+            (0, scope.Rs)(
+              account,
+              site.loginUrl,
+              site.migrationSourceId ?? site.id,
+              proxyNamesById,
+            ),
+          );
       }
       return {
         format: scope.As,
-        sites: s,
-        accounts: c,
-        proxies: n.map((e) => {
-          let { id: t, password: n, ...r } = e;
-          return r;
+        sites: backupSites,
+        accounts: backupAccounts,
+        proxies: proxies.map((proxy) => {
+          let { id: proxyId, password: password, ...proxyFields } = proxy;
+          return proxyFields;
         }),
-        ...(r.length ? { listenerPlan: [...r] } : {}),
-        ...(i ? { subscriptionUrl: i } : {}),
+        ...(listenerPlan.length ? { listenerPlan: [...listenerPlan] } : {}),
+        ...(subscriptionUrl ? { subscriptionUrl: subscriptionUrl } : {}),
       };
     };
-    scope.Bs = function Bs(e) {
-      return typeof e == `object` && !!e && !Array.isArray(e);
+    scope.Bs = function Bs(candidate) {
+      return typeof candidate == `object` && !!candidate && !Array.isArray(candidate);
     };
-    scope.Vs = function Vs(e) {
-      if (!(0, scope.Bs)(e)) throw Error(`备份内容不是一个对象`);
-      if (e.format !== `aah-backup-v1`)
+    scope.Vs = function Vs(backupPayload) {
+      if (!(0, scope.Bs)(backupPayload)) throw Error(`备份内容不是一个对象`);
+      if (backupPayload.format !== `aah-backup-v1`)
         throw Error(
-          typeof e.format == `string`
-            ? `不支持的备份格式「${e.format}」，当前扩展只能读取 ${scope.As}`
+          typeof backupPayload.format == `string`
+            ? `不支持的备份格式「${backupPayload.format}」，当前扩展只能读取 ${scope.As}`
             : `备份文件缺少 format 标记，无法确认它是 ${scope.As} 格式`,
         );
-      if (!Array.isArray(e.sites) || !Array.isArray(e.accounts))
+      if (!Array.isArray(backupPayload.sites) || !Array.isArray(backupPayload.accounts))
         throw Error(`备份内容缺少 sites 或 accounts 列表`);
-      let t = e.sites.filter(
-          (e) => (0, scope.Bs)(e) && typeof e.loginUrl == `string` && typeof e.name == `string`,
+      let sites = backupPayload.sites.filter(
+          (site) =>
+            (0, scope.Bs)(site) && typeof site.loginUrl == `string` && typeof site.name == `string`,
         ),
-        n = e.accounts.filter(
-          (e) =>
-            (0, scope.Bs)(e) && typeof e.siteLoginUrl == `string` && typeof e.username == `string`,
+        accounts = backupPayload.accounts.filter(
+          (account) =>
+            (0, scope.Bs)(account) &&
+            typeof account.siteLoginUrl == `string` &&
+            typeof account.username == `string`,
         ),
-        r = Array.isArray(e.proxies)
-          ? e.proxies.flatMap((e) => {
+        proxies = Array.isArray(backupPayload.proxies)
+          ? backupPayload.proxies.flatMap((proxy) => {
               if (
-                !(0, scope.Bs)(e) ||
-                typeof e.name != `string` ||
-                typeof e.host != `string` ||
-                typeof e.scheme != `string`
+                !(0, scope.Bs)(proxy) ||
+                typeof proxy.name != `string` ||
+                typeof proxy.host != `string` ||
+                typeof proxy.scheme != `string`
               )
                 return [];
-              let t = e.scheme.trim().toLowerCase(),
-                n =
-                  t === `socks`
+              let schemeInput = proxy.scheme.trim().toLowerCase(),
+                scheme =
+                  schemeInput === `socks`
                     ? `socks5`
-                    : t === `mixed`
+                    : schemeInput === `mixed`
                       ? `http`
-                      : t === `http` || t === `https` || t === `socks4` || t === `socks5`
-                        ? t
+                      : schemeInput === `http` ||
+                          schemeInput === `https` ||
+                          schemeInput === `socks4` ||
+                          schemeInput === `socks5`
+                        ? schemeInput
                         : void 0,
-                r = Number(e.port),
-                i = e.nameOnly === !0;
-              return !n || (!i && (!Number.isInteger(r) || r < 1 || r > 65535))
+                port = Number(proxy.port),
+                nameOnly = proxy.nameOnly === !0;
+              return !scheme || (!nameOnly && (!Number.isInteger(port) || port < 1 || port > 65535))
                 ? []
                 : [
                     {
-                      ...e,
-                      name: e.name,
-                      host: e.host.trim().replace(/^\[|\]$/g, ``),
-                      scheme: n,
-                      port: i ? 0 : r,
+                      ...proxy,
+                      name: proxy.name,
+                      host: proxy.host.trim().replace(/^\[|\]$/g, ``),
+                      scheme: scheme,
+                      port: nameOnly ? 0 : port,
                     },
                   ];
             })
           : [],
-        i = Array.isArray(e.listenerPlan) && e.listenerPlan.length > 0,
-        a = typeof e.subscriptionUrl == `string` && !!e.subscriptionUrl.trim();
-      if (!t.length && !n.length && !r.length && !i && !a)
+        hasListenerPlan =
+          Array.isArray(backupPayload.listenerPlan) && backupPayload.listenerPlan.length > 0,
+        hasSubscriptionUrl =
+          typeof backupPayload.subscriptionUrl == `string` &&
+          !!backupPayload.subscriptionUrl.trim();
+      if (
+        !sites.length &&
+        !accounts.length &&
+        !proxies.length &&
+        !hasListenerPlan &&
+        !hasSubscriptionUrl
+      )
         throw Error(`备份文件里没有可导入的站点、账号或代理`);
-      let o = Array.isArray(e.listenerPlan)
-          ? e.listenerPlan.flatMap((e) => {
-              if (!e || typeof e != `object`) return [];
-              let t = e,
-                n = typeof t.nodeName == `string` ? t.nodeName.trim() : ``,
-                r = Number(t.port);
-              return !n || !Number.isInteger(r) || r < 1 || r > 65535
+      let listenerPlan = Array.isArray(backupPayload.listenerPlan)
+          ? backupPayload.listenerPlan.flatMap((listenerEntry) => {
+              if (!listenerEntry || typeof listenerEntry != `object`) return [];
+              let listener = listenerEntry,
+                nodeName = typeof listener.nodeName == `string` ? listener.nodeName.trim() : ``,
+                port = Number(listener.port);
+              return !nodeName || !Number.isInteger(port) || port < 1 || port > 65535
                 ? []
-                : [{ nodeName: n, port: r, listenerName: `hub-${r}` }];
+                : [{ nodeName: nodeName, port: port, listenerName: `hub-${port}` }];
             })
           : void 0,
-        s = (typeof e.subscriptionUrl == `string` && e.subscriptionUrl.trim()) || void 0;
+        subscriptionUrl =
+          (typeof backupPayload.subscriptionUrl == `string` &&
+            backupPayload.subscriptionUrl.trim()) ||
+          void 0;
       return {
         format: scope.As,
-        sites: t,
-        accounts: n,
-        proxies: r,
-        ...(o?.length ? { listenerPlan: o } : {}),
-        ...(s ? { subscriptionUrl: s } : {}),
+        sites: sites,
+        accounts: accounts,
+        proxies: proxies,
+        ...(listenerPlan?.length ? { listenerPlan: listenerPlan } : {}),
+        ...(subscriptionUrl ? { subscriptionUrl: subscriptionUrl } : {}),
       };
     };
-    scope.Hs = function Hs(e, t, n, r = []) {
-      let i = new Map(),
-        a = new Map();
-      for (let e of t) {
-        i.set(e.migrationSourceId ?? e.id, e.id);
-        let t = (0, scope._n)(e.loginUrl);
-        a.set(t, [...(a.get(t) ?? []), e.id]);
+    scope.Hs = function Hs(backupPayload, existingSites, existingAccounts, existingProxies = []) {
+      let existingSiteIdsBySourceId = new Map(),
+        existingSiteIdsByLoginUrl = new Map();
+      for (let existingSite of existingSites) {
+        existingSiteIdsBySourceId.set(
+          existingSite.migrationSourceId ?? existingSite.id,
+          existingSite.id,
+        );
+        let loginUrlKey = (0, scope._n)(existingSite.loginUrl);
+        existingSiteIdsByLoginUrl.set(loginUrlKey, [
+          ...(existingSiteIdsByLoginUrl.get(loginUrlKey) ?? []),
+          existingSite.id,
+        ]);
       }
-      let o = [],
-        s = [],
-        c = new Set(),
-        l = new Map(),
-        u = new Map(),
-        d = new Map(),
-        f = [],
-        p = 0;
-      for (let t of e.sites) {
-        let e = (0, scope._n)(t.loginUrl),
-          n = d.get(e) ?? 0;
-        d.set(e, n + 1);
-        let r = t.backupSiteKey?.trim() || `legacy-site:${e}:${n}`,
-          m = i.get(r);
-        (m && c.add(m), m || ((m = (a.get(e) ?? []).find((e) => !c.has(e))), m && c.add(m)));
-        let { backupSiteKey: h, proxyName: g, ..._ } = t;
-        (m
-          ? ((p += 1), l.set(r, m))
-          : ((m = `pending-site:${r}`),
-            l.set(r, m),
-            s.push(r),
-            o.push({ ..._, migrationSourceId: r })),
-          u.set(e, [...(u.get(e) ?? []), m]),
-          g &&
-            f.push({
-              ...(m.startsWith(`pending-site:`) ? { siteSourceId: r } : { siteId: m }),
-              loginUrlKey: e,
-              proxyName: g,
+      let newSites = [],
+        newSiteKeys = [],
+        reusedSiteIds = new Set(),
+        siteIdsByBackupKey = new Map(),
+        importedSiteIdsByLoginUrl = new Map(),
+        siteCountsByLoginUrl = new Map(),
+        siteProxyNames = [],
+        reusedSiteCount = 0;
+      for (let backupSite of backupPayload.sites) {
+        let loginUrlKey = (0, scope._n)(backupSite.loginUrl),
+          duplicateSiteIndex = siteCountsByLoginUrl.get(loginUrlKey) ?? 0;
+        siteCountsByLoginUrl.set(loginUrlKey, duplicateSiteIndex + 1);
+        let backupSiteKey =
+            backupSite.backupSiteKey?.trim() || `legacy-site:${loginUrlKey}:${duplicateSiteIndex}`,
+          siteId = existingSiteIdsBySourceId.get(backupSiteKey);
+        (siteId && reusedSiteIds.add(siteId),
+          siteId ||
+            ((siteId = (existingSiteIdsByLoginUrl.get(loginUrlKey) ?? []).find(
+              (candidateSiteId) => !reusedSiteIds.has(candidateSiteId),
+            )),
+            siteId && reusedSiteIds.add(siteId)));
+        let {
+          backupSiteKey: excludedBackupSiteKey,
+          proxyName: proxyName,
+          ...siteFields
+        } = backupSite;
+        (siteId
+          ? ((reusedSiteCount += 1), siteIdsByBackupKey.set(backupSiteKey, siteId))
+          : ((siteId = `pending-site:${backupSiteKey}`),
+            siteIdsByBackupKey.set(backupSiteKey, siteId),
+            newSiteKeys.push(backupSiteKey),
+            newSites.push({ ...siteFields, migrationSourceId: backupSiteKey })),
+          importedSiteIdsByLoginUrl.set(loginUrlKey, [
+            ...(importedSiteIdsByLoginUrl.get(loginUrlKey) ?? []),
+            siteId,
+          ]),
+          proxyName &&
+            siteProxyNames.push({
+              ...(siteId.startsWith(`pending-site:`)
+                ? { siteSourceId: backupSiteKey }
+                : { siteId: siteId }),
+              loginUrlKey: loginUrlKey,
+              proxyName: proxyName,
             }));
       }
-      let m = new Map(),
-        h = new Map(),
-        g = new Map();
-      for (let e of r)
-        (m.set((0, scope.yr)(e.name), e.id),
-          e.nameOnly !== !0 && (h.set((0, scope.br)(e), e.id), g.set((0, scope.yr)(e.name), e.id)));
-      let _ = [],
-        v = new Set(),
-        y = new Set(),
-        b = 0;
-      for (let t of e.proxies) {
-        let e = (0, scope.yr)(t.name),
-          n = t.nameOnly === !0 ? void 0 : (0, scope.br)(t);
-        m.has(e) || (n && h.has(n))
-          ? (b += 1)
-          : y.has(e) || (y.add(e), t.nameOnly !== !0 && v.add(e), _.push(t));
+      let existingProxyIdsByName = new Map(),
+        existingProxyIdsByAddress = new Map(),
+        usableProxyIdsByName = new Map();
+      for (let existingProxy of existingProxies)
+        (existingProxyIdsByName.set((0, scope.yr)(existingProxy.name), existingProxy.id),
+          existingProxy.nameOnly !== !0 &&
+            (existingProxyIdsByAddress.set((0, scope.br)(existingProxy), existingProxy.id),
+            usableProxyIdsByName.set((0, scope.yr)(existingProxy.name), existingProxy.id)));
+      let newProxies = [],
+        importedUsableProxyNames = new Set(),
+        importedProxyNames = new Set(),
+        reusedProxyCount = 0;
+      for (let backupProxy of backupPayload.proxies) {
+        let proxyNameKey = (0, scope.yr)(backupProxy.name),
+          proxyAddressKey = backupProxy.nameOnly === !0 ? void 0 : (0, scope.br)(backupProxy);
+        existingProxyIdsByName.has(proxyNameKey) ||
+        (proxyAddressKey && existingProxyIdsByAddress.has(proxyAddressKey))
+          ? (reusedProxyCount += 1)
+          : importedProxyNames.has(proxyNameKey) ||
+            (importedProxyNames.add(proxyNameKey),
+            backupProxy.nameOnly !== !0 && importedUsableProxyNames.add(proxyNameKey),
+            newProxies.push(backupProxy));
       }
-      let x = new Set(n.map((e) => e.migrationSourceId ?? e.id)),
-        S = [],
-        C = [],
-        w = 0,
-        T = 0,
-        E = new Map();
-      for (let t of e.accounts) {
-        let { siteLoginUrl: e, proxyName: n, backupAccountKey: r, backupSiteKey: i, ...o } = t;
-        if (r && x.has(r)) {
-          w += 1;
+      let existingAccountKeys = new Set(
+          existingAccounts.map(
+            (existingAccount) => existingAccount.migrationSourceId ?? existingAccount.id,
+          ),
+        ),
+        accounts = [],
+        unmatchedAccounts = [],
+        duplicateCount = 0,
+        unresolvedProxyBindings = 0,
+        accountCountsByLoginUrl = new Map();
+      for (let backupAccount of backupPayload.accounts) {
+        let {
+          siteLoginUrl: siteLoginUrl,
+          proxyName: proxyName,
+          backupAccountKey: backupAccountKey,
+          backupSiteKey: backupSiteKey,
+          ...accountFields
+        } = backupAccount;
+        if (backupAccountKey && existingAccountKeys.has(backupAccountKey)) {
+          duplicateCount += 1;
           continue;
         }
-        let s = {};
-        if (t.proxyMode === `pool` && n) {
-          let e = (0, scope.yr)(n),
-            t = g.get(e);
-          t
-            ? ((s.proxyMode = `pool`), (s.proxyId = t))
-            : v.has(e)
-              ? ((s.proxyMode = `pool`), (s.proxyId = `pending-proxy:${e}`))
-              : ((T += 1), (s.proxyMode = `inherit`));
-        } else t.proxyMode && (s.proxyMode = t.proxyMode);
-        let c = (0, scope._n)(e),
-          d = E.get(c) ?? 0;
-        E.set(c, d + 1);
-        let f =
-          (i ? l.get(i) : void 0) ??
-          u.get(c)?.[d % Math.max(1, u.get(c)?.length ?? 1)] ??
-          a.get(c)?.[0];
-        f
-          ? S.push({ ...o, ...s, ...(r ? { migrationSourceId: r } : {}), siteId: f })
-          : C.push({ username: t.username, siteLoginUrl: e });
+        let proxyBinding = {};
+        if (backupAccount.proxyMode === `pool` && proxyName) {
+          let proxyNameKey = (0, scope.yr)(proxyName),
+            proxyId = usableProxyIdsByName.get(proxyNameKey);
+          proxyId
+            ? ((proxyBinding.proxyMode = `pool`), (proxyBinding.proxyId = proxyId))
+            : importedUsableProxyNames.has(proxyNameKey)
+              ? ((proxyBinding.proxyMode = `pool`),
+                (proxyBinding.proxyId = `pending-proxy:${proxyNameKey}`))
+              : ((unresolvedProxyBindings += 1), (proxyBinding.proxyMode = `inherit`));
+        } else backupAccount.proxyMode && (proxyBinding.proxyMode = backupAccount.proxyMode);
+        let loginUrlKey = (0, scope._n)(siteLoginUrl),
+          accountIndex = accountCountsByLoginUrl.get(loginUrlKey) ?? 0;
+        accountCountsByLoginUrl.set(loginUrlKey, accountIndex + 1);
+        let siteId =
+          (backupSiteKey ? siteIdsByBackupKey.get(backupSiteKey) : void 0) ??
+          importedSiteIdsByLoginUrl.get(loginUrlKey)?.[
+            accountIndex % Math.max(1, importedSiteIdsByLoginUrl.get(loginUrlKey)?.length ?? 1)
+          ] ??
+          existingSiteIdsByLoginUrl.get(loginUrlKey)?.[0];
+        siteId
+          ? accounts.push({
+              ...accountFields,
+              ...proxyBinding,
+              ...(backupAccountKey ? { migrationSourceId: backupAccountKey } : {}),
+              siteId: siteId,
+            })
+          : unmatchedAccounts.push({
+              username: backupAccount.username,
+              siteLoginUrl: siteLoginUrl,
+            });
       }
       return {
-        newSites: o,
-        newSiteKeys: s,
-        reusedSiteCount: p,
-        accounts: S,
-        duplicateCount: w,
-        unmatched: C,
-        newProxies: _,
-        reusedProxyCount: b,
-        unresolvedProxyBindings: T,
-        siteProxyNames: f,
-        ...(e.listenerPlan?.length ? { listenerPlan: e.listenerPlan } : {}),
-        ...(e.subscriptionUrl ? { subscriptionUrl: e.subscriptionUrl } : {}),
+        newSites: newSites,
+        newSiteKeys: newSiteKeys,
+        reusedSiteCount: reusedSiteCount,
+        accounts: accounts,
+        duplicateCount: duplicateCount,
+        unmatched: unmatchedAccounts,
+        newProxies: newProxies,
+        reusedProxyCount: reusedProxyCount,
+        unresolvedProxyBindings: unresolvedProxyBindings,
+        siteProxyNames: siteProxyNames,
+        ...(backupPayload.listenerPlan?.length ? { listenerPlan: backupPayload.listenerPlan } : {}),
+        ...(backupPayload.subscriptionUrl
+          ? { subscriptionUrl: backupPayload.subscriptionUrl }
+          : {}),
       };
     };
-    scope.Us = function Us(e, t, n) {
-      if (!e.length) return [];
-      let r = new Map(),
-        i = new Map();
-      for (let e of t)
-        (r.set((0, scope._n)(e.loginUrl), e.id),
-          e.migrationSourceId && i.set(e.migrationSourceId, e.id));
-      let a = new Map();
-      for (let e of n) e.nameOnly !== !0 && a.set((0, scope.yr)(e.name), e.id);
-      let o = [];
-      for (let { siteSourceId: t, siteId: n, loginUrlKey: s, proxyName: c } of e) {
-        let e = n ?? (t ? i.get(t) : void 0) ?? r.get(s),
-          l = a.get((0, scope.yr)(c));
-        e && l && o.push({ siteId: e, proxyId: l });
+    scope.Us = function Us(siteProxyNames, sites, proxies) {
+      if (!siteProxyNames.length) return [];
+      let siteIdsByLoginUrl = new Map(),
+        siteIdsBySourceId = new Map();
+      for (let site of sites)
+        (siteIdsByLoginUrl.set((0, scope._n)(site.loginUrl), site.id),
+          site.migrationSourceId && siteIdsBySourceId.set(site.migrationSourceId, site.id));
+      let proxyIdsByName = new Map();
+      for (let proxy of proxies)
+        proxy.nameOnly !== !0 && proxyIdsByName.set((0, scope.yr)(proxy.name), proxy.id);
+      let resolvedBindings = [];
+      for (let {
+        siteSourceId: siteSourceId,
+        siteId: existingSiteId,
+        loginUrlKey: loginUrlKey,
+        proxyName: proxyName,
+      } of siteProxyNames) {
+        let siteId =
+            existingSiteId ??
+            (siteSourceId ? siteIdsBySourceId.get(siteSourceId) : void 0) ??
+            siteIdsByLoginUrl.get(loginUrlKey),
+          proxyId = proxyIdsByName.get((0, scope.yr)(proxyName));
+        siteId && proxyId && resolvedBindings.push({ siteId: siteId, proxyId: proxyId });
       }
-      return o;
+      return resolvedBindings;
     };
-    scope.Ws = function Ws(e, t, n, r = []) {
-      let i = new Map(),
-        a = new Map();
-      for (let e of t)
-        (i.set((0, scope._n)(e.loginUrl), e.id),
-          e.migrationSourceId && a.set(e.migrationSourceId, e.id));
-      let o = new Map();
-      for (let e of r) e.nameOnly !== !0 && o.set((0, scope.yr)(e.name), e.id);
-      let s = new Set(n.map((e) => e.migrationSourceId ?? e.id)),
-        c = [],
-        l = 0,
-        u = 0,
-        d = 0;
-      for (let t of e) {
-        let e = t.siteId;
-        if (e.startsWith(`pending-site:`)) {
-          let t = a.get(e.slice(13));
-          if (!t) {
-            l += 1;
+    scope.Ws = function Ws(accountsToImport, sites, existingAccounts, proxies = []) {
+      let siteIdsByLoginUrl = new Map(),
+        siteIdsBySourceId = new Map();
+      for (let site of sites)
+        (siteIdsByLoginUrl.set((0, scope._n)(site.loginUrl), site.id),
+          site.migrationSourceId && siteIdsBySourceId.set(site.migrationSourceId, site.id));
+      let proxyIdsByName = new Map();
+      for (let proxy of proxies)
+        proxy.nameOnly !== !0 && proxyIdsByName.set((0, scope.yr)(proxy.name), proxy.id);
+      let existingAccountKeys = new Set(
+          existingAccounts.map((account) => account.migrationSourceId ?? account.id),
+        ),
+        resolvedAccounts = [],
+        unresolvedCount = 0,
+        duplicateCount = 0,
+        droppedProxyBindings = 0;
+      for (let accountToImport of accountsToImport) {
+        let siteId = accountToImport.siteId;
+        if (siteId.startsWith(`pending-site:`)) {
+          let resolvedSiteId = siteIdsBySourceId.get(siteId.slice(13));
+          if (!resolvedSiteId) {
+            unresolvedCount += 1;
             continue;
           }
-          e = t;
-        } else if (e.startsWith(`pending:`)) {
-          let t = i.get(e.slice(8));
-          if (!t) {
-            l += 1;
+          siteId = resolvedSiteId;
+        } else if (siteId.startsWith(`pending:`)) {
+          let resolvedSiteId = siteIdsByLoginUrl.get(siteId.slice(8));
+          if (!resolvedSiteId) {
+            unresolvedCount += 1;
             continue;
           }
-          e = t;
+          siteId = resolvedSiteId;
         }
-        if (t.migrationSourceId && s.has(t.migrationSourceId)) {
-          u += 1;
+        if (
+          accountToImport.migrationSourceId &&
+          existingAccountKeys.has(accountToImport.migrationSourceId)
+        ) {
+          duplicateCount += 1;
           continue;
         }
-        let n = { ...t, siteId: e };
-        if (n.proxyId?.startsWith(`pending-proxy:`)) {
-          let e = o.get(n.proxyId.slice(14));
-          e ? (n.proxyId = e) : ((d += 1), delete n.proxyId, (n.proxyMode = `inherit`));
+        let resolvedAccount = { ...accountToImport, siteId: siteId };
+        if (resolvedAccount.proxyId?.startsWith(`pending-proxy:`)) {
+          let proxyId = proxyIdsByName.get(resolvedAccount.proxyId.slice(14));
+          proxyId
+            ? (resolvedAccount.proxyId = proxyId)
+            : ((droppedProxyBindings += 1),
+              delete resolvedAccount.proxyId,
+              (resolvedAccount.proxyMode = `inherit`));
         }
-        (n.migrationSourceId && s.add(n.migrationSourceId), c.push(n));
+        (resolvedAccount.migrationSourceId &&
+          existingAccountKeys.add(resolvedAccount.migrationSourceId),
+          resolvedAccounts.push(resolvedAccount));
       }
-      return { resolved: c, unresolved: l, duplicateCount: u, droppedProxyBindings: d };
+      return {
+        resolved: resolvedAccounts,
+        unresolved: unresolvedCount,
+        duplicateCount: duplicateCount,
+        droppedProxyBindings: droppedProxyBindings,
+      };
     };
-    scope.Gs = function Gs(e) {
-      let t = (e) => String(e).padStart(2, `0`);
-      return `aah-backup-${e.getFullYear()}${t(e.getMonth() + 1)}${t(e.getDate())}-${t(e.getHours())}${t(e.getMinutes())}.json`;
+    scope.Gs = function Gs(exportDate) {
+      let formatDatePart = (datePart) => String(datePart).padStart(2, `0`);
+      return `aah-backup-${exportDate.getFullYear()}${formatDatePart(exportDate.getMonth() + 1)}${formatDatePart(exportDate.getDate())}-${formatDatePart(exportDate.getHours())}${formatDatePart(exportDate.getMinutes())}.json`;
     };
     scope.Ks = function Ks({
-      open: e,
-      sites: t,
-      accounts: n,
-      proxies: r,
-      onClose: i,
-      onImport: a,
+      open: isOpen,
+      sites: sites,
+      accounts: accounts,
+      proxies: proxies,
+      onClose: onClose,
+      onImport: onImport,
     }) {
-      let [s, l] = (0, scope.G.useState)(`import`),
-        [d, f] = (0, scope.G.useState)(``),
-        [p, m] = (0, scope.G.useState)(``),
-        [h, _] = (0, scope.G.useState)(!1),
-        [v, y] = (0, scope.G.useState)(``),
-        [b, x] = (0, scope.G.useState)(``),
-        S = (0, scope.G.useRef)(null),
-        [C, w] = (0, scope.G.useState)(``),
-        [T, E] = (0, scope.G.useState)(``),
-        [D, O] = (0, scope.G.useState)(!1),
-        [k, A] = (0, scope.G.useState)(``),
-        [j, M] = (0, scope.G.useState)(null),
-        [N, P] = (0, scope.G.useState)(``),
-        [ee, te] = (0, scope.G.useState)(!1),
-        [F, ne] = (0, scope.G.useState)(``);
+      let [activeTab, setActiveTab] = (0, scope.G.useState)(`import`),
+        [exportPassphrase, setExportPassphrase] = (0, scope.G.useState)(``),
+        [confirmedPassphrase, setConfirmedPassphrase] = (0, scope.G.useState)(``),
+        [isExporting, setIsExporting] = (0, scope.G.useState)(!1),
+        [exportError, setExportError] = (0, scope.G.useState)(``),
+        [exportedFileName, setExportedFileName] = (0, scope.G.useState)(``),
+        fileInputRef = (0, scope.G.useRef)(null),
+        [importFileName, setImportFileName] = (0, scope.G.useState)(``),
+        [importFileText, setImportFileText] = (0, scope.G.useState)(``),
+        [isEncrypted, setIsEncrypted] = (0, scope.G.useState)(!1),
+        [importPassphrase, setImportPassphrase] = (0, scope.G.useState)(``),
+        [importPlan, setImportPlan] = (0, scope.G.useState)(null),
+        [importError, setImportError] = (0, scope.G.useState)(``),
+        [isImporting, setIsImporting] = (0, scope.G.useState)(!1),
+        [importResultMessage, setImportResultMessage] = (0, scope.G.useState)(``);
       (0, scope.G.useEffect)(() => {
-        (l(`import`),
-          f(``),
-          m(``),
-          _(!1),
-          y(``),
-          x(``),
-          w(``),
-          E(``),
-          O(!1),
-          A(``),
-          M(null),
-          P(``),
-          te(!1),
-          ne(``));
-      }, [e]);
-      let re = p.length > 0 && d !== p,
-        I = d.length > 0 && d === p && !h;
+        (setActiveTab(`import`),
+          setExportPassphrase(``),
+          setConfirmedPassphrase(``),
+          setIsExporting(!1),
+          setExportError(``),
+          setExportedFileName(``),
+          setImportFileName(``),
+          setImportFileText(``),
+          setIsEncrypted(!1),
+          setImportPassphrase(``),
+          setImportPlan(null),
+          setImportError(``),
+          setIsImporting(!1),
+          setImportResultMessage(``));
+      }, [isOpen]);
+      let passphrasesMismatch =
+          confirmedPassphrase.length > 0 && exportPassphrase !== confirmedPassphrase,
+        canExport =
+          exportPassphrase.length > 0 && exportPassphrase === confirmedPassphrase && !isExporting;
       async function ie() {
-        if (!I) return;
-        (_(!0), y(``), x(``));
-        let e = ``;
+        if (!canExport) return;
+        (setIsExporting(!0), setExportError(``), setExportedFileName(``));
+        let downloadUrl = ``;
         try {
-          let i = (0, scope.zs)(t, n, r),
-            a = await (0, scope.Is)(JSON.stringify(i), d, {
+          let backupPayload = (0, scope.zs)(sites, accounts, proxies),
+            encryptedBackup = await (0, scope.Is)(JSON.stringify(backupPayload), exportPassphrase, {
               exportedAt: Date.now(),
               extensionVersion: chrome.runtime?.getManifest?.().version,
             }),
-            o = (0, scope.Gs)(new Date()),
-            s = new Blob([JSON.stringify(a, null, 2)], { type: `application/json` });
-          e = URL.createObjectURL(s);
-          let c = document.createElement(`a`);
-          ((c.href = e),
-            (c.download = o),
-            document.body.appendChild(c),
-            c.click(),
-            c.remove(),
-            x(o));
-        } catch (e) {
-          y(e instanceof Error ? e.message : `导出失败`);
+            fileName = (0, scope.Gs)(new Date()),
+            backupBlob = new Blob([JSON.stringify(encryptedBackup, null, 2)], {
+              type: `application/json`,
+            });
+          downloadUrl = URL.createObjectURL(backupBlob);
+          let downloadLink = document.createElement(`a`);
+          ((downloadLink.href = downloadUrl),
+            (downloadLink.download = fileName),
+            document.body.appendChild(downloadLink),
+            downloadLink.click(),
+            downloadLink.remove(),
+            setExportedFileName(fileName));
+        } catch (error) {
+          setExportError(error instanceof Error ? error.message : `导出失败`);
         } finally {
-          (e && URL.revokeObjectURL(e), _(!1));
+          (downloadUrl && URL.revokeObjectURL(downloadUrl), setIsExporting(!1));
         }
       }
-      function L(e) {
-        (P(``), M(null));
-        let t;
+      function L(fileText) {
+        (setImportError(``), setImportPlan(null));
+        let parsedBackup;
         try {
-          t = JSON.parse(e);
+          parsedBackup = JSON.parse(fileText);
         } catch {
-          P(`这个文件不是有效的 JSON，请确认选的是扩展导出的备份文件`);
+          setImportError(`这个文件不是有效的 JSON，请确认选的是扩展导出的备份文件`);
           return;
         }
-        (0, scope.Fs)(t) ? O(!0) : (O(!1), ae(t));
+        (0, scope.Fs)(parsedBackup) ? setIsEncrypted(!0) : (setIsEncrypted(!1), ae(parsedBackup));
       }
-      function ae(e) {
+      function ae(backupPayload) {
         try {
-          let i = (0, scope.Hs)((0, scope.Vs)(e), t, n, r);
-          return (M(i), i);
-        } catch (e) {
-          return (P(e instanceof Error ? e.message : `备份内容无法解析`), null);
+          let migrationPlan = (0, scope.Hs)((0, scope.Vs)(backupPayload), sites, accounts, proxies);
+          return (setImportPlan(migrationPlan), migrationPlan);
+        } catch (error) {
+          return (
+            setImportError(error instanceof Error ? error.message : `备份内容无法解析`),
+            null
+          );
         }
       }
-      async function oe(e) {
-        (w(e.name), A(``), ne(``));
-        let t = await e.text();
-        (E(t), L(t));
+      async function oe(backupFile) {
+        (setImportFileName(backupFile.name), setImportPassphrase(``), setImportResultMessage(``));
+        let fileText = await backupFile.text();
+        (setImportFileText(fileText), L(fileText));
       }
       async function se() {
-        if (!ee) {
-          (te(!0), P(``));
+        if (!isImporting) {
+          (setIsImporting(!0), setImportError(``));
           try {
-            let e = j;
-            if (!e && D && T) {
-              let t = JSON.parse(T);
-              if (!(0, scope.Fs)(t)) throw Error(`备份文件的加密结构不完整`);
-              let n = await (0, scope.Ls)(t, k);
-              e = ae(JSON.parse(n));
+            let migrationPlan = importPlan;
+            if (!migrationPlan && isEncrypted && importFileText) {
+              let encryptedBackup = JSON.parse(importFileText);
+              if (!(0, scope.Fs)(encryptedBackup)) throw Error(`备份文件的加密结构不完整`);
+              let serializedBackup = await (0, scope.Ls)(encryptedBackup, importPassphrase);
+              migrationPlan = ae(JSON.parse(serializedBackup));
             }
-            if (!e) throw Error(`没有可导入的数据`);
-            let t = await a(e),
-              n = [
-                t.sites ? `新建站点 ${t.sites}` : ``,
-                `导入账号 ${t.accounts}`,
-                t.proxies ? `代理节点 ${t.proxies}` : ``,
-                t.skipped ? `已有记录 ${t.skipped}` : ``,
+            if (!migrationPlan) throw Error(`没有可导入的数据`);
+            let importResult = await onImport(migrationPlan),
+              resultMessages = [
+                importResult.sites ? `新建站点 ${importResult.sites}` : ``,
+                `导入账号 ${importResult.accounts}`,
+                importResult.proxies ? `代理节点 ${importResult.proxies}` : ``,
+                importResult.skipped ? `已有记录 ${importResult.skipped}` : ``,
               ].filter(Boolean);
-            (ne(n.join(` · `)), M(null));
-          } catch (e) {
-            P(e instanceof Error ? e.message : `导入失败`);
+            (setImportResultMessage(resultMessages.join(` · `)), setImportPlan(null));
+          } catch (error) {
+            setImportError(error instanceof Error ? error.message : `导入失败`);
           } finally {
-            te(!1);
+            setIsImporting(!1);
           }
         }
       }
-      let ce = !!C && !ee && (j !== null || (D && k.length > 0));
+      let canImport =
+        !!importFileName &&
+        !isImporting &&
+        (importPlan !== null || (isEncrypted && importPassphrase.length > 0));
       return (0, scope.W.jsx)(scope.uo, {
-        open: e,
+        open: isOpen,
         title: `数据迁移`,
-        onClose: i,
+        onClose: onClose,
         wide: !0,
         children: (0, scope.W.jsxs)(`div`, {
           className: `space-y-4`,
@@ -595,25 +738,25 @@ export const appRuntime = createUiModuleRuntime({
               children: [
                 [`import`, scope.Ce, `导入到本机`],
                 [`export`, scope.c, `导出备份`],
-              ].map(([e, t, n]) =>
+              ].map(([tabId, TabIcon, tabLabel]) =>
                 (0, scope.W.jsxs)(
                   `button`,
                   {
                     type: `button`,
-                    onClick: () => l(e),
+                    onClick: () => setActiveTab(tabId),
                     className: (0, scope.R)(
                       `flex min-w-0 items-center justify-center gap-1.5 rounded-md px-1.5 py-2 text-xs font-medium transition-colors`,
-                      s === e
+                      activeTab === tabId
                         ? `bg-white text-ink-900 shadow-sm dark:bg-ink-800 dark:text-ink-50`
                         : `text-ink-800/55 hover:text-ink-900 dark:text-ink-100/45 dark:hover:text-ink-50`,
                     ),
-                    children: [(0, scope.W.jsx)(t, { className: `size-3.5` }), n],
+                    children: [(0, scope.W.jsx)(TabIcon, { className: `size-3.5` }), tabLabel],
                   },
-                  e,
+                  tabId,
                 ),
               ),
             }),
-            s === `export`
+            activeTab === `export`
               ? (0, scope.W.jsxs)(`div`, {
                   className: `space-y-3`,
                   children: [
@@ -621,11 +764,20 @@ export const appRuntime = createUiModuleRuntime({
                       className: `rounded-lg bg-ink-50 px-3 py-2.5 text-xs text-ink-800/70 dark:bg-ink-900 dark:text-ink-100/60`,
                       children: [
                         `将导出 `,
-                        (0, scope.W.jsx)(`b`, { className: `tabular-nums`, children: t.length }),
+                        (0, scope.W.jsx)(`b`, {
+                          className: `tabular-nums`,
+                          children: sites.length,
+                        }),
                         ` 个站点、`,
-                        (0, scope.W.jsx)(`b`, { className: `tabular-nums`, children: n.length }),
+                        (0, scope.W.jsx)(`b`, {
+                          className: `tabular-nums`,
+                          children: accounts.length,
+                        }),
                         ` 个账号（含密码）、`,
-                        (0, scope.W.jsx)(`b`, { className: `tabular-nums`, children: r.length }),
+                        (0, scope.W.jsx)(`b`, {
+                          className: `tabular-nums`,
+                          children: proxies.length,
+                        }),
                         ` 个代理节点及其绑定关系。`,
                         (0, scope.W.jsx)(`span`, {
                           className: `mt-1 block text-[11px] text-ink-800/45 dark:text-ink-100/35`,
@@ -653,8 +805,8 @@ export const appRuntime = createUiModuleRuntime({
                       label: `导出口令`,
                       children: (0, scope.W.jsx)(`input`, {
                         type: `password`,
-                        value: d,
-                        onChange: (e) => f(e.target.value),
+                        value: exportPassphrase,
+                        onChange: (event) => setExportPassphrase(event.target.value),
                         className: scope.$,
                         placeholder: `用于加密备份文件`,
                         autoComplete: `new-password`,
@@ -662,39 +814,42 @@ export const appRuntime = createUiModuleRuntime({
                     }),
                     (0, scope.W.jsx)(scope.Q, {
                       label: `再输一次`,
-                      hint: re ? `两次输入不一致` : void 0,
+                      hint: passphrasesMismatch ? `两次输入不一致` : void 0,
                       children: (0, scope.W.jsx)(`input`, {
                         type: `password`,
-                        value: p,
-                        onChange: (e) => m(e.target.value),
-                        className: (0, scope.R)(scope.$, re && `ring-2 ring-rose-500/50`),
+                        value: confirmedPassphrase,
+                        onChange: (event) => setConfirmedPassphrase(event.target.value),
+                        className: (0, scope.R)(
+                          scope.$,
+                          passphrasesMismatch && `ring-2 ring-rose-500/50`,
+                        ),
                         autoComplete: `new-password`,
                       }),
                     }),
-                    v &&
+                    exportError &&
                       (0, scope.W.jsx)(`p`, {
                         className: `text-xs text-rose-600 dark:text-rose-400`,
-                        children: v,
+                        children: exportError,
                       }),
-                    b &&
+                    exportedFileName &&
                       (0, scope.W.jsxs)(`p`, {
                         className: `flex items-center gap-1.5 text-xs text-emerald-700 dark:text-emerald-400`,
                         children: [
                           (0, scope.W.jsx)(scope.o, { className: `size-3.5` }),
                           `已导出 `,
-                          b,
+                          exportedFileName,
                         ],
                       }),
                     (0, scope.W.jsxs)(`button`, {
                       type: `button`,
-                      disabled: !I,
+                      disabled: !canExport,
                       onClick: () => void ie(),
                       className: `flex h-10 w-full items-center justify-center gap-1.5 rounded-xl bg-brand-500 text-sm font-semibold text-white shadow-lg shadow-brand-500/25 transition-colors hover:bg-brand-600 disabled:opacity-40 disabled:shadow-none`,
                       children: [
-                        h
+                        isExporting
                           ? (0, scope.W.jsx)(scope.u, { className: `size-4 animate-spin` })
                           : (0, scope.W.jsx)(scope.c, { className: `size-4` }),
-                        h ? `加密中` : `导出备份文件`,
+                        isExporting ? `加密中` : `导出备份文件`,
                       ],
                     }),
                   ],
@@ -704,46 +859,46 @@ export const appRuntime = createUiModuleRuntime({
                   children: [
                     (0, scope.W.jsxs)(`button`, {
                       type: `button`,
-                      onClick: () => S.current?.click(),
+                      onClick: () => fileInputRef.current?.click(),
                       className: `flex min-h-20 w-full flex-col items-center justify-center gap-1.5 rounded-lg border border-dashed border-brand-300 bg-brand-50/60 px-4 text-sm font-semibold text-brand-700 transition-colors hover:bg-brand-50 dark:border-brand-800 dark:bg-brand-950/20 dark:text-brand-300`,
                       children: [
                         (0, scope.W.jsx)(scope.B, { className: `size-4` }),
-                        C || `选择备份文件开始迁移`,
+                        importFileName || `选择备份文件开始迁移`,
                       ],
                     }),
                     (0, scope.W.jsx)(`input`, {
-                      ref: S,
+                      ref: fileInputRef,
                       type: `file`,
                       accept: `.json,application/json`,
                       'aria-label': `选择备份文件`,
                       className: `hidden`,
-                      onChange: (e) => {
-                        let t = e.target.files?.[0];
-                        (t && oe(t), (e.target.value = ``));
+                      onChange: (event) => {
+                        let selectedFile = event.target.files?.[0];
+                        (selectedFile && oe(selectedFile), (event.target.value = ``));
                       },
                     }),
-                    D &&
+                    isEncrypted &&
                       (0, scope.W.jsx)(scope.Q, {
                         label: `备份口令`,
                         hint: `导出这个文件时设置的口令`,
                         children: (0, scope.W.jsx)(`input`, {
                           type: `password`,
-                          value: k,
-                          onChange: (e) => A(e.target.value),
+                          value: importPassphrase,
+                          onChange: (event) => setImportPassphrase(event.target.value),
                           className: `w-full rounded-xl bg-ink-50 px-3 py-2 text-sm text-ink-900 outline-none ring-1 ring-black/5 transition-shadow placeholder:text-ink-800/30 focus:ring-2 focus:ring-brand-500/50 dark:bg-ink-900 dark:text-ink-50 dark:ring-white/10 dark:placeholder:text-ink-100/25`,
                           placeholder: `输入导出时设置的口令`,
                           autoComplete: `current-password`,
-                          onKeyDown: (e) => {
-                            e.key === `Enter` && ce && se();
+                          onKeyDown: (event) => {
+                            event.key === `Enter` && canImport && se();
                           },
                         }),
                       }),
-                    N &&
+                    importError &&
                       (0, scope.W.jsx)(`p`, {
                         className: `text-xs text-rose-600 dark:text-rose-400`,
-                        children: N,
+                        children: importError,
                       }),
-                    j &&
+                    importPlan &&
                       (0, scope.W.jsxs)(`div`, {
                         className: `space-y-2`,
                         children: [
@@ -752,37 +907,37 @@ export const appRuntime = createUiModuleRuntime({
                             children: [
                               (0, scope.W.jsx)(scope.qs, {
                                 label: `新建站点`,
-                                value: j.newSites.length,
+                                value: importPlan.newSites.length,
                                 tone: `brand`,
                               }),
                               (0, scope.W.jsx)(scope.qs, {
                                 label: `导入账号`,
-                                value: j.accounts.length,
+                                value: importPlan.accounts.length,
                                 tone: `emerald`,
                               }),
                               (0, scope.W.jsx)(scope.qs, {
                                 label: `代理节点`,
-                                value: j.newProxies.length,
+                                value: importPlan.newProxies.length,
                                 tone: `sky`,
                               }),
                               (0, scope.W.jsx)(scope.qs, {
                                 label: `已导入过`,
-                                value: j.duplicateCount,
+                                value: importPlan.duplicateCount,
                                 tone: `ink`,
                               }),
                             ],
                           }),
-                          (j.reusedSiteCount > 0 || j.reusedProxyCount > 0) &&
+                          (importPlan.reusedSiteCount > 0 || importPlan.reusedProxyCount > 0) &&
                             (0, scope.W.jsxs)(`p`, {
                               className: `text-[11px] text-ink-800/50 dark:text-ink-100/40`,
                               children: [
-                                j.reusedSiteCount > 0 &&
-                                  `另有 ${j.reusedSiteCount} 个站点本机已存在，账号会挂到已有站点上。`,
-                                j.reusedProxyCount > 0 &&
-                                  `${j.reusedSiteCount > 0 ? ` ` : ``}${j.reusedProxyCount} 个代理节点本机已存在，按节点名复用。`,
+                                importPlan.reusedSiteCount > 0 &&
+                                  `另有 ${importPlan.reusedSiteCount} 个站点本机已存在，账号会挂到已有站点上。`,
+                                importPlan.reusedProxyCount > 0 &&
+                                  `${importPlan.reusedSiteCount > 0 ? ` ` : ``}${importPlan.reusedProxyCount} 个代理节点本机已存在，按节点名复用。`,
                               ],
                             }),
-                          j.newProxies.length > 0 &&
+                          importPlan.newProxies.length > 0 &&
                             (0, scope.W.jsxs)(`div`, {
                               className: `rounded-lg bg-sky-50 px-3 py-2.5 dark:bg-sky-950/20`,
                               children: [
@@ -806,7 +961,7 @@ export const appRuntime = createUiModuleRuntime({
                                 }),
                               ],
                             }),
-                          j.unmatched.length > 0 &&
+                          importPlan.unmatched.length > 0 &&
                             (0, scope.W.jsxs)(`div`, {
                               className: `flex items-start gap-2 rounded-lg bg-amber-50 px-3 py-2.5 dark:bg-amber-950/20`,
                               children: [
@@ -817,21 +972,27 @@ export const appRuntime = createUiModuleRuntime({
                                   className: `min-w-0 text-[11px] leading-relaxed text-amber-800 dark:text-amber-200`,
                                   children: [
                                     (0, scope.W.jsxs)(`b`, {
-                                      children: [j.unmatched.length, ` 个账号找不到对应站点`],
+                                      children: [
+                                        importPlan.unmatched.length,
+                                        ` 个账号找不到对应站点`,
+                                      ],
                                     }),
                                     `，不会被导入：`,
                                     (0, scope.W.jsxs)(`span`, {
                                       className: `mt-0.5 block truncate`,
-                                      title: j.unmatched
-                                        .map((e) => `${e.username} @ ${e.siteLoginUrl}`)
+                                      title: importPlan.unmatched
+                                        .map(
+                                          (account) =>
+                                            `${account.username} @ ${account.siteLoginUrl}`,
+                                        )
                                         .join(`、`),
                                       children: [
-                                        j.unmatched
+                                        importPlan.unmatched
                                           .slice(0, 3)
-                                          .map((e) => e.username)
+                                          .map((account) => account.username)
                                           .join(`、`),
-                                        j.unmatched.length > 3
-                                          ? ` 等 ${j.unmatched.length} 个`
+                                        importPlan.unmatched.length > 3
+                                          ? ` 等 ${importPlan.unmatched.length} 个`
                                           : ``,
                                       ],
                                     }),
@@ -841,23 +1002,26 @@ export const appRuntime = createUiModuleRuntime({
                             }),
                         ],
                       }),
-                    C &&
+                    importFileName &&
                       (0, scope.W.jsxs)(`button`, {
                         type: `button`,
-                        disabled: !ce,
+                        disabled: !canImport,
                         onClick: () => void se(),
                         className: `flex h-10 w-full items-center justify-center gap-1.5 rounded-lg bg-brand-500 text-sm font-semibold text-white shadow-lg shadow-brand-500/25 transition-colors hover:bg-brand-600 disabled:opacity-40 disabled:shadow-none`,
                         children: [
-                          ee
+                          isImporting
                             ? (0, scope.W.jsx)(scope.u, { className: `size-4 animate-spin` })
                             : (0, scope.W.jsx)(scope.Ce, { className: `size-4` }),
-                          ee ? `正在迁移` : `全部导入到本机`,
+                          isImporting ? `正在迁移` : `全部导入到本机`,
                         ],
                       }),
-                    F &&
+                    importResultMessage &&
                       (0, scope.W.jsxs)(`p`, {
                         className: `flex items-center gap-1.5 text-xs text-emerald-700 dark:text-emerald-400`,
-                        children: [(0, scope.W.jsx)(scope.o, { className: `size-3.5` }), F],
+                        children: [
+                          (0, scope.W.jsx)(scope.o, { className: `size-3.5` }),
+                          importResultMessage,
+                        ],
                       }),
                   ],
                 }),
@@ -865,43 +1029,56 @@ export const appRuntime = createUiModuleRuntime({
         }),
       });
     };
-    scope.Zl = function Zl({ mode: e, compact: t, surface: n, disabled: r = !1, onChange: i }) {
+    scope.Zl = function Zl({
+      mode: launchMode,
+      compact: compact,
+      surface: surface,
+      disabled: disabled = !1,
+      onChange: onChange,
+    }) {
       return (0, scope.W.jsxs)(`div`, {
         role: `radiogroup`,
         'aria-label': `扩展打开方式`,
-        'data-mode': e,
-        'aria-busy': r,
+        'data-mode': launchMode,
+        'aria-busy': disabled,
         className: (0, scope.R)(
           `launch-mode-switch inline-flex h-9 items-center gap-0.5 rounded-lg bg-white p-1 text-ink-800 ring-1 ring-black/5 dark:bg-white/5 dark:text-ink-100 dark:ring-white/10`,
-          r && `launch-mode-switch-busy`,
+          disabled && `launch-mode-switch-busy`,
         ),
         children: [
           (0, scope.W.jsx)(`span`, {
             className: (0, scope.R)(
               `launch-mode-caption px-1.5 text-[9px] font-bold uppercase text-ink-800/45 dark:text-ink-100/45`,
-              t && `sr-only`,
+              compact && `sr-only`,
             ),
             children: `打开方式`,
           }),
-          scope.Xl.map(({ value: a, label: o, Icon: s }) => {
-            let c = e === a,
-              l = a === `tab` ? n === `page` : n === `sidepanel`;
+          scope.Xl.map(({ value: optionMode, label: optionLabel, Icon: OptionIcon }) => {
+            let isSelected = launchMode === optionMode,
+              isCurrentSurface =
+                optionMode === `tab` ? surface === `page` : surface === `sidepanel`;
             return (0, scope.W.jsxs)(
               scope.w.button,
               {
                 whileTap: { scale: 0.92 },
                 type: `button`,
-                disabled: r,
+                disabled: disabled,
                 role: `radio`,
-                'aria-checked': c,
-                'aria-label': `${o}模式`,
-                title: c && l ? `当前为${o}模式` : `切换到${o}并立即打开`,
+                'aria-checked': isSelected,
+                'aria-label': `${optionLabel}模式`,
+                title:
+                  isSelected && isCurrentSurface
+                    ? `当前为${optionLabel}模式`
+                    : `切换到${optionLabel}并立即打开`,
                 onClick: () => {
-                  (!c || !l) && i(a);
+                  (!isSelected || !isCurrentSurface) && onChange(optionMode);
                 },
-                className: (0, scope.R)(`launch-mode-option`, c && `launch-mode-option-active`),
+                className: (0, scope.R)(
+                  `launch-mode-option`,
+                  isSelected && `launch-mode-option-active`,
+                ),
                 children: [
-                  c &&
+                  isSelected &&
                     (0, scope.W.jsx)(scope.w.span, {
                       layoutId: `launch-mode-active`,
                       className: `launch-mode-active-plate`,
@@ -911,23 +1088,23 @@ export const appRuntime = createUiModuleRuntime({
                   (0, scope.W.jsx)(`span`, {
                     className: `launch-mode-icon`,
                     'aria-hidden': `true`,
-                    children: (0, scope.W.jsx)(s, { className: `size-3.5` }),
+                    children: (0, scope.W.jsx)(OptionIcon, { className: `size-3.5` }),
                   }),
                   (0, scope.W.jsx)(`span`, {
-                    className: (0, scope.R)(`launch-mode-label`, t && `sr-only`),
-                    children: o,
+                    className: (0, scope.R)(`launch-mode-label`, compact && `sr-only`),
+                    children: optionLabel,
                   }),
                 ],
               },
-              a,
+              optionMode,
             );
           }),
         ],
       });
     };
   },
-  initialize(scope, step, modules) {
-    switch (step) {
+  initialize(scope, initializationStep, modules) {
+    switch (initializationStep) {
       case 0: {
         scope.Cn = `sidepanel`;
         break;
@@ -970,23 +1147,32 @@ export const appRuntime = createUiModuleRuntime({
     }
   },
   storeProperties: {
-    store_Ui_setLaunchMode(scope, e, t) {
+    store_Ui_setLaunchMode(scope, setState, getState) {
       return {
-        async setLaunchMode(n) {
-          let r = t().launchMode;
-          if (r === n) return;
-          let i = ++scope.Ri;
-          e({ launchMode: n });
-          let a = await (0, scope.H)({ type: `SET_LAUNCH_MODE`, mode: n, requestId: i });
-          if (i === scope.Ri && !a.ok)
-            throw ((scope.Ri += 1), e({ launchMode: r }), Error(a.error));
+        async setLaunchMode(launchMode) {
+          let previousLaunchMode = getState().launchMode;
+          if (previousLaunchMode === launchMode) return;
+          let requestId = ++scope.Ri;
+          setState({ launchMode: launchMode });
+          let response = await (0, scope.H)({
+            type: `SET_LAUNCH_MODE`,
+            mode: launchMode,
+            requestId: requestId,
+          });
+          if (requestId === scope.Ri && !response.ok)
+            throw (
+              (scope.Ri += 1),
+              setState({ launchMode: previousLaunchMode }),
+              Error(response.error)
+            );
         },
       };
     },
-    store_Ui_syncLaunchMode(scope, e, t) {
+    store_Ui_syncLaunchMode(scope, setState, getState) {
       return {
-        syncLaunchMode(n) {
-          t().launchMode !== n && ((scope.Ri += 1), e({ launchMode: n }));
+        syncLaunchMode(launchMode) {
+          getState().launchMode !== launchMode &&
+            ((scope.Ri += 1), setState({ launchMode: launchMode }));
         },
       };
     },

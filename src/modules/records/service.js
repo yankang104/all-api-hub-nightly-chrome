@@ -1,4 +1,3 @@
-/** 记录统计后台：余额、奖励、快照、手动完成依据和执行结果采集。 */
 import { bgAccountsState } from '../accounts/service.js';
 import { bgSitesState } from '../sites/service.js';
 import { bgCheckinState } from '../checkin/service.js';
@@ -8,27 +7,36 @@ import { bgEntryState } from '../../entries/background.js';
 
 export const bgRecordsState = { store: {} };
 
-function Qr(e) {
-  return Number.isNaN(e.getTime())
+function Qr(date) {
+  return Number.isNaN(date.getTime())
     ? null
-    : { year: e.getFullYear(), month: e.getMonth() + 1, day: e.getDate() };
+    : { year: date.getFullYear(), month: date.getMonth() + 1, day: date.getDate() };
 }
 
-function $r(e) {
-  let t = e
+function $r(dateText) {
+  let dateMatch = dateText
     .replace(/[年月日]/g, `/`)
     .replace(/[.\-]/g, `/`)
     .match(/((?:19|20)\d{2})\s*\/\s*(\d{1,2})\s*\/\s*(\d{1,2})/);
-  if (!t) return null;
-  let n = Number(t[1]),
-    r = Number(t[2]),
-    i = Number(t[3]);
-  if (!Number.isInteger(r) || r < 1 || r > 12 || !Number.isInteger(i) || i < 1 || i > 31)
+  if (!dateMatch) return null;
+  let year = Number(dateMatch[1]),
+    month = Number(dateMatch[2]),
+    day = Number(dateMatch[3]);
+  if (
+    !Number.isInteger(month) ||
+    month < 1 ||
+    month > 12 ||
+    !Number.isInteger(day) ||
+    day < 1 ||
+    day > 31
+  )
     return null;
-  let a = new Date(n, r - 1, i);
-  return a.getFullYear() !== n || a.getMonth() + 1 !== r || a.getDate() !== i
+  let parsedDate = new Date(year, month - 1, day);
+  return parsedDate.getFullYear() !== year ||
+    parsedDate.getMonth() + 1 !== month ||
+    parsedDate.getDate() !== day
     ? null
-    : { year: n, month: r, day: i };
+    : { year, month, day };
 }
 
 function ei(e, t = new Date()) {
@@ -55,13 +63,13 @@ function ei(e, t = new Date()) {
   return null;
 }
 
-function ii(e) {
-  if (e.includes(`,`)) {
-    if (!/^-?\d{1,3}(?:,\d{3})+(?:\.\d+)?$/.test(e)) return null;
-    e = e.replace(/,/g, ``);
+function ii(numericText) {
+  if (numericText.includes(`,`)) {
+    if (!/^-?\d{1,3}(?:,\d{3})+(?:\.\d+)?$/.test(numericText)) return null;
+    numericText = numericText.replace(/,/g, ``);
   }
-  let t = Number(e);
-  return Number.isFinite(t) ? t : null;
+  let numericValue = Number(numericText);
+  return Number.isFinite(numericValue) ? numericValue : null;
 }
 
 function ai(e, t) {
@@ -71,8 +79,13 @@ function ai(e, t) {
   return { reward: t.reward, ...(r ? { symbol: r } : {}) };
 }
 
-function oi(e) {
-  if (e) return e === `¥` || e === `￥` ? e : /^(?:cny|rmb)$/i.test(e) ? `¥` : `$`;
+function oi(currencyCode) {
+  if (currencyCode)
+    return currencyCode === `¥` || currencyCode === `￥`
+      ? currencyCode
+      : /^(?:cny|rmb)$/i.test(currencyCode)
+        ? `¥`
+        : `$`;
 }
 
 function si(e) {
@@ -175,11 +188,11 @@ function ui(e, t) {
   return null;
 }
 
-function pi(e) {
-  return typeof e == `number` && Number.isFinite(e)
-    ? e
-    : typeof e == `string` && e.trim() !== `` && Number.isFinite(Number(e))
-      ? Number(e)
+function pi(value) {
+  return typeof value == `number` && Number.isFinite(value)
+    ? value
+    : typeof value == `string` && value.trim() !== `` && Number.isFinite(Number(value))
+      ? Number(value)
       : null;
 }
 
@@ -487,8 +500,8 @@ function Di(e) {
   };
 }
 
-function Oi(e) {
-  return bgPlatformState.Ci(new Date(e));
+function Oi(timestamp) {
+  return bgPlatformState.formatLocalDate(new Date(timestamp));
 }
 
 function ki(e, t, n = bgRecordsState.Ei) {
@@ -544,8 +557,8 @@ function Mi(e, t, n, r, i = 90, a) {
   );
 }
 
-function Ni(e) {
-  return e ? `visible` : `api`;
+function Ni(isVisibleText) {
+  return isVisibleText ? `visible` : `api`;
 }
 
 function Li(e) {
@@ -611,7 +624,7 @@ function ha(e, t) {
   };
 }
 
-function ga(e, t = bgPlatformState.Ci()) {
+function ga(e, t = bgPlatformState.formatLocalDate()) {
   let n = e?.daily;
   if (!n) return null;
   let r = n[t];
@@ -638,7 +651,7 @@ function ga(e, t = bgPlatformState.Ci()) {
   );
 }
 
-function _a(e, t, n = bgPlatformState.Ci()) {
+function _a(e, t, n = bgPlatformState.formatLocalDate()) {
   let r = ga(t, n),
     i = r?.metrics.verdict === `rewarded`,
     a =
@@ -794,7 +807,7 @@ export async function handleRecordsMessage(e, i) {
               at: e.snapshot.at,
               source: Ni(e.snapshot.fromVisibleText),
             }),
-            bgPlatformState.$(),
+            bgPlatformState.notifyStatusChanged(),
             { ok: !0 });
       });
     case `REFRESH_BALANCE`:
@@ -818,11 +831,11 @@ export async function handleRecordsMessage(e, i) {
           (await bgRecordsState.store.saveCheckinReward(
             o.id,
             c.reward,
-            bgPlatformState.Ci(),
+            bgPlatformState.formatLocalDate(),
             Date.now(),
             c.symbol,
           ),
-          bgPlatformState.$()),
+          bgPlatformState.notifyStatusChanged()),
         { ok: !0 }
       );
     }
@@ -932,7 +945,7 @@ export function initializeBackgroundRecords(step) {
     case 131: {
       Object.assign(bgRecordsState.store, {
         async saveBalance(e, n) {
-          return bgPlatformState.R(async () => {
+          return bgPlatformState.withAppDataLock(async () => {
             let i = await bgPlatformState.t.get(bgPlatformState.r.balances, {}),
               a = i[e],
               o = n.symbol ?? a?.symbol,
@@ -948,7 +961,7 @@ export function initializeBackgroundRecords(step) {
     case 132: {
       Object.assign(bgRecordsState.store, {
         async saveCheckinReward(e, n, i, a = Date.now(), o) {
-          return bgPlatformState.R(async () => {
+          return bgPlatformState.withAppDataLock(async () => {
             let s = await bgPlatformState.t.get(bgPlatformState.r.balances, {}),
               c = s[e],
               l = c ?? { quota: 0, usedQuota: 0, at: a, error: `余额尚未读取` },
@@ -974,7 +987,7 @@ export function initializeBackgroundRecords(step) {
     case 133: {
       Object.assign(bgRecordsState.store, {
         async clearBalance(e) {
-          return bgPlatformState.R(async () => {
+          return bgPlatformState.withAppDataLock(async () => {
             let n = await bgPlatformState.t.get(bgPlatformState.r.balances, {});
             if (!(e in n)) return;
             let i = { ...n };
@@ -987,7 +1000,7 @@ export function initializeBackgroundRecords(step) {
     case 134: {
       Object.assign(bgRecordsState.store, {
         async saveBalanceError(e, n) {
-          return bgPlatformState.R(async () => {
+          return bgPlatformState.withAppDataLock(async () => {
             let i = await bgPlatformState.t.get(bgPlatformState.r.balances, {}),
               a = i[e];
             await bgPlatformState.t.set(bgPlatformState.r.balances, {

@@ -1,9 +1,3 @@
-/**
- * 内容脚本迁移归属表。
- *
- * 范围以原发布代码的顶层声明名定位，避免按不稳定的行号切分。
- * 每一段的真实声明和初始化都会写入功能模块，入口仅保留启动顺序。
- */
 module.exports = {
   autoLogin: {
     source: 'content-scripts/auto-login.js',

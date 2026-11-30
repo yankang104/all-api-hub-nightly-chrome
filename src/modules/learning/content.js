@@ -10,7 +10,6 @@ import {
   stableLotteryControlSelector,
 } from './lottery-learning.js';
 
-/** 学习签到内容逻辑：安全动作录制、页面引导、用户 ID 观察和学习事件回报。  */
 export function createLearningAutoContent(__contentScope) {
   const __contentState = bindContentState(__contentScope, [
     'sm',
@@ -2128,7 +2127,7 @@ export function createLearningAutoContent(__contentScope) {
                         __contentScope.fg,
                       )
                     : (0, __contentScope.Wh)((0, __contentScope.Sg)());
-                // 抽奖只学习结果标志，中奖兑换码和页面里其它新出现的文本不进入共享流程。
+
                 if (lotteryBefore) e = t?.words;
                 (e || t) &&
                   this.onEvent({

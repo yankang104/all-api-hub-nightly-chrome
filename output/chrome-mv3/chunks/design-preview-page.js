@@ -442,22 +442,22 @@ var q = [
   }
 ];
 var ke2 = [`一`, `二`, `三`, `四`, `五`, `六`, `日`];
-function J({ title: e, subtitle: t, onClose: n2, children: r, footer: i2, wide: a = false }) {
+function ModalDialog({ title, subtitle, onClose, children, footer, wide = false }) {
   return (0, G.useEffect)(() => {
-    function e2(e3) {
-      e3.key === `Escape` && n2();
+    function e(e2) {
+      e2.key === `Escape` && onClose();
     }
-    return window.addEventListener(`keydown`, e2), () => window.removeEventListener(`keydown`, e2);
-  }, [n2]), (0, K.jsx)(`div`, {
+    return window.addEventListener(`keydown`, e), () => window.removeEventListener(`keydown`, e);
+  }, [onClose]), (0, K.jsx)(`div`, {
     className: `modal-overlay`,
     role: `presentation`,
-    onClick: n2,
+    onClick: onClose,
     children: (0, K.jsxs)(`div`, {
-      className: `modal-dialog${a ? ` wide` : ``}`,
+      className: `modal-dialog${wide ? ` wide` : ``}`,
       role: `dialog`,
       "aria-modal": `true`,
-      "aria-label": e,
-      onClick: (e2) => e2.stopPropagation(),
+      "aria-label": title,
+      onClick: (e) => e.stopPropagation(),
       children: [
         (0, K.jsxs)(`header`, {
           className: `modal-head`,
@@ -465,37 +465,37 @@ function J({ title: e, subtitle: t, onClose: n2, children: r, footer: i2, wide: 
             (0, K.jsxs)(`div`, {
               className: `modal-heading`,
               children: [
-                (0, K.jsx)(`strong`, { children: e }),
-                t && (0, K.jsx)(`span`, { children: t })
+                (0, K.jsx)(`strong`, { children: title }),
+                subtitle && (0, K.jsx)(`span`, { children: subtitle })
               ]
             }),
             (0, K.jsx)(`button`, {
               className: `modal-close`,
               "aria-label": `关闭弹窗`,
-              onClick: n2,
+              onClick: onClose,
               children: (0, K.jsx)(nt, { size: 16 })
             })
           ]
         }),
-        (0, K.jsx)(`div`, { className: `modal-body`, children: r }),
-        i2 && (0, K.jsx)(`footer`, { className: `modal-footer`, children: i2 })
+        (0, K.jsx)(`div`, { className: `modal-body`, children }),
+        footer && (0, K.jsx)(`footer`, { className: `modal-footer`, children: footer })
       ]
     })
   });
 }
-function Y({ label: e, hint: t, children: n2 }) {
+function FieldLabel({ label, hint, children }) {
   return (0, K.jsxs)(`label`, {
     className: `field`,
     children: [
       (0, K.jsxs)(`span`, {
         className: `field-label`,
-        children: [e, t && (0, K.jsx)(`em`, { children: t })]
+        children: [label, hint && (0, K.jsx)(`em`, { children: hint })]
       }),
-      n2
+      children
     ]
   });
 }
-function Ae({ sites: e, accounts: t, assignAccountId: n2, onClose: r, onToast: i2 }) {
+function ProxyManagerDialog({ sites: e, accounts: t, assignAccountId: n2, onClose: r, onToast: i2 }) {
   let [a, o2] = (0, G.useState)(n2 ? `assign` : `exits`), [s, f3] = (0, G.useState)(q), [p, g3] = (0, G.useState)(``), [_, v3] = (0, G.useState)([]), [y, b2] = (0, G.useState)(null), [x, S2] = (0, G.useState)(null), [ee, te] = (0, G.useState)(``), [T, ne] = (0, G.useState)(`7897`), [E2, O2] = (0, G.useState)(() => {
     let t2 = {};
     for (let n3 of e)
@@ -524,7 +524,7 @@ function Ae({ sites: e, accounts: t, assignAccountId: n2, onClose: r, onToast: i
     let n3 = new Set(s.map((e3) => e3.id)), r2 = e2.filter((e3) => !n3.has(e3.id));
     f3((e3) => [...e3, ...r2]), i2(r2.length ? `${t2}：导入 ${r2.length} 个固定出口` : `${t2}：没有新的出口`);
   }
-  return (0, K.jsxs)(J, {
+  return (0, K.jsxs)(ModalDialog, {
     title: `代理管理`,
     subtitle: `固定出口按账号绑定，避免同一账号在不同地区登录触发风控`,
     wide: true,
@@ -963,31 +963,36 @@ function Ae({ sites: e, accounts: t, assignAccountId: n2, onClose: r, onToast: i
     ]
   });
 }
-function je2({ sites: e, onClose: t, onSaved: n2, onToast: r }) {
-  let [i2, a] = (0, G.useState)(true), [s, c3] = (0, G.useState)(`08:30`), [l, u2] = (0, G.useState)([0, 1, 2, 3, 4, 5, 6]), [d, f3] = (0, G.useState)(() => e.flatMap((e2) => e2.accounts.map((e3) => e3.id))), p = e.reduce((e2, t2) => e2 + t2.accounts.length, 0), m2 = l.length > 0 && /^\d{2}:\d{2}$/.test(s) && d.length > 0, g3 = d.length === p ? `全部账号 (${p})` : `已选 ${d.length}/${p} 个账号`;
+function ScheduledCheckinDialog({
+  sites,
+  onClose,
+  onSaved,
+  onToast
+}) {
+  let [i2, a] = (0, G.useState)(true), [s, c3] = (0, G.useState)(`08:30`), [l, u2] = (0, G.useState)([0, 1, 2, 3, 4, 5, 6]), [d, f3] = (0, G.useState)(() => sites.flatMap((e) => e.accounts.map((e2) => e2.id))), p = sites.reduce((e, t) => e + t.accounts.length, 0), m2 = l.length > 0 && /^\d{2}:\d{2}$/.test(s) && d.length > 0, g3 = d.length === p ? `全部账号 (${p})` : `已选 ${d.length}/${p} 个账号`;
   function _() {
-    let [e2, t2] = s.split(`:`).map(Number), n3 = /* @__PURE__ */ new Date(), r2 = new Date(n3.getFullYear(), n3.getMonth(), n3.getDate(), e2, t2, 0, 0);
-    return r2.getTime() <= n3.getTime() && r2.setDate(r2.getDate() + 1), `${r2.getDate() === n3.getDate() ? `今天` : `明天`} ${s}`;
+    let [e, t] = s.split(`:`).map(Number), n2 = /* @__PURE__ */ new Date(), r = new Date(n2.getFullYear(), n2.getMonth(), n2.getDate(), e, t, 0, 0);
+    return r.getTime() <= n2.getTime() && r.setDate(r.getDate() + 1), `${r.getDate() === n2.getDate() ? `今天` : `明天`} ${s}`;
   }
-  function v3(e2) {
-    f3((t2) => t2.includes(e2) ? t2.filter((t3) => t3 !== e2) : [...t2, e2]);
+  function v3(e) {
+    f3((t) => t.includes(e) ? t.filter((t2) => t2 !== e) : [...t, e]);
   }
-  return (0, K.jsxs)(J, {
+  return (0, K.jsxs)(ModalDialog, {
     title: `定时签到`,
     wide: true,
-    onClose: t,
+    onClose,
     footer: (0, K.jsxs)(K.Fragment, {
       children: [
         (0, K.jsx)(`span`, {
           className: `modal-footer-note`,
           children: i2 && m2 ? `${_()} · ${g3}` : `未启用`
         }),
-        (0, K.jsx)(`button`, { className: `modal-button`, onClick: t, children: `取消` }),
+        (0, K.jsx)(`button`, { className: `modal-button`, onClick: onClose, children: `取消` }),
         (0, K.jsxs)(`button`, {
           className: `modal-button primary`,
           disabled: !m2,
           onClick: () => {
-            n2(i2 ? _() : `未启用`), r(i2 ? `定时签到已保存：${_()} · ${g3}` : `已关闭定时签到`), t();
+            onSaved(i2 ? _() : `未启用`), onToast(i2 ? `定时签到已保存：${_()} · ${g3}` : `已关闭定时签到`), onClose();
           },
           children: [(0, K.jsx)(pe, { size: 13 }), `保存计划`]
         })
@@ -1009,7 +1014,7 @@ function je2({ sites: e, onClose: t, onSaved: n2, onToast: r }) {
             role: `switch`,
             "aria-checked": i2,
             "aria-label": i2 ? `关闭定时签到` : `开启定时签到`,
-            onClick: () => a((e2) => !e2),
+            onClick: () => a((e) => !e),
             children: [
               (0, K.jsx)(`span`, { className: `switch-track`, children: (0, K.jsx)(`i`, {}) }),
               (0, K.jsx)(w2, { size: 12 })
@@ -1020,32 +1025,32 @@ function je2({ sites: e, onClose: t, onSaved: n2, onToast: r }) {
       (0, K.jsxs)(`div`, {
         className: `form-grid`,
         children: [
-          (0, K.jsx)(Y, {
+          (0, K.jsx)(FieldLabel, {
             label: `执行时间`,
             children: (0, K.jsx)(`input`, {
               className: `input`,
               type: `time`,
               "aria-label": `执行时间`,
               value: s,
-              onChange: (e2) => c3(e2.target.value)
+              onChange: (e) => c3(e.target.value)
             })
           }),
-          (0, K.jsx)(Y, {
+          (0, K.jsx)(FieldLabel, {
             label: `执行日`,
             hint: `至少一天`,
             children: (0, K.jsx)(`div`, {
               className: `weekday-row`,
               children: ke2.map(
-                (e2, t2) => (0, K.jsx)(
+                (e, t) => (0, K.jsx)(
                   `button`,
                   {
-                    className: `weekday-chip${l.includes(t2) ? ` on` : ``}`,
-                    "aria-pressed": l.includes(t2),
-                    "aria-label": `星期${e2}`,
-                    onClick: () => u2((e3) => e3.includes(t2) ? e3.filter((e4) => e4 !== t2) : [...e3, t2]),
-                    children: e2
+                    className: `weekday-chip${l.includes(t) ? ` on` : ``}`,
+                    "aria-pressed": l.includes(t),
+                    "aria-label": `星期${e}`,
+                    onClick: () => u2((e2) => e2.includes(t) ? e2.filter((e3) => e3 !== t) : [...e2, t]),
+                    children: e
                   },
-                  e2
+                  e
                 )
               )
             })
@@ -1069,7 +1074,7 @@ function je2({ sites: e, onClose: t, onSaved: n2, onToast: r }) {
                 children: [
                   (0, K.jsxs)(`button`, {
                     className: `link-button`,
-                    onClick: () => f3(e.flatMap((e2) => e2.accounts.map((e3) => e3.id))),
+                    onClick: () => f3(sites.flatMap((e) => e.accounts.map((e2) => e2.id))),
                     children: [(0, K.jsx)(m, { size: 12 }), `全选`]
                   }),
                   (0, K.jsx)(`button`, {
@@ -1083,8 +1088,8 @@ function je2({ sites: e, onClose: t, onSaved: n2, onToast: r }) {
           }),
           (0, K.jsx)(`div`, {
             className: `account-picker`,
-            children: e.map((e2) => {
-              let t2 = e2.accounts.map((e3) => e3.id), n3 = t2.every((e3) => d.includes(e3)), r2 = !n3 && t2.some((e3) => d.includes(e3));
+            children: sites.map((e) => {
+              let t = e.accounts.map((e2) => e2.id), n2 = t.every((e2) => d.includes(e2)), r = !n2 && t.some((e2) => d.includes(e2));
               return (0, K.jsxs)(
                 `div`,
                 {
@@ -1092,45 +1097,45 @@ function je2({ sites: e, onClose: t, onSaved: n2, onToast: r }) {
                   children: [
                     (0, K.jsxs)(`button`, {
                       className: `picker-site`,
-                      "aria-pressed": n3,
+                      "aria-pressed": n2,
                       onClick: () => f3(
-                        (e3) => n3 ? e3.filter((e4) => !t2.includes(e4)) : [.../* @__PURE__ */ new Set([...e3, ...t2])]
+                        (e2) => n2 ? e2.filter((e3) => !t.includes(e3)) : [.../* @__PURE__ */ new Set([...e2, ...t])]
                       ),
                       children: [
                         (0, K.jsx)(`span`, {
-                          className: `marker${n3 ? ` on` : r2 ? ` partial` : ``}`,
-                          children: n3 && (0, K.jsx)(pe, { size: 11 })
+                          className: `marker${n2 ? ` on` : r ? ` partial` : ``}`,
+                          children: n2 && (0, K.jsx)(pe, { size: 11 })
                         }),
                         (0, K.jsx)(Te, { size: 13 }),
-                        (0, K.jsx)(`strong`, { children: e2.name }),
-                        (0, K.jsxs)(`em`, { children: [e2.accounts.length, ` 个账号`] })
+                        (0, K.jsx)(`strong`, { children: e.name }),
+                        (0, K.jsxs)(`em`, { children: [e.accounts.length, ` 个账号`] })
                       ]
                     }),
                     (0, K.jsx)(`div`, {
                       className: `picker-accounts`,
-                      children: e2.accounts.map((e3) => {
-                        let t3 = d.includes(e3.id);
+                      children: e.accounts.map((e2) => {
+                        let t2 = d.includes(e2.id);
                         return (0, K.jsxs)(
                           `button`,
                           {
-                            className: `picker-account${t3 ? ` on` : ``}`,
-                            "aria-pressed": t3,
-                            onClick: () => v3(e3.id),
+                            className: `picker-account${t2 ? ` on` : ``}`,
+                            "aria-pressed": t2,
+                            onClick: () => v3(e2.id),
                             children: [
                               (0, K.jsx)(`span`, {
-                                className: `marker${t3 ? ` on` : ``}`,
-                                children: t3 && (0, K.jsx)(pe, { size: 11 })
+                                className: `marker${t2 ? ` on` : ``}`,
+                                children: t2 && (0, K.jsx)(pe, { size: 11 })
                               }),
-                              e3.label ?? e3.name
+                              e2.label ?? e2.name
                             ]
                           },
-                          e3.id
+                          e2.id
                         );
                       })
                     })
                   ]
                 },
-                e2.id
+                e.id
               );
             })
           })
@@ -1156,7 +1161,7 @@ function Me2({ mode: e, site: t, proxies: n2, onClose: r, onSave: i2 }) {
     flow: t?.flow ?? `通用登录 → 核对当前账号 → 自动识别签到 · 可一次学习登录与签到`,
     proxy: t?.proxy ?? ``
   }), c3 = a.name.trim().length > 0 && a.domain.trim().length > 0;
-  return (0, K.jsxs)(J, {
+  return (0, K.jsxs)(ModalDialog, {
     title: e === `new` ? `添加站点` : `编辑站点 · ${t?.name ?? ``}`,
     subtitle: `站点地址决定适配家族；不确定时先选自动识别，签到流程可以后续学习`,
     wide: true,
@@ -1180,7 +1185,7 @@ function Me2({ mode: e, site: t, proxies: n2, onClose: r, onSave: i2 }) {
       (0, K.jsxs)(`div`, {
         className: `form-grid`,
         children: [
-          (0, K.jsx)(Y, {
+          (0, K.jsx)(FieldLabel, {
             label: `站点名称`,
             children: (0, K.jsx)(`input`, {
               className: `input`,
@@ -1190,7 +1195,7 @@ function Me2({ mode: e, site: t, proxies: n2, onClose: r, onSave: i2 }) {
               placeholder: `例如 AnyRouter`
             })
           }),
-          (0, K.jsx)(Y, {
+          (0, K.jsx)(FieldLabel, {
             label: `站点地址`,
             children: (0, K.jsx)(`input`, {
               className: `input`,
@@ -1200,7 +1205,7 @@ function Me2({ mode: e, site: t, proxies: n2, onClose: r, onSave: i2 }) {
               placeholder: `anyrouter.top 或完整登录页地址`
             })
           }),
-          (0, K.jsx)(Y, {
+          (0, K.jsx)(FieldLabel, {
             label: `签到方式`,
             children: (0, K.jsx)(`select`, {
               className: `input`,
@@ -1212,7 +1217,7 @@ function Me2({ mode: e, site: t, proxies: n2, onClose: r, onSave: i2 }) {
               )
             })
           }),
-          (0, K.jsx)(Y, {
+          (0, K.jsx)(FieldLabel, {
             label: `站点代理`,
             hint: `留空则跟随全局`,
             children: (0, K.jsxs)(`select`, {
@@ -1228,7 +1233,7 @@ function Me2({ mode: e, site: t, proxies: n2, onClose: r, onSave: i2 }) {
           })
         ]
       }),
-      (0, K.jsx)(Y, {
+      (0, K.jsx)(FieldLabel, {
         label: `执行流程说明`,
         hint: `展示在站点卡片上`,
         children: (0, K.jsx)(`textarea`, {
@@ -1258,7 +1263,7 @@ function Ne({ mode: e, site: t, account: n2, proxies: r, onClose: i2, onSave: a 
     proxy: n2?.proxy ?? ``,
     note: n2?.note ?? ``
   }), l = s.name.trim().length > 0;
-  return (0, K.jsxs)(J, {
+  return (0, K.jsxs)(ModalDialog, {
     title: e === `new` ? `添加账号 · ${t.name}` : `编辑账号 · ${n2?.name ?? ``}`,
     subtitle: `账号密码存放在扩展本地存储，预览页不会读取或写入任何凭据`,
     onClose: i2,
@@ -1281,7 +1286,7 @@ function Ne({ mode: e, site: t, account: n2, proxies: r, onClose: i2, onSave: a 
       (0, K.jsxs)(`div`, {
         className: `form-grid`,
         children: [
-          (0, K.jsx)(Y, {
+          (0, K.jsx)(FieldLabel, {
             label: `账号名称`,
             children: (0, K.jsx)(`input`, {
               className: `input`,
@@ -1291,7 +1296,7 @@ function Ne({ mode: e, site: t, account: n2, proxies: r, onClose: i2, onSave: a 
               placeholder: `用于区分多个账号，例如 主账号`
             })
           }),
-          (0, K.jsx)(Y, {
+          (0, K.jsx)(FieldLabel, {
             label: `标签`,
             hint: `可留空`,
             children: (0, K.jsx)(`input`, {
@@ -1304,7 +1309,7 @@ function Ne({ mode: e, site: t, account: n2, proxies: r, onClose: i2, onSave: a 
           })
         ]
       }),
-      (0, K.jsx)(Y, {
+      (0, K.jsx)(FieldLabel, {
         label: `账号代理`,
         hint: `固定出口可避免异地登录风控`,
         children: (0, K.jsxs)(`select`, {
@@ -1318,7 +1323,7 @@ function Ne({ mode: e, site: t, account: n2, proxies: r, onClose: i2, onSave: a 
           ]
         })
       }),
-      (0, K.jsx)(Y, {
+      (0, K.jsx)(FieldLabel, {
         label: `备注`,
         hint: `会显示在账号行；余额失败原因也写在这里`,
         children: (0, K.jsx)(`textarea`, {
@@ -1338,7 +1343,7 @@ function Pe2({ siteCount: e, accountCount: t, onClose: n2, onToast: r }) {
     `
 `
   ).filter((e2) => e2.trim().length > 0);
-  return (0, K.jsxs)(J, {
+  return (0, K.jsxs)(ModalDialog, {
     title: `备份与迁移`,
     subtitle: `备份包含站点、账号、代理与学习流程，不含明文密码`,
     wide: true,
@@ -1491,7 +1496,7 @@ function Fe({ sites: e, onClose: t, onToast: n2 }) {
     `
 `
   ).map((e2) => e2.trim()).filter(Boolean), o2 = a.filter((e2) => e2.includes(`----`) || e2.includes(`,`) || e2.includes(`	`));
-  return (0, K.jsxs)(J, {
+  return (0, K.jsxs)(ModalDialog, {
     title: `导入账号`,
     subtitle: `每行一个账号，格式：站点域名,账号,密码 或 域名----账号----密码`,
     wide: true,
@@ -1570,7 +1575,7 @@ function Ie2({ onClose: e, onToast: n2 }) {
     { id: `b3`, name: `1412's API`, url: `https://napi.kid1412.qzz.io/login` },
     { id: `b4`, name: `其他中转站`, url: `https://example-relay.dev/signin` }
   ], [i2, a] = (0, G.useState)([`b1`, `b2`]);
-  return (0, K.jsxs)(J, {
+  return (0, K.jsxs)(ModalDialog, {
     title: `从书签导入`,
     subtitle: `只读取书签标题和地址生成站点，不读取书签里的其他内容`,
     onClose: e,
@@ -1644,7 +1649,7 @@ function Le({
   onToast: l
 }) {
   let u2 = e.accounts.filter((e2) => e2.status === `attention`), d = e.accounts.filter((e2) => e2.balance == null);
-  return (0, K.jsxs)(J, {
+  return (0, K.jsxs)(ModalDialog, {
     title: `${e.name} · 站点信息`,
     subtitle: e.domain,
     onClose: n2,
@@ -1770,7 +1775,7 @@ function Re2({
   onConfirm: a,
   onCancel: o2
 }) {
-  return (0, K.jsx)(J, {
+  return (0, K.jsx)(ModalDialog, {
     title: e,
     onClose: o2,
     footer: (0, K.jsxs)(K.Fragment, {
@@ -2688,7 +2693,7 @@ function qe(e) {
   };
 }
 function $() {
-  let [e, n2] = (0, G.useState)(De2), [i2, c3] = (0, G.useState)(`总览`), [l, u2] = (0, G.useState)(`全部`), [p, m2] = (0, G.useState)(``), [h, g3] = (0, G.useState)(`oneapi`), [_, b2] = (0, G.useState)(true), [x, T] = (0, G.useState)(``), [D, O2] = (0, G.useState)(null), [k, A] = (0, G.useState)(0), [j, re] = (0, G.useState)(null), [ie, ae] = (0, G.useState)(false), [P, I] = (0, G.useState)([]), [L2, le2] = (0, G.useState)(false), [R2, z2] = (0, G.useState)(false), [fe2, pe3] = (0, G.useState)(`顺序`), [he3, ge2] = (0, G.useState)([]), [_e3, ve2] = (0, G.useState)(`明天 08:30`), [B2, V2] = (0, G.useState)(null), H2 = e.flatMap((e2) => e2.accounts), U2 = H2.filter((e2) => e2.status === `running`).length, xe3 = H2.filter((e2) => e2.status === `pending`).length, W2 = H2.filter((e2) => e2.status === `attention`).length, we2 = H2.filter((e2) => e2.status === `done`).length, Ee2 = xe3 + W2, Oe2 = H2.length ? Math.round(we2 / H2.length * 100) : 0, ke3 = e.reduce((e2, t) => e2 + qe(t).total, 0), J2 = e.reduce((e2, t) => e2 + qe(t).missing, 0), Y2 = (0, G.useMemo)(() => {
+  let [e, n2] = (0, G.useState)(De2), [i2, c3] = (0, G.useState)(`总览`), [l, u2] = (0, G.useState)(`全部`), [p, m2] = (0, G.useState)(``), [h, g3] = (0, G.useState)(`oneapi`), [_, b2] = (0, G.useState)(true), [x, T] = (0, G.useState)(``), [D, O2] = (0, G.useState)(null), [k, A] = (0, G.useState)(0), [j, re] = (0, G.useState)(null), [ie, ae] = (0, G.useState)(false), [P, I] = (0, G.useState)([]), [L2, le2] = (0, G.useState)(false), [R2, z2] = (0, G.useState)(false), [fe2, pe3] = (0, G.useState)(`顺序`), [he3, ge2] = (0, G.useState)([]), [_e3, ve2] = (0, G.useState)(`明天 08:30`), [B2, V2] = (0, G.useState)(null), H2 = e.flatMap((e2) => e2.accounts), U2 = H2.filter((e2) => e2.status === `running`).length, xe3 = H2.filter((e2) => e2.status === `pending`).length, W2 = H2.filter((e2) => e2.status === `attention`).length, we2 = H2.filter((e2) => e2.status === `done`).length, Ee2 = xe3 + W2, Oe2 = H2.length ? Math.round(we2 / H2.length * 100) : 0, ke3 = e.reduce((e2, t) => e2 + qe(t).total, 0), J = e.reduce((e2, t) => e2 + qe(t).missing, 0), Y = (0, G.useMemo)(() => {
     let t = p.trim().toLowerCase();
     return e.map((e2) => ({
       site: e2,
@@ -2701,8 +2706,8 @@ function $() {
       (e2) => e2.accounts.length > 0 || !t && l === `全部` && e2.site.accounts.length === 0
     );
   }, [e, l, p, D]), X2 = (0, G.useMemo)(
-    () => L2 ? [...Y2].sort((e2, t) => e2.site.name.localeCompare(t.site.name, `zh-Hans-CN`)) : Y2,
-    [Y2, L2]
+    () => L2 ? [...Y].sort((e2, t) => e2.site.name.localeCompare(t.site.name, `zh-Hans-CN`)) : Y,
+    [Y, L2]
   ), ze2 = X2.reduce((e2, t) => e2 + t.accounts.length, 0), Be3 = H2.find((e2) => e2.status === `running`), Ve2 = Be3 ? e.find((e2) => e2.accounts.some((e3) => e3.id === Be3.id)) : void 0, Z2 = H2.filter((e2) => e2.status === `pending`).slice(0, 3);
   function $2(e2) {
     T(e2), window.setTimeout(() => T(``), 2200);
@@ -3147,7 +3152,7 @@ function $() {
                               H2.length,
                               ` 个账号 · 余额合计 `,
                               Q(ke3),
-                              J2 > 0 && `（${J2} 个未获取）`
+                              J > 0 && `（${J} 个未获取）`
                             ]
                           })
                         ]
@@ -3646,14 +3651,19 @@ function $() {
           })
         ]
       }),
-      B2?.kind === `proxy` && (0, K.jsx)(Ae, {
+      B2?.kind === `proxy` && (0, K.jsx)(ProxyManagerDialog, {
         sites: e,
         accounts: H2,
         assignAccountId: B2.assignAccountId,
         onClose: () => V2(null),
         onToast: $2
       }),
-      B2?.kind === `schedule` && (0, K.jsx)(je2, { sites: e, onClose: () => V2(null), onSaved: ve2, onToast: $2 }),
+      B2?.kind === `schedule` && (0, K.jsx)(ScheduledCheckinDialog, {
+        sites: e,
+        onClose: () => V2(null),
+        onSaved: ve2,
+        onToast: $2
+      }),
       B2?.kind === `backup` && (0, K.jsx)(Pe2, {
         siteCount: e.length,
         accountCount: H2.length,

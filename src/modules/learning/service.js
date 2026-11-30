@@ -1,4 +1,3 @@
-/** 学习签到后台：录制会话、步骤生成、路线学习与目标账号身份观察。 */
 import { bgAccountsState } from '../accounts/service.js';
 import { bgSitesState } from '../sites/service.js';
 import { bgCheckinState } from '../checkin/service.js';
@@ -132,7 +131,7 @@ function Su(e, t) {
 
 async function Cu(e, t) {
   let n = new Map();
-  for (let r of bgSliderState.yu(e)) {
+  for (let r of bgSliderState.getCookieDomainCandidates(e)) {
     let i = await chrome.cookies.getAll({ domain: r, ...(t ? { storeId: t } : {}) });
     for (let t of i) bu(t, e) && n.set(xu(t), t);
   }
@@ -936,7 +935,7 @@ function _f(e, t, n = {}) {
   const lastLottery = o.findLastIndex(isLearnedLotteryAction);
   const lotteryOutcome = lastLottery >= 0 ? o[lastLottery].evidence : undefined;
   const lotteryScopes = lotteryOutcome?.selector ? [lotteryOutcome.selector] : [];
-  // 开奖后关闭结果框等收尾动作会移除成功证据，回放在最后一次开奖处结束。
+
   if (lastLottery >= 0 && lotteryScopes.length) o = o.slice(0, lastLottery + 1);
   let s = nf(e, i, o),
     learnedPath = n.identityPath ? Ld(e, n.identityPath) : null,
@@ -2267,8 +2266,6 @@ async function Im(e, i, o = {}) {
         n = ip(e, p);
       if (!ne({ ...p, ...n })) {
         try {
-          // Learning updates this site's reusable login template. Each account retains its
-          // independent login preference and selected provider, including automatic detection.
           await bgSitesState.store.updateSite(p.id, n);
         } catch (e) {
           A.push(e instanceof Error ? e.message : String(e));
@@ -2395,7 +2392,7 @@ async function Im(e, i, o = {}) {
     let ie = up({ saved: k, notices: ee, failures: A, siteConfigBlockers: te });
     if (!ie.ok) return { ok: !1, error: ie.error };
     let ae = ie.notices;
-    (await Vm(s), bgPlatformState.$());
+    (await Vm(s), bgPlatformState.notifyStatusChanged());
     let j = [...ae, ...(h ? [bgLearningState.Xp] : [])];
     return {
       ok: !0,
@@ -2484,7 +2481,7 @@ async function Im(e, i, o = {}) {
       );
     }
   let _ = {
-    runId: bgPlatformState.Ti(`learn`),
+    runId: bgPlatformState.createPrefixedId(`learn`),
     accountId: e,
     siteId: u.id,
     kind: i ?? `checkin`,
@@ -2650,7 +2647,7 @@ async function Um(e) {
   let t = await bgProxiesState.Mm(e);
   return t
     ? (await Vm(t),
-      bgPlatformState.$(),
+      bgPlatformState.notifyStatusChanged(),
       { ok: !0, feature: { learning: { active: !1, eventCount: 0, tabId: t.tabId } } })
     : { ok: !1, error: `该账号当前没有在进行的签到学习` };
 }

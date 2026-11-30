@@ -1,7 +1,7 @@
 {
   "inputs": {
     "src/shared/background-platform.js": {
-      "bytes": 40007,
+      "bytes": 39167,
       "imports": [
         {
           "path": "src/modules/accounts/service.js",
@@ -17,7 +17,7 @@
       "format": "esm"
     },
     "src/modules/slider/service.js": {
-      "bytes": 72742,
+      "bytes": 73292,
       "imports": [
         {
           "path": "src/modules/checkin/service.js",
@@ -33,7 +33,7 @@
       "format": "esm"
     },
     "src/modules/records/service.js": {
-      "bytes": 31384,
+      "bytes": 31870,
       "imports": [
         {
           "path": "src/modules/accounts/service.js",
@@ -69,7 +69,7 @@
       "format": "esm"
     },
     "src/modules/proxies/service.js": {
-      "bytes": 69901,
+      "bytes": 72194,
       "imports": [
         {
           "path": "src/modules/accounts/service.js",
@@ -110,17 +110,17 @@
       "format": "esm"
     },
     "src/shared/account-identity.js": {
-      "bytes": 58973,
+      "bytes": 57879,
       "imports": [],
       "format": "esm"
     },
     "src/modules/learning/lottery-learning.js": {
-      "bytes": 7937,
+      "bytes": 7413,
       "imports": [],
       "format": "esm"
     },
     "src/modules/learning/service.js": {
-      "bytes": 101653,
+      "bytes": 101330,
       "imports": [
         {
           "path": "src/modules/accounts/service.js",
@@ -171,7 +171,7 @@
       "format": "esm"
     },
     "src/modules/settings/service.js": {
-      "bytes": 4273,
+      "bytes": 6723,
       "imports": [
         {
           "path": "src/shared/background-platform.js",
@@ -182,7 +182,7 @@
       "format": "esm"
     },
     "src/shared/site-login-recipes.js": {
-      "bytes": 4007,
+      "bytes": 3476,
       "imports": [
         {
           "path": "src/shared/account-identity.js",
@@ -193,7 +193,7 @@
       "format": "esm"
     },
     "src/modules/checkin/service.js": {
-      "bytes": 127945,
+      "bytes": 129138,
       "imports": [
         {
           "path": "src/modules/accounts/service.js",
@@ -254,7 +254,7 @@
       "format": "esm"
     },
     "src/modules/sites/service.js": {
-      "bytes": 90697,
+      "bytes": 90651,
       "imports": [
         {
           "path": "src/modules/accounts/service.js",
@@ -285,7 +285,7 @@
       "format": "esm"
     },
     "src/modules/accounts/service.js": {
-      "bytes": 41020,
+      "bytes": 41023,
       "imports": [
         {
           "path": "src/modules/sites/service.js",
@@ -326,7 +326,7 @@
       "format": "esm"
     },
     "src/entries/background.js": {
-      "bytes": 26537,
+      "bytes": 26482,
       "imports": [
         {
           "path": "src/modules/accounts/service.js",
@@ -377,12 +377,12 @@
       "format": "esm"
     },
     "src/shared/content-runtime.js": {
-      "bytes": 955,
+      "bytes": 700,
       "imports": [],
       "format": "esm"
     },
     "src/shared/content-support.js": {
-      "bytes": 60695,
+      "bytes": 60455,
       "imports": [
         {
           "path": "src/shared/content-runtime.js",
@@ -393,7 +393,7 @@
       "format": "esm"
     },
     "src/modules/learning/identity-learning.js": {
-      "bytes": 10490,
+      "bytes": 10292,
       "imports": [
         {
           "path": "src/shared/account-identity.js",
@@ -404,7 +404,7 @@
       "format": "esm"
     },
     "src/modules/learning/content.js": {
-      "bytes": 73425,
+      "bytes": 73189,
       "imports": [
         {
           "path": "src/shared/content-runtime.js",
@@ -430,7 +430,7 @@
       "format": "esm"
     },
     "src/shared/login-state.js": {
-      "bytes": 9573,
+      "bytes": 9028,
       "imports": [
         {
           "path": "src/shared/account-identity.js",
@@ -441,7 +441,7 @@
       "format": "esm"
     },
     "src/modules/checkin/content.js": {
-      "bytes": 424822,
+      "bytes": 422972,
       "imports": [
         {
           "path": "src/shared/content-runtime.js",
@@ -467,7 +467,7 @@
       "format": "esm"
     },
     "src/modules/slider/content.js": {
-      "bytes": 186061,
+      "bytes": 185951,
       "imports": [
         {
           "path": "src/shared/content-runtime.js",
@@ -478,7 +478,7 @@
       "format": "esm"
     },
     "src/shared/session-observation.js": {
-      "bytes": 9718,
+      "bytes": 8850,
       "imports": [
         {
           "path": "src/shared/account-identity.js",
@@ -562,12 +562,12 @@
       "format": "esm"
     },
     "src/shared/ui-scope.js": {
-      "bytes": 1342,
+      "bytes": 1098,
       "imports": [],
       "format": "esm"
     },
     "src/shared/ui-runtime.js": {
-      "bytes": 30904,
+      "bytes": 30634,
       "imports": [
         {
           "path": "src/shared/ui-scope.js",
@@ -589,7 +589,7 @@
       "format": "esm"
     },
     "src/modules/sites/view.js": {
-      "bytes": 193993,
+      "bytes": 225554,
       "imports": [
         {
           "path": "src/shared/ui-scope.js",
@@ -605,7 +605,7 @@
       "format": "esm"
     },
     "src/modules/records/view.js": {
-      "bytes": 68494,
+      "bytes": 78614,
       "imports": [
         {
           "path": "src/shared/ui-scope.js",
@@ -616,7 +616,7 @@
       "format": "esm"
     },
     "src/modules/proxies/view.js": {
-      "bytes": 169044,
+      "bytes": 207647,
       "imports": [
         {
           "path": "src/shared/ui-scope.js",
@@ -627,12 +627,12 @@
       "format": "esm"
     },
     "src/modules/accounts/batch-input.js": {
-      "bytes": 4832,
+      "bytes": 4669,
       "imports": [],
       "format": "esm"
     },
     "src/modules/accounts/view.js": {
-      "bytes": 186550,
+      "bytes": 189045,
       "imports": [
         {
           "path": "src/shared/ui-scope.js",
@@ -658,7 +658,7 @@
       "format": "esm"
     },
     "src/shared/ui-components.js": {
-      "bytes": 13812,
+      "bytes": 13700,
       "imports": [
         {
           "path": "src/shared/ui-scope.js",
@@ -715,7 +715,7 @@
       "format": "esm"
     },
     "src/modules/settings/view.js": {
-      "bytes": 38823,
+      "bytes": 51459,
       "imports": [
         {
           "path": "src/shared/ui-scope.js",
@@ -726,7 +726,7 @@
       "format": "esm"
     },
     "src/modules/learning/view.js": {
-      "bytes": 49564,
+      "bytes": 49362,
       "imports": [
         {
           "path": "src/shared/ui-scope.js",
@@ -737,7 +737,7 @@
       "format": "esm"
     },
     "src/modules/checkin/view.js": {
-      "bytes": 55029,
+      "bytes": 54831,
       "imports": [
         {
           "path": "src/shared/ui-scope.js",
@@ -759,7 +759,7 @@
       "format": "esm"
     },
     "src/entries/management-app.js": {
-      "bytes": 82049,
+      "bytes": 82210,
       "imports": [
         {
           "path": "src/shared/ui-scope.js",
@@ -877,7 +877,7 @@
       "format": "esm"
     },
     "src/previews/design-preview.js": {
-      "bytes": 176577,
+      "bytes": 176979,
       "imports": [
         {
           "path": "src/vendor/react-dom-and-shared-icons.js",
@@ -904,7 +904,7 @@
       "format": "esm"
     },
     "src/previews/layout-preview.js": {
-      "bytes": 2783,
+      "bytes": 2723,
       "imports": [
         {
           "path": "src/vendor/react-dom-and-shared-icons.js",
@@ -929,6 +929,22 @@
         }
       ],
       "format": "esm"
+    },
+    "src/previews/academic-preview.js": {
+      "bytes": 12477,
+      "imports": [],
+      "format": "esm"
+    },
+    "src/entries/academic-preview-page.js": {
+      "bytes": 107,
+      "imports": [
+        {
+          "path": "src/previews/academic-preview.js",
+          "kind": "import-statement",
+          "original": "../previews/academic-preview.js"
+        }
+      ],
+      "format": "esm"
     }
   },
   "outputs": {
@@ -936,7 +952,7 @@
       "imports": [],
       "exports": [],
       "inputs": {},
-      "bytes": 1180832
+      "bytes": 1184997
     },
     "output/chrome-mv3/background/checkin-service.js": {
       "imports": [],
@@ -944,16 +960,16 @@
       "entryPoint": "src/entries/background.js",
       "inputs": {
         "src/shared/background-platform.js": {
-          "bytesInOutput": 39457
+          "bytesInOutput": 38685
         },
         "src/modules/slider/service.js": {
-          "bytesInOutput": 72715
+          "bytesInOutput": 73437
         },
         "src/modules/records/service.js": {
-          "bytesInOutput": 31084
+          "bytesInOutput": 31590
         },
         "src/modules/proxies/service.js": {
-          "bytesInOutput": 70085
+          "bytesInOutput": 72234
         },
         "src/shared/account-identity.js": {
           "bytesInOutput": 13161
@@ -962,34 +978,34 @@
           "bytesInOutput": 2651
         },
         "src/modules/learning/service.js": {
-          "bytesInOutput": 100263
+          "bytesInOutput": 100390
         },
         "src/modules/settings/service.js": {
-          "bytesInOutput": 4202
+          "bytesInOutput": 6554
         },
         "src/shared/site-login-recipes.js": {
-          "bytesInOutput": 806
+          "bytesInOutput": 713
         },
         "src/modules/checkin/service.js": {
-          "bytesInOutput": 124761
+          "bytesInOutput": 125984
         },
         "src/modules/sites/service.js": {
-          "bytesInOutput": 91726
+          "bytesInOutput": 91873
         },
         "src/modules/accounts/service.js": {
-          "bytesInOutput": 39508
+          "bytesInOutput": 39607
         },
         "src/entries/background.js": {
-          "bytesInOutput": 25276
+          "bytesInOutput": 25325
         }
       },
-      "bytes": 616200
+      "bytes": 622709
     },
     "output/chrome-mv3/content-scripts/auto-login.js.map": {
       "imports": [],
       "exports": [],
       "inputs": {},
-      "bytes": 1379296
+      "bytes": 1372852
     },
     "output/chrome-mv3/content-scripts/auto-login.js": {
       "imports": [],
@@ -1003,7 +1019,7 @@
           "bytesInOutput": 45029
         },
         "src/shared/account-identity.js": {
-          "bytesInOutput": 57496
+          "bytesInOutput": 58147
         },
         "src/modules/learning/identity-learning.js": {
           "bytesInOutput": 10520
@@ -1018,13 +1034,13 @@
           "bytesInOutput": 8929
         },
         "src/shared/site-login-recipes.js": {
-          "bytesInOutput": 3479
+          "bytesInOutput": 3386
         },
         "src/modules/checkin/content.js": {
           "bytesInOutput": 412595
         },
         "src/modules/slider/content.js": {
-          "bytesInOutput": 125858
+          "bytesInOutput": 126160
         },
         "src/shared/session-observation.js": {
           "bytesInOutput": 2198
@@ -1033,13 +1049,13 @@
           "bytesInOutput": 1127
         }
       },
-      "bytes": 745981
+      "bytes": 746841
     },
     "output/chrome-mv3/content-scripts/session-observer.js.map": {
       "imports": [],
       "exports": [],
       "inputs": {},
-      "bytes": 81613
+      "bytes": 79632
     },
     "output/chrome-mv3/content-scripts/session-observer.js": {
       "imports": [],
@@ -1050,19 +1066,19 @@
           "bytesInOutput": 8732
         },
         "src/shared/session-observation.js": {
-          "bytesInOutput": 6768
+          "bytesInOutput": 6654
         },
         "src/entries/session-observer.js": {
           "bytesInOutput": 34
         }
       },
-      "bytes": 15663
+      "bytes": 15549
     },
     "output/chrome-mv3/content-scripts/slider-captcha-frame.js.map": {
       "imports": [],
       "exports": [],
       "inputs": {},
-      "bytes": 314354
+      "bytes": 313737
     },
     "output/chrome-mv3/content-scripts/slider-captcha-frame.js": {
       "imports": [],
@@ -1093,7 +1109,7 @@
     "output/chrome-mv3/chunks/management-page.js": {
       "imports": [
         {
-          "path": "output/chrome-mv3/chunks/shared-4WPAYKWW.js",
+          "path": "output/chrome-mv3/chunks/shared-YEG6MS7S.js",
           "kind": "import-statement"
         },
         {
@@ -1101,7 +1117,7 @@
           "kind": "import-statement"
         },
         {
-          "path": "output/chrome-mv3/chunks/shared-H24MTGK6.js",
+          "path": "output/chrome-mv3/chunks/shared-JD4IH36G.js",
           "kind": "import-statement"
         },
         {
@@ -1127,7 +1143,7 @@
     "output/chrome-mv3/chunks/sidepanel-page.js": {
       "imports": [
         {
-          "path": "output/chrome-mv3/chunks/shared-4WPAYKWW.js",
+          "path": "output/chrome-mv3/chunks/shared-YEG6MS7S.js",
           "kind": "import-statement"
         },
         {
@@ -1135,7 +1151,7 @@
           "kind": "import-statement"
         },
         {
-          "path": "output/chrome-mv3/chunks/shared-H24MTGK6.js",
+          "path": "output/chrome-mv3/chunks/shared-JD4IH36G.js",
           "kind": "import-statement"
         },
         {
@@ -1152,20 +1168,20 @@
       },
       "bytes": 361
     },
-    "output/chrome-mv3/chunks/shared-4WPAYKWW.js.map": {
+    "output/chrome-mv3/chunks/shared-YEG6MS7S.js.map": {
       "imports": [],
       "exports": [],
       "inputs": {},
-      "bytes": 1133878
+      "bytes": 1146621
     },
-    "output/chrome-mv3/chunks/shared-4WPAYKWW.js": {
+    "output/chrome-mv3/chunks/shared-YEG6MS7S.js": {
       "imports": [
         {
           "path": "output/chrome-mv3/chunks/shared-CR5LZACA.js",
           "kind": "import-statement"
         },
         {
-          "path": "output/chrome-mv3/chunks/shared-H24MTGK6.js",
+          "path": "output/chrome-mv3/chunks/shared-JD4IH36G.js",
           "kind": "import-statement"
         },
         {
@@ -1178,7 +1194,7 @@
       ],
       "inputs": {
         "src/modules/settings/view.js": {
-          "bytesInOutput": 35353
+          "bytesInOutput": 45592
         },
         "src/modules/learning/view.js": {
           "bytesInOutput": 43479
@@ -1190,16 +1206,16 @@
           "bytesInOutput": 478151
         },
         "src/entries/management-app.js": {
-          "bytesInOutput": 74473
+          "bytesInOutput": 74819
         }
       },
-      "bytes": 683605
+      "bytes": 694190
     },
     "output/chrome-mv3/chunks/design-preview-page.js.map": {
       "imports": [],
       "exports": [],
       "inputs": {},
-      "bytes": 300858
+      "bytes": 301152
     },
     "output/chrome-mv3/chunks/design-preview-page.js": {
       "imports": [
@@ -1216,13 +1232,13 @@
       "entryPoint": "src/entries/design-preview-page.js",
       "inputs": {
         "src/previews/design-preview.js": {
-          "bytesInOutput": 166106
+          "bytesInOutput": 166425
         },
         "src/entries/design-preview-page.js": {
           "bytesInOutput": 0
         }
       },
-      "bytes": 166499
+      "bytes": 166818
     },
     "output/chrome-mv3/chunks/shared-CR5LZACA.js.map": {
       "imports": [],
@@ -1264,12 +1280,12 @@
       "imports": [],
       "exports": [],
       "inputs": {},
-      "bytes": 5496
+      "bytes": 5438
     },
     "output/chrome-mv3/chunks/layout-preview-page.js": {
       "imports": [
         {
-          "path": "output/chrome-mv3/chunks/shared-H24MTGK6.js",
+          "path": "output/chrome-mv3/chunks/shared-JD4IH36G.js",
           "kind": "import-statement"
         },
         {
@@ -1281,21 +1297,21 @@
       "entryPoint": "src/entries/layout-preview-page.js",
       "inputs": {
         "src/previews/layout-preview.js": {
-          "bytesInOutput": 2434
+          "bytesInOutput": 2464
         },
         "src/entries/layout-preview-page.js": {
           "bytesInOutput": 0
         }
       },
-      "bytes": 2623
+      "bytes": 2653
     },
-    "output/chrome-mv3/chunks/shared-H24MTGK6.js.map": {
+    "output/chrome-mv3/chunks/shared-JD4IH36G.js.map": {
       "imports": [],
       "exports": [],
       "inputs": {},
-      "bytes": 1759025
+      "bytes": 1844168
     },
-    "output/chrome-mv3/chunks/shared-H24MTGK6.js": {
+    "output/chrome-mv3/chunks/shared-JD4IH36G.js": {
       "imports": [
         {
           "path": "output/chrome-mv3/chunks/shared-RH4UF5PN.js",
@@ -1360,25 +1376,25 @@
           "bytesInOutput": 2786
         },
         "src/modules/sites/view.js": {
-          "bytesInOutput": 179490
+          "bytesInOutput": 206063
         },
         "src/modules/records/view.js": {
-          "bytesInOutput": 64256
+          "bytesInOutput": 73025
         },
         "src/modules/proxies/view.js": {
-          "bytesInOutput": 158224
+          "bytesInOutput": 190817
         },
         "src/modules/accounts/batch-input.js": {
           "bytesInOutput": 4598
         },
         "src/modules/accounts/view.js": {
-          "bytesInOutput": 166936
+          "bytesInOutput": 169587
         },
         "src/shared/ui-components.js": {
           "bytesInOutput": 12226
         }
       },
-      "bytes": 936731
+      "bytes": 1007317
     },
     "output/chrome-mv3/chunks/shared-RH4UF5PN.js.map": {
       "imports": [],
@@ -1427,6 +1443,26 @@
         }
       },
       "bytes": 367516
+    },
+    "output/chrome-mv3/chunks/academic-preview-page.js.map": {
+      "imports": [],
+      "exports": [],
+      "inputs": {},
+      "bytes": 18109
+    },
+    "output/chrome-mv3/chunks/academic-preview-page.js": {
+      "imports": [],
+      "exports": [],
+      "entryPoint": "src/entries/academic-preview-page.js",
+      "inputs": {
+        "src/previews/academic-preview.js": {
+          "bytesInOutput": 12329
+        },
+        "src/entries/academic-preview-page.js": {
+          "bytesInOutput": 29
+        }
+      },
+      "bytes": 12435
     }
   }
 }

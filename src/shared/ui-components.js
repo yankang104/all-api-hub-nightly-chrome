@@ -1,4 +1,3 @@
-/** src/shared/ui-components.js: 功能模块实现，保留发布版本的符号以便逐步恢复命名。 */
 import { createUiModuleRuntime, createUiScope, initializeUiScope } from './ui-scope.js';
 
 import {

@@ -308,7 +308,6 @@ function recorderFixture({ url = 'https://sub.100xlabs.space/lottery', kind = 'c
 }
 
 function baibeiGift(fixture, { semantic = true, disabled = false } = {}) {
-  // These are the actual public Baibei LotteryView element attributes and decoration classes.
   const gift = new Element('div', {
     class: 'gift',
     cursor: 'pointer',
@@ -493,7 +492,6 @@ for (const resultText of ['恭喜中奖', '谢谢参与', 'You won', 'Thanks for
   test(`lottery learning: delayed ${resultText} becomes scoped completion evidence without recording prize codes`, () => {
     const fixture = recorderFixture();
     const gift = baibeiGift(fixture);
-    // The prize table already contains a miss outcome; that text cannot prove this draw succeeded.
     fixture.body.append(new Element('table').append(new Element('td', {}, '谢谢参与')));
     fixture.click(gift);
     fixture.advance(700);

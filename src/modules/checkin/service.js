@@ -1,4 +1,3 @@
-/** 签到执行后台：串行队列、任务、定时计划、身份闸门、取消与恢复。 */
 import { bgAccountsState } from '../accounts/service.js';
 import { bgSitesState, sanitizeLoginEntry } from '../sites/service.js';
 import { bgLearningState } from '../learning/service.js';
@@ -560,7 +559,7 @@ function Dt(e) {
   if (t.length) throw Error(t[0]);
 }
 
-function wi(e, t = bgPlatformState.Ci()) {
+function wi(e, t = bgPlatformState.formatLocalDate()) {
   return `${e}:${t}`;
 }
 
@@ -1562,7 +1561,7 @@ async function cm(e, t, n) {
       await bgCheckinState.H.clearProxyTransferred(e);
     else if (await bgCheckinState.V.rebind(i, e, a.runId))
       (await bgCheckinState.Z.rebindActiveTab(i, e))
-        ? (await bgCheckinState.H.forget(e), bgPlatformState.$())
+        ? (await bgCheckinState.H.forget(e), bgPlatformState.notifyStatusChanged())
         : (await bgCheckinState.V.rebind(e, i, a.runId).catch(() => null),
           a.usesExtensionProxy &&
             (await bgProxiesState.W.transfer(e, i).catch(() => {}),
@@ -1585,7 +1584,7 @@ async function lm(e) {
         ? await bgProxiesState.W.transfer(e, t.openerTabId).catch(() => {})
         : await bgProxiesState.W.release(e).catch(() => {})));
   let r = await bgPlatformState.n.get(bgLearningState.a(e), null);
-  r && (await bgLearningState.Vm(r).catch(() => {}), bgPlatformState.$());
+  r && (await bgLearningState.Vm(r).catch(() => {}), bgPlatformState.notifyStatusChanged());
   let i = await bgCheckinState.V.get(e),
     o = await bgCheckinState.H.entriesOf(e);
   if (i?.runId && Wo(i)) {
@@ -1629,7 +1628,7 @@ async function dm(e, t) {
           e !== r &&
             (t.proxyTransferred && (await bgCheckinState.H.clearProxyTransferred(e)),
             await bgCheckinState.H.forget(e));
-        return (await bgCheckinState.H.forget(r), bgPlatformState.$(), !0);
+        return (await bgCheckinState.H.forget(r), bgPlatformState.notifyStatusChanged(), !0);
       }
     }
   }
@@ -1770,7 +1769,7 @@ async function Sm(e, i) {
     o = await bgPlatformState.n.get(bgCheckinState.Vp, {}),
     s = Yi(e);
   if (o.key === a && o.signature === s) return;
-  let c = bgPlatformState.Ci(new Date()),
+  let c = bgPlatformState.formatLocalDate(new Date()),
     [l, u, d, f] = await Promise.all([
       bgPlatformState.t.get(bgPlatformState.r.accounts, []),
       bgPlatformState.t.get(bgPlatformState.r.status, {}),
@@ -1801,7 +1800,7 @@ async function Sm(e, i) {
       console.warn(`[定时签到] 入队失败：${e.error}`);
       return;
     }
-    bgPlatformState.$();
+    bgPlatformState.notifyStatusChanged();
   }
   await bgPlatformState.n.set(bgCheckinState.Vp, { key: a, signature: s });
 }
@@ -1891,7 +1890,7 @@ async function Ym(e, n) {
         at: Date.now(),
         source: `api`,
       }),
-        bgPlatformState.$());
+        bgPlatformState.notifyStatusChanged());
     } catch {}
 }
 
@@ -1970,23 +1969,32 @@ async function $m(e) {
   });
 }
 
-async function eh(e) {
-  let t = [...new Set(e.filter(Boolean))];
-  if (t.length === 0) return 0;
-  let n = new Set(t),
-    r = await bgCheckinState.Z.active(),
-    i = Eo(await chrome.storage.session.get(null)).filter((e) => n.has(e.accountId)),
-    a = new Set(i.map((e) => e.tabId).filter((e) => e > 0));
-  r && n.has(r.accountId) && r.tabId > 0 && a.add(r.tabId);
-  for (let e of a)
-    (await bgCheckinState.V.remove(e),
-      await jh(e, !0).catch(() => {}),
-      await Pp(e).catch(() => {}));
-  let o = await bgCheckinState.Z.cancel(t),
-    s = 0;
-  for (let e of t) (await bgCheckinState.V.clearInFlight(e)) && (s += 1);
-  let c = new Set(i.map((e) => e.accountId)).size;
-  return Math.max(o, s, c);
+async function eh(accountIds) {
+  let uniqueAccountIds = [...new Set(accountIds.filter(Boolean))];
+  if (uniqueAccountIds.length === 0) return 0;
+  let accountIdSet = new Set(uniqueAccountIds),
+    activeTask = await bgCheckinState.Z.active(),
+    storedSessionTasks = Eo(await chrome.storage.session.get(null)).filter((storedTask) =>
+      accountIdSet.has(storedTask.accountId),
+    ),
+    tabsToStop = new Set(
+      storedSessionTasks.map((storedTask) => storedTask.tabId).filter((tabId) => tabId > 0),
+    );
+  activeTask &&
+    accountIdSet.has(activeTask.accountId) &&
+    activeTask.tabId > 0 &&
+    tabsToStop.add(activeTask.tabId);
+  for (let tabId of tabsToStop)
+    (await bgCheckinState.V.remove(tabId),
+      await jh(tabId, !0).catch(() => {}),
+      await Pp(tabId).catch(() => {}));
+  let canceledQueueTaskCount = await bgCheckinState.Z.cancel(uniqueAccountIds),
+    clearedInFlightTaskCount = 0;
+  for (let accountId of uniqueAccountIds)
+    (await bgCheckinState.V.clearInFlight(accountId)) && (clearedInFlightTaskCount += 1);
+  let storedTaskAccountCount = new Set(storedSessionTasks.map((storedTask) => storedTask.accountId))
+    .size;
+  return Math.max(canceledQueueTaskCount, clearedInFlightTaskCount, storedTaskAccountCount);
 }
 
 async function th(e) {
@@ -2035,13 +2043,16 @@ async function Eh(e, t = {}) {
   if (Dh(e.loginUrl, i)) return (r.find((e) => e.active) ?? r[0])?.id;
 }
 
-function Dh(e, t) {
-  if (!e) return !1;
+function Dh(candidateUrl, referenceUrl) {
+  if (!candidateUrl) return !1;
   try {
-    let n = new URL(e),
-      r = new URL(t),
-      i = (e) => e.replace(/\/+$/, ``) || `/`;
-    return n.origin === r.origin && i(n.pathname) === i(r.pathname);
+    let candidate = new URL(candidateUrl),
+      reference = new URL(referenceUrl),
+      normalizePath = (path) => path.replace(/\/+$/, ``) || `/`;
+    return (
+      candidate.origin === reference.origin &&
+      normalizePath(candidate.pathname) === normalizePath(reference.pathname)
+    );
   } catch {
     return !1;
   }
@@ -2244,7 +2255,7 @@ async function Ah(e, n) {
     loginEntry = sanitizeLoginEntry(a.loginEntry),
     D = {
       tabId: C.id,
-      runId: bgPlatformState.Ti(`run`),
+      runId: bgPlatformState.createPrefixedId(`run`),
       accountId: a.id,
       siteId: d.id,
       username: a.username,
@@ -2288,7 +2299,7 @@ async function Ah(e, n) {
       stage: `login`,
       ...(E ? { context: { loginCheckinBalanceBefore: E } } : {}),
       steps: [
-        `扩展版本 ${bgPlatformState.im()}`,
+        `扩展版本 ${bgPlatformState.getExtensionVersion()}`,
         bgAccountsState.Nt(f),
         S
           ? (() => {
@@ -2318,7 +2329,7 @@ async function Ah(e, n) {
       { ok: !1, error: e instanceof Error ? e.message : String(e) }
     );
   }
-  return (bgPlatformState.$(), { ok: !0, tabId: C.id });
+  return (bgPlatformState.notifyStatusChanged(), { ok: !0, tabId: C.id });
 }
 
 async function jh(e, t = !1) {
@@ -2370,7 +2381,7 @@ async function Mh(e) {
       e.closeTab && (await Jm(e.tabId)),
       await qm(`释放代理`, () => jh(e.tabId)),
       await qm(`推进签到队列`, () => bgCheckinState.Z.finish(e.tabId)),
-      bgPlatformState.$(),
+      bgPlatformState.notifyStatusChanged(),
       !0
     );
   });
@@ -2412,7 +2423,7 @@ async function Ph() {
     ((await bgCheckinState.V.statusOf(e.accountId)) === `attention`
       ? (await jh(e.tabId).catch(() => {}),
         await bgCheckinState.Z.finish(e.tabId),
-        bgPlatformState.$())
+        bgPlatformState.notifyStatusChanged())
       : (e.tabId > 0 &&
           (await Mh({
             tabId: e.tabId,
@@ -2430,7 +2441,7 @@ async function Ph() {
             n !== `failed` &&
             (await bgCheckinState.V.fail(t.accountId, `签到任务状态丢失，后台已安全结束`)),
             await bgCheckinState.Z.finish(t.tabId),
-            bgPlatformState.$());
+            bgPlatformState.notifyStatusChanged());
         })));
 }
 
@@ -2442,7 +2453,7 @@ async function Fh() {
     ]),
     o = Oo({
       statuses: e,
-      day: bgPlatformState.Ci(),
+      day: bgPlatformState.formatLocalDate(),
       activeAccountId: i.active?.accountId,
       pendingAccountIds: i.pendingAccountIds,
       liveAccountIds: Eo(a).map((e) => e.accountId),
@@ -2450,7 +2461,7 @@ async function Fh() {
   if (o.length === 0) return;
   let s = 0;
   for (let e of o) (await bgCheckinState.V.clearInFlight(e)) && (s += 1);
-  s && bgPlatformState.$();
+  s && bgPlatformState.notifyStatusChanged();
 }
 
 async function Ih(e) {
@@ -2606,7 +2617,7 @@ export async function handleCheckinMessage(e, i) {
         ? bgPlatformState.X(async () =>
             bgPlatformState.rm(async () => {
               let t = await eh(e.accountIds);
-              return (bgPlatformState.$(), { ok: !0, feature: { stopped: t } });
+              return (bgPlatformState.notifyStatusChanged(), { ok: !0, feature: { stopped: t } });
             }),
           )
         : { ok: !1, error: `仅扩展管理页可以停止签到` };
@@ -2649,11 +2660,12 @@ export async function handleCheckinMessage(e, i) {
                 `OAuth 等待你在授权页面完成操作`,
                 t.steps ?? [],
               )) &&
-              bgPlatformState.$(),
+              bgPlatformState.notifyStatusChanged(),
             { ok: !0, task: null });
       }
       return (
-        (await bgCheckinState.V.resumeAttention(e, t.runId)) && bgPlatformState.$(),
+        (await bgCheckinState.V.resumeAttention(e, t.runId)) &&
+          bgPlatformState.notifyStatusChanged(),
         { ok: !0, task: t }
       );
     }
@@ -2773,7 +2785,7 @@ export async function handleCheckinMessage(e, i) {
               e.steps,
               e.resetLoginMethod === !0,
             ))
-          ? (bgPlatformState.$(), { ok: !0 })
+          ? (bgPlatformState.notifyStatusChanged(), { ok: !0 })
           : { ok: !1, error: `任务已结束` };
     }
     case `GITHUB_LOGOUT_COMPLETE`: {
@@ -2795,7 +2807,9 @@ export async function handleCheckinMessage(e, i) {
       return (
         await bgCheckinState.V.setGithubCredentialsSubmitted(t, r.runId, !1),
         (await bgCheckinState.V.updateStage(t, r.runId, `login`, a))
-          ? (bgPlatformState.$(), await chrome.tabs.update(t, { url: r.site.loginUrl }), { ok: !0 })
+          ? (bgPlatformState.notifyStatusChanged(),
+            await chrome.tabs.update(t, { url: r.site.loginUrl }),
+            { ok: !0 })
           : { ok: !1, error: `任务已结束` }
       );
     }
@@ -2833,7 +2847,7 @@ export async function handleCheckinMessage(e, i) {
         (await bgCheckinState.V.markAttention(n, e.runId, e.message, e.steps))
           ? (await jh(n).catch(() => {}),
             await bgCheckinState.Z.finish(n),
-            bgPlatformState.$(),
+            bgPlatformState.notifyStatusChanged(),
             { ok: !0 })
           : { ok: !1, error: `任务已结束` }
       );
@@ -2874,7 +2888,7 @@ export async function handleCheckinMessage(e, i) {
         await bgCheckinState.V.update(tabId, (current) =>
           current.runId === task.runId ? { ...current, manualLoginWaitUntil: deadline } : current,
         );
-        bgPlatformState.$();
+        bgPlatformState.notifyStatusChanged();
         return { ok: !0, feature: { manualLoginWaitUntil: deadline } };
       });
     case `TASK_RESULT`: {
@@ -2922,7 +2936,7 @@ export async function handleCheckinMessage(e, i) {
       return t == null
         ? { ok: !1, error: `缺少任务标签页` }
         : (await bgCheckinState.V.updateProgress(t, e.runId, e.steps))
-          ? (bgPlatformState.$(), { ok: !0 })
+          ? (bgPlatformState.notifyStatusChanged(), { ok: !0 })
           : { ok: !1, error: `任务已结束` };
     }
     case `CLAIM_TEXT_USED`: {
@@ -3088,7 +3102,7 @@ export function initializeBackgroundCheckin(step) {
     case 146: {
       Object.assign(bgCheckinState.store, {
         updateSchedule(e) {
-          return bgPlatformState.R(async () => {
+          return bgPlatformState.withAppDataLock(async () => {
             await bgPlatformState.t.set(bgPlatformState.r.schedule, Ki(e));
           });
         },
@@ -3098,7 +3112,7 @@ export function initializeBackgroundCheckin(step) {
     case 147: {
       Object.assign(bgCheckinState.store, {
         async setStatus(e, n) {
-          return bgPlatformState.R(async () => {
+          return bgPlatformState.withAppDataLock(async () => {
             let i = await bgPlatformState.t.get(bgPlatformState.r.status, {});
             return (
               n === `pending` ? delete i[e] : (i[e] = n),
@@ -3113,7 +3127,7 @@ export function initializeBackgroundCheckin(step) {
     case 148: {
       Object.assign(bgCheckinState.store, {
         async clearInFlightStatus(e) {
-          return bgPlatformState.R(async () => {
+          return bgPlatformState.withAppDataLock(async () => {
             let n = await bgPlatformState.t.get(bgPlatformState.r.status, {});
             return n[e] !== `running` && n[e] !== `attention`
               ? !1
@@ -3134,7 +3148,7 @@ export function initializeBackgroundCheckin(step) {
     case 150: {
       Object.assign(bgCheckinState.store, {
         markDone(e) {
-          return bgPlatformState.R(async () => {
+          return bgPlatformState.withAppDataLock(async () => {
             let [n, i, a] = await Promise.all([
                 bgPlatformState.t.get(bgPlatformState.r.status, {}),
                 bgPlatformState.t.get(bgPlatformState.r.results, {}),
@@ -3155,7 +3169,7 @@ export function initializeBackgroundCheckin(step) {
     case 151: {
       Object.assign(bgCheckinState.store, {
         async setStatusUnlessTerminal(e, n) {
-          return bgPlatformState.R(async () => {
+          return bgPlatformState.withAppDataLock(async () => {
             let i = await bgPlatformState.t.get(bgPlatformState.r.status, {});
             return i[e] === `done` || i[e] === `failed`
               ? !1
@@ -3170,7 +3184,7 @@ export function initializeBackgroundCheckin(step) {
     case 152: {
       Object.assign(bgCheckinState.store, {
         async setStatusIfExpected(e, n, i) {
-          return bgPlatformState.R(async () => {
+          return bgPlatformState.withAppDataLock(async () => {
             let a = await bgPlatformState.t.get(bgPlatformState.r.status, {});
             return (
               a[e] === n &&
@@ -3186,7 +3200,7 @@ export function initializeBackgroundCheckin(step) {
     case 153: {
       Object.assign(bgCheckinState.store, {
         setStatusAndResult(e, n) {
-          return bgPlatformState.R(async () => {
+          return bgPlatformState.withAppDataLock(async () => {
             let [i, a] = await Promise.all([
               bgPlatformState.t.get(bgPlatformState.r.status, {}),
               bgPlatformState.t.get(bgPlatformState.r.results, {}),
@@ -3810,7 +3824,7 @@ export function initializeBackgroundCheckin(step) {
           n !== `done` && n !== `failed` && (await bgCheckinState.V.fail(e, t));
         },
         async complete(e, t) {
-          (await bgCheckinState.V.complete(t), bgPlatformState.$());
+          (await bgCheckinState.V.complete(t), bgPlatformState.notifyStatusChanged());
         },
         async isAlive(e) {
           if (e.tabId <= 0) return !1;
@@ -3832,7 +3846,7 @@ export function initializeBackgroundCheckin(step) {
             await Pp(e.tabId).catch(() => {}),
             await jh(e.tabId));
         },
-        changed: bgPlatformState.$,
+        changed: bgPlatformState.notifyStatusChanged,
       });
       break;
     }
@@ -3853,7 +3867,7 @@ export async function handleCheckinPointerMessage(e, i) {
       let t = i.tab?.id;
       if (t == null) return { ok: !1, error: `缺少任务标签页` };
       if (i.frameId !== 0) {
-        let n = await bgSliderState._u(i, e.runId, e.frameSessionId);
+        let n = await bgSliderState.getActiveSliderFrameContext(i, e.runId, e.frameSessionId);
         if ((e.anchor && e.anchor.kind !== `center`) || !/^p-[a-z0-9-]{8,80}$/i.test(e.targetToken))
           return { ok: !1, error: `验证码内嵌页只允许点击本轮标记的控件中心` };
         let r = await bgPlatformState.cc(t, n, e.targetToken, { kind: `center` });

@@ -1,10 +1,8 @@
-/** src/modules/accounts/view.js: 功能模块实现，保留发布版本的符号以便逐步恢复命名。 */
 import { createUiModuleRuntime, createUiScope, initializeUiScope } from '../../shared/ui-scope.js';
 import { identitySourceLabel } from '../../shared/account-identity.js';
 import { parseAccountBatch } from './batch-input.js';
 export { parseAccountBatch } from './batch-input.js';
 
-// 账号列表、保存、批量 CSV 导入、凭据与归属恢复 — sharedUi published scope.
 export let AccountsOverview;
 export const sharedUiRuntime = createUiModuleRuntime({
   bindingNames: ['Mm'],
@@ -17,32 +15,39 @@ export const sharedUiRuntime = createUiModuleRuntime({
   },
   register(scope) {
     scope.Mm = function Mm({
-      sites: e,
-      accounts: n,
-      statusOf: r,
-      balanceOf: i,
-      refreshingBalanceIds: o,
-      onRunAccount: s,
-      onRefreshBalance: c,
-      onToast: l,
+      sites: accountSites,
+      accounts,
+      statusOf,
+      balanceOf,
+      refreshingBalanceIds,
+      onRunAccount,
+      onRefreshBalance,
+      onToast,
     }) {
-      let [u, p] = (0, scope.k.useState)(``),
-        [m, g] = (0, scope.k.useState)(`全部`),
-        y = (0, scope.k.useMemo)(() => new Map(e.map((e) => [e.id, e.name])), [e]),
-        b = (0, scope.k.useMemo)(() => new Map(e.map((e) => [e.id, e])), [e]),
-        x = n.filter((e) => {
-          let t = b.get(e.siteId),
-            n = `${e.username} ${e.label ?? ``} ${t?.name ?? ``}`.toLowerCase();
-          return u.trim() && !n.includes(u.trim().toLowerCase())
+      let [searchText, setSearchText] = (0, scope.k.useState)(``),
+        [selectedFilter, setSelectedFilter] = (0, scope.k.useState)(`全部`),
+        siteNameById = (0, scope.k.useMemo)(
+          () => new Map(accountSites.map((site) => [site.id, site.name])),
+          [accountSites],
+        ),
+        siteById = (0, scope.k.useMemo)(
+          () => new Map(accountSites.map((site) => [site.id, site])),
+          [accountSites],
+        ),
+        filteredAccounts = accounts.filter((account) => {
+          let site = siteById.get(account.siteId),
+            searchableText =
+              `${account.username} ${account.label ?? ``} ${site?.name ?? ``}`.toLowerCase();
+          return searchText.trim() && !searchableText.includes(searchText.trim().toLowerCase())
             ? !1
-            : m === `未获取余额`
-              ? i(e.id) == null
-              : m === `需处理`
-                ? r(e.id) === `attention`
-                : m !== `已完成` || r(e.id) === `done`;
+            : selectedFilter === `未获取余额`
+              ? balanceOf(account.id) == null
+              : selectedFilter === `需处理`
+                ? statusOf(account.id) === `attention`
+                : selectedFilter !== `已完成` || statusOf(account.id) === `done`;
         }),
-        S = n.filter((e) => i(e.id) == null).length,
-        C = n.filter((e) => r(e.id) === `attention`).length;
+        missingBalanceCount = accounts.filter((account) => balanceOf(account.id) == null).length,
+        attentionCount = accounts.filter((account) => statusOf(account.id) === `attention`).length;
       return (0, scope.O.jsxs)(`div`, {
         className: `space-y-4`,
         children: [
@@ -64,28 +69,28 @@ export const sharedUiRuntime = createUiModuleRuntime({
             children: [
               (0, scope.O.jsx)(scope.jm, {
                 label: `账号总数`,
-                value: n.length,
-                detail: `${e.length} 个站点`,
+                value: accounts.length,
+                detail: `${accountSites.length} 个站点`,
                 tone: `blue`,
                 icon: scope.h,
               }),
               (0, scope.O.jsx)(scope.jm, {
                 label: `余额未获取`,
-                value: S,
-                detail: S ? `点行尾刷新重试` : `全部已获取`,
+                value: missingBalanceCount,
+                detail: missingBalanceCount ? `点行尾刷新重试` : `全部已获取`,
                 tone: `amber`,
                 icon: scope.a,
               }),
               (0, scope.O.jsx)(scope.jm, {
                 label: `需处理`,
-                value: C,
+                value: attentionCount,
                 detail: `等待人工验证`,
                 tone: `coral`,
                 icon: scope._,
               }),
               (0, scope.O.jsx)(scope.jm, {
                 label: `已完成`,
-                value: n.filter((e) => r(e.id) === `done`).length,
+                value: accounts.filter((account) => statusOf(account.id) === `done`).length,
                 detail: `今日已签到`,
                 tone: `mint`,
                 icon: scope.t,
@@ -99,22 +104,22 @@ export const sharedUiRuntime = createUiModuleRuntime({
                 className: `flex rounded-lg bg-slate-100 p-1 dark:bg-slate-900`,
                 role: `tablist`,
                 'aria-label': `账号筛选`,
-                children: [`全部`, `未获取余额`, `需处理`, `已完成`].map((e) =>
+                children: [`全部`, `未获取余额`, `需处理`, `已完成`].map((filterOption) =>
                   (0, scope.O.jsx)(
                     `button`,
                     {
                       type: `button`,
-                      'aria-selected': m === e,
-                      onClick: () => g(e),
+                      'aria-selected': selectedFilter === filterOption,
+                      onClick: () => setSelectedFilter(filterOption),
                       className: (0, scope.$)(
                         `h-7 rounded-md px-2.5 text-[11px] font-medium transition-colors`,
-                        m === e
+                        selectedFilter === filterOption
                           ? `bg-white text-blue-700 shadow-sm dark:bg-slate-800 dark:text-blue-300`
                           : `text-ink-800/55 hover:text-ink-900 dark:text-ink-100/50`,
                       ),
-                      children: e,
+                      children: filterOption,
                     },
-                    e,
+                    filterOption,
                   ),
                 ),
               }),
@@ -126,8 +131,8 @@ export const sharedUiRuntime = createUiModuleRuntime({
                     className: `pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-ink-800/35 dark:text-ink-100/35`,
                   }),
                   (0, scope.O.jsx)(`input`, {
-                    value: u,
-                    onChange: (e) => p(e.target.value),
+                    value: searchText,
+                    onChange: (event) => setSearchText(event.target.value),
                     'aria-label': `搜索账号`,
                     placeholder: `搜索账号、标签或站点`,
                     className: `h-9 w-full rounded-lg border border-black/8 bg-white pl-8 pr-3 text-[11px] outline-none focus:border-brand-500/50 focus:ring-2 focus:ring-brand-500/15 dark:border-white/10 dark:bg-slate-900`,
@@ -140,12 +145,12 @@ export const sharedUiRuntime = createUiModuleRuntime({
             className: `overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-950`,
             'aria-label': `账号列表`,
             children: [
-              x.map((e) => {
-                let t = r(e.id),
-                  n = i(e.id),
-                  a = b.get(e.siteId),
-                  l = a ? (0, scope.ip)(a) : void 0,
-                  u = o?.has(e.id) ?? !1;
+              filteredAccounts.map((account) => {
+                let status = statusOf(account.id),
+                  balance = balanceOf(account.id),
+                  site = siteById.get(account.siteId),
+                  siteAdapter = site ? (0, scope.ip)(site) : void 0,
+                  isBalanceRefreshing = refreshingBalanceIds?.has(account.id) ?? !1;
                 return (0, scope.O.jsxs)(
                   `div`,
                   {
@@ -154,32 +159,35 @@ export const sharedUiRuntime = createUiModuleRuntime({
                       (0, scope.O.jsxs)(`span`, {
                         className: `min-w-0 truncate text-xs font-semibold text-ink-900 dark:text-ink-50`,
                         children: [
-                          e.label || e.username,
-                          e.label &&
+                          account.label || account.username,
+                          account.label &&
                             (0, scope.O.jsx)(`span`, {
                               className: `ml-1.5 rounded bg-slate-100 px-1.5 py-0.5 text-[9px] font-medium text-ink-800/55 dark:bg-slate-800 dark:text-ink-100/50`,
-                              children: e.username,
+                              children: account.username,
                             }),
                         ],
                       }),
                       (0, scope.O.jsx)(`span`, {
                         className: `min-w-0 truncate text-[11px] text-ink-800/60 dark:text-ink-100/55`,
-                        children: y.get(e.siteId) ?? `未知站点`,
+                        children: siteNameById.get(account.siteId) ?? `未知站点`,
                       }),
                       (0, scope.O.jsx)(`span`, {
                         className: (0, scope.$)(
                           `inline-flex h-fit w-fit items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold`,
-                          scope.Am[t],
+                          scope.Am[status],
                         ),
-                        children: scope.km[t],
+                        children: scope.km[status],
                       }),
                       (0, scope.O.jsx)(`span`, {
                         className: `text-[11px] font-semibold tabular-nums text-amber-700 dark:text-amber-300`,
-                        children: n
+                        children: balance
                           ? (0, scope.hd)(
-                              n.quota,
-                              { quotaPerUnit: a?.adapter?.quotaPerUnit, family: l?.family },
-                              n.symbol,
+                              balance.quota,
+                              {
+                                quotaPerUnit: site?.adapter?.quotaPerUnit,
+                                family: siteAdapter?.family,
+                              },
+                              balance.symbol,
                             )
                           : (0, scope.O.jsx)(`span`, {
                               className: `font-medium text-ink-800/45 dark:text-ink-100/40`,
@@ -191,31 +199,34 @@ export const sharedUiRuntime = createUiModuleRuntime({
                         children: [
                           (0, scope.O.jsx)(`button`, {
                             type: `button`,
-                            'aria-label': `执行 ${e.username}`,
+                            'aria-label': `执行 ${account.username}`,
                             title: `执行`,
-                            onClick: () => s(e.id),
+                            onClick: () => onRunAccount(account.id),
                             className: `grid size-7 place-items-center rounded-md text-ink-800/50 ring-1 ring-black/5 transition-colors hover:bg-blue-50 hover:text-blue-600 dark:text-ink-100/50 dark:ring-white/10`,
                             children: (0, scope.O.jsx)(scope.v, { className: `size-3.5` }),
                           }),
                           (0, scope.O.jsx)(`button`, {
                             type: `button`,
-                            'aria-label': `刷新 ${e.username} 的余额`,
+                            'aria-label': `刷新 ${account.username} 的余额`,
                             title: `刷新余额`,
-                            disabled: u,
-                            onClick: () => c(e.id),
+                            disabled: isBalanceRefreshing,
+                            onClick: () => onRefreshBalance(account.id),
                             className: `grid size-7 place-items-center rounded-md text-ink-800/50 ring-1 ring-black/5 transition-colors hover:bg-blue-50 hover:text-blue-600 disabled:opacity-45 dark:text-ink-100/50 dark:ring-white/10`,
                             children: (0, scope.O.jsx)(scope.f, {
-                              className: (0, scope.$)(`size-3.5`, u && `animate-spin`),
+                              className: (0, scope.$)(
+                                `size-3.5`,
+                                isBalanceRefreshing && `animate-spin`,
+                              ),
                             }),
                           }),
                         ],
                       }),
                     ],
                   },
-                  e.id,
+                  account.id,
                 );
               }),
-              !x.length &&
+              !filteredAccounts.length &&
                 (0, scope.O.jsxs)(`div`, {
                   className: `flex flex-col items-center gap-2 px-4 py-14 text-center`,
                   children: [
@@ -234,8 +245,8 @@ export const sharedUiRuntime = createUiModuleRuntime({
                 }),
             ],
           }),
-          x.length === 0 &&
-            n.length > 0 &&
+          filteredAccounts.length === 0 &&
+            accounts.length > 0 &&
             (0, scope.O.jsxs)(`p`, {
               className: `text-[11px] text-ink-800/45 dark:text-ink-100/40`,
               children: [
@@ -257,7 +268,6 @@ export const sharedUiRuntime = createUiModuleRuntime({
   storeProperties: {},
 });
 
-// 账号列表、保存、批量 CSV 导入、凭据与归属恢复 — app published scope.
 export let AccountRow,
   AccountEditor,
   AccountImportDialog,
@@ -829,16 +839,34 @@ export const appRuntime = createUiModuleRuntime({
                 !L &&
                   (0, scope.W.jsxs)(`div`, {
                     'data-account-actions': !0,
-                    className: `flex min-w-0 flex-1 flex-wrap items-center justify-end gap-0.5 sm:max-w-[16rem] sm:flex-none`,
+                    className: `flex min-w-0 flex-1 flex-wrap items-center justify-end gap-1.5 sm:max-w-[18rem] sm:flex-none`,
                     children: [
-                      Se &&
-                        (0, scope.W.jsx)(scope.za, {
-                          title: `执行${ke.noun}`,
-                          accent: !0,
-                          onClick: () => C(e.id),
-                          children: (0, scope.W.jsx)(scope.m, {
-                            className: `size-3.5 fill-current`,
-                          }),
+                      (Se || (N && (P || De))) &&
+                        (0, scope.W.jsxs)(`div`, {
+                          className: `flex items-center gap-1 rounded-lg bg-slate-100/80 p-1 dark:bg-slate-900/80`,
+                          children: [
+                            Se &&
+                              (0, scope.W.jsx)(scope.za, {
+                                label: `执行${ke.noun}`,
+                                title: `执行${ke.noun}`,
+                                accent: !0,
+                                onClick: () => C(e.id),
+                                children: (0, scope.W.jsx)(scope.m, {
+                                  className: `size-3.5 fill-current`,
+                                }),
+                              }),
+                            N &&
+                              (P || De) &&
+                              (0, scope.W.jsx)(scope.za, {
+                                label: P ? `结束学习` : `学习本站流程`,
+                                title: P
+                                  ? `结束学习并保存${(P.kind ?? `both`) === `both` ? `登录与签到` : P.kind === `login` ? `登录` : `签到`}流程`
+                                  : `学习或更新本站共用流程：先手动登录，再完成一次签到，最后点「结束学习」。本站现有和新增账号都使用保存后的流程；每个账号使用自己的凭据与身份，不需要逐个学习`,
+                                onClick: () => N(e.id, P ? (P.kind ?? `both`) : `both`),
+                                accent: !0,
+                                children: (0, scope.W.jsx)(scope.pe, { className: `size-3.5` }),
+                              }),
+                          ],
                         }),
                       ie &&
                         (0, scope.W.jsx)(scope.za, {
@@ -859,17 +887,6 @@ export const appRuntime = createUiModuleRuntime({
                           title: `抓取或更新登录态`,
                           onClick: () => M(e.id),
                           children: (0, scope.W.jsx)(scope.Ge, { className: `size-3.5` }),
-                        }),
-                      N &&
-                        (P || De) &&
-                        (0, scope.W.jsx)(scope.za, {
-                          label: P ? `结束学习` : `学习本站流程`,
-                          title: P
-                            ? `结束学习并保存${(P.kind ?? `both`) === `both` ? `登录与签到` : P.kind === `login` ? `登录` : `签到`}流程`
-                            : `学习或更新本站共用流程：先手动登录，再完成一次签到，最后点「结束学习」。本站现有和新增账号都使用保存后的流程；每个账号使用自己的凭据与身份，不需要逐个学习`,
-                          onClick: () => N(e.id, P ? (P.kind ?? `both`) : `both`),
-                          accent: !0,
-                          children: (0, scope.W.jsx)(scope.pe, { className: `size-3.5` }),
                         }),
                       P &&
                         F &&
@@ -3962,7 +3979,6 @@ export function importAccountBatch(inputs, preserveDuplicates = false) {
   return appRuntime.scope.Ui.getState().addAccounts(inputs, preserveDuplicates);
 }
 
-/** Keeps both entry modes in one account editor, including their unsaved input. */
 export function useAccountBatch({
   open,
   siteId = '',
@@ -3970,7 +3986,7 @@ export function useAccountBatch({
   onImport = importAccountBatch,
 }) {
   const React = appRuntime.scope.G;
-  const id = React.useId();
+  const formId = React.useId();
   const [text, updateText] = React.useState('');
   const [uniformPassword, updatePassword] = React.useState('');
   const [saving, setSaving] = React.useState(false);
@@ -3978,7 +3994,7 @@ export function useAccountBatch({
   const [result, setResult] = React.useState(null);
   const savingRef = React.useRef(false);
   const wasOpen = React.useRef(false);
-  const previousSite = React.useRef(siteId);
+  const previousSiteId = React.useRef(siteId);
   const preview = React.useMemo(
     () => parseAccountBatch(text, { siteId, uniformPassword, accounts }),
     [text, siteId, uniformPassword, accounts],
@@ -3989,10 +4005,10 @@ export function useAccountBatch({
     wasOpen.current = open;
   }, [open]);
   React.useEffect(() => {
-    if (previousSite.current !== siteId) {
+    if (previousSiteId.current !== siteId) {
       setError('');
       setResult(null);
-      previousSite.current = siteId;
+      previousSiteId.current = siteId;
     }
   }, [siteId]);
 
@@ -4015,27 +4031,30 @@ export function useAccountBatch({
     setError('');
     setResult(null);
   }
-  async function save(event) {
-    event?.preventDefault();
+  async function save(submitEvent) {
+    submitEvent?.preventDefault();
     if (savingRef.current || preview.inputs.length === 0) return;
     savingRef.current = true;
     setSaving(true);
     setError('');
     try {
-      const saved = await onImport(
-        preview.inputs.map((input) => ({ ...input, loginMethod: 'auto' })),
+      const saveResult = await onImport(
+        preview.inputs.map((accountInput) => ({ ...accountInput, loginMethod: 'auto' })),
       );
       if (
-        !saved ||
-        !Number.isInteger(saved.added) ||
-        !Number.isInteger(saved.skipped) ||
-        saved.added < 0 ||
-        saved.skipped < 0
+        !saveResult ||
+        !Number.isInteger(saveResult.added) ||
+        !Number.isInteger(saveResult.skipped) ||
+        saveResult.added < 0 ||
+        saveResult.skipped < 0
       ) {
         setError('保存结果尚未确认，请刷新账号列表查看。');
         return;
       }
-      setResult({ added: saved.added, skipped: preview.counts.skipped + saved.skipped });
+      setResult({
+        added: saveResult.added,
+        skipped: preview.counts.skipped + saveResult.skipped,
+      });
       updateText('');
       updatePassword('');
     } catch {
@@ -4046,7 +4065,7 @@ export function useAccountBatch({
     }
   }
   return {
-    id,
+    id: formId,
     text,
     setText,
     uniformPassword,
@@ -4062,44 +4081,47 @@ export function useAccountBatch({
 }
 
 export function AccountAddModes({ mode, disabled, onChange }) {
-  const h = appRuntime.scope.G.createElement;
+  const createElement = appRuntime.scope.G.createElement;
   const modes = [
     { value: 'single', label: '单个添加' },
     { value: 'batch', label: '批量添加' },
   ];
-  return h(
+  return createElement(
     'div',
     { className: 'aah-account-modes', role: 'radiogroup', 'aria-label': '账号添加方式' },
-    modes.map(({ value, label }) =>
-      h(
+    modes.map(({ value: modeValue, label: modeLabel }) =>
+      createElement(
         'button',
         {
-          key: value,
+          key: modeValue,
           type: 'button',
           role: 'radio',
-          'aria-checked': mode === value,
-          tabIndex: mode === value ? 0 : -1,
+          'aria-checked': mode === modeValue,
+          tabIndex: mode === modeValue ? 0 : -1,
           disabled,
-          onClick: () => onChange(value),
-          onKeyDown: (event) => {
-            if (!disabled && ['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) {
-              event.preventDefault();
-              const next =
-                event.key === 'Home'
+          onClick: () => onChange(modeValue),
+          onKeyDown: (keyboardEvent) => {
+            if (
+              !disabled &&
+              ['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(keyboardEvent.key)
+            ) {
+              keyboardEvent.preventDefault();
+              const nextMode =
+                keyboardEvent.key === 'Home'
                   ? 'single'
-                  : event.key === 'End'
+                  : keyboardEvent.key === 'End'
                     ? 'batch'
                     : mode === 'single'
                       ? 'batch'
                       : 'single';
-              onChange(next);
-              event.currentTarget.parentElement
+              onChange(nextMode);
+              keyboardEvent.currentTarget.parentElement
                 .querySelectorAll('button')
-                [next === 'single' ? 0 : 1].focus();
+                [nextMode === 'single' ? 0 : 1].focus();
             }
           },
         },
-        label,
+        modeLabel,
       ),
     ),
   );
@@ -4107,28 +4129,28 @@ export function AccountAddModes({ mode, disabled, onChange }) {
 
 export function AccountBatchContent({ batch }) {
   const React = appRuntime.scope.G;
-  const h = React.createElement;
-  const content = React.useRef(null);
+  const createElement = React.createElement;
+  const contentRef = React.useRef(null);
   React.useEffect(() => {
-    const target = content.current;
-    const scrollArea = target?.closest('.aah-modal-content');
+    const contentElement = contentRef.current;
+    const scrollArea = contentElement?.closest('.aah-modal-content');
     if (scrollArea) scrollArea.scrollTop = 0;
-    (target?.querySelector('textarea') ?? target)?.focus();
+    (contentElement?.querySelector('textarea') ?? contentElement)?.focus();
   }, [batch.result]);
 
   if (batch.result) {
-    return h(
+    return createElement(
       'section',
       {
         className: 'aah-batch-success',
         role: 'status',
         'aria-live': 'polite',
-        ref: content,
+        ref: contentRef,
         tabIndex: -1,
       },
-      h('span', { className: 'aah-batch-success-mark', 'aria-hidden': true }, '✓'),
-      h('h4', null, `已添加 ${batch.result.added} 个账号`),
-      h(
+      createElement('span', { className: 'aah-batch-success-mark', 'aria-hidden': true }, '✓'),
+      createElement('h4', null, `已添加 ${batch.result.added} 个账号`),
+      createElement(
         'p',
         null,
         batch.result.skipped
@@ -4137,21 +4159,26 @@ export function AccountBatchContent({ batch }) {
       ),
     );
   }
-  const labels = { valid: '可添加', invalid: '无效', duplicate: '重复', existing: '已存在' };
-  return h(
+  const rowStatusLabels = {
+    valid: '可添加',
+    invalid: '无效',
+    duplicate: '重复',
+    existing: '已存在',
+  };
+  return createElement(
     'form',
     {
       id: batch.id,
       className: 'aah-account-batch',
       onSubmit: batch.save,
-      ref: content,
+      ref: contentRef,
       'aria-busy': batch.saving,
     },
-    h(
+    createElement(
       'div',
       { className: 'aah-batch-field' },
-      h('label', { htmlFor: `${batch.id}-text` }, '账号列表'),
-      h('textarea', {
+      createElement('label', { htmlFor: `${batch.id}-text` }, '账号列表'),
+      createElement('textarea', {
         id: `${batch.id}-text`,
         className: 'aah-account-input aah-batch-textarea',
         rows: 4,
@@ -4160,35 +4187,40 @@ export function AccountBatchContent({ batch }) {
         spellCheck: false,
         autoComplete: 'off',
         placeholder: '账号,密码,备注（可选）\nalice,password1,主账号\nbob,password2,备用账号',
-        onChange: (event) => batch.setText(event.target.value),
-        onKeyDown: (event) => {
-          if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') {
-            event.preventDefault();
+        onChange: (inputEvent) => batch.setText(inputEvent.target.value),
+        onKeyDown: (keyboardEvent) => {
+          if ((keyboardEvent.ctrlKey || keyboardEvent.metaKey) && keyboardEvent.key === 'Enter') {
+            keyboardEvent.preventDefault();
             batch.save();
           }
         },
       }),
-      h(
+      createElement(
         'details',
         { className: 'aah-batch-format' },
-        h('summary', null, '填写格式'),
-        h(
+        createElement('summary', null, '填写格式'),
+        createElement(
           'p',
           null,
           '每行一个账号，用逗号或 Tab 分隔账号、密码、备注。支持从表格直接粘贴和带双引号的 CSV。',
         ),
-        h(
+        createElement(
           'p',
           null,
           '使用统一密码时，每行可以只填账号；需要备注时写成“账号,,备注”。每行已有密码优先使用。',
         ),
       ),
     ),
-    h(
+    createElement(
       'div',
       { className: 'aah-batch-field' },
-      h('label', { htmlFor: `${batch.id}-password` }, '统一密码', h('span', null, '可选')),
-      h('input', {
+      createElement(
+        'label',
+        { htmlFor: `${batch.id}-password` },
+        '统一密码',
+        createElement('span', null, '可选'),
+      ),
+      createElement('input', {
         id: `${batch.id}-password`,
         type: 'password',
         autoComplete: 'new-password',
@@ -4196,73 +4228,86 @@ export function AccountBatchContent({ batch }) {
         value: batch.uniformPassword,
         disabled: batch.saving,
         placeholder: '用于列表中没有填写密码的账号',
-        onChange: (event) => batch.setUniformPassword(event.target.value),
+        onChange: (inputEvent) => batch.setUniformPassword(inputEvent.target.value),
       }),
     ),
-    h(
+    createElement(
       'p',
       { className: 'aah-batch-context' },
       '仅导入站内账号密码 · GitHub 账号请使用单个添加 · 代理跟随站点设置',
     ),
     batch.preview.rows.length > 0 &&
-      h(
+      createElement(
         'section',
         { className: 'aah-batch-review' },
-        h(
+        createElement(
           'div',
           { className: 'aah-batch-review-heading', 'aria-live': 'polite' },
-          h('h4', null, '添加预览'),
-          h(
+          createElement('h4', null, '添加预览'),
+          createElement(
             'p',
             null,
-            h('strong', null, `可添加 ${batch.preview.counts.valid}`),
+            createElement('strong', null, `可添加 ${batch.preview.counts.valid}`),
             ` · 跳过 ${batch.preview.counts.skipped}`,
           ),
         ),
-        h(
+        createElement(
           'ol',
           { className: 'aah-batch-preview', 'aria-label': '账号解析预览' },
-          batch.preview.rows
-            .slice(0, 100)
-            .map((row) =>
-              h(
-                'li',
-                { key: row.line, className: `aah-batch-row aah-batch-row-${row.status}` },
-                h(
-                  'div',
-                  { className: 'aah-batch-row-heading' },
-                  h('span', { className: 'aah-batch-line' }, row.line),
-                  h('strong', { className: 'aah-batch-username' }, row.username || '未填写账号'),
-                  h('span', { className: 'aah-batch-row-status' }, labels[row.status]),
+          batch.preview.rows.slice(0, 100).map((previewRow) =>
+            createElement(
+              'li',
+              {
+                key: previewRow.line,
+                className: `aah-batch-row aah-batch-row-${previewRow.status}`,
+              },
+              createElement(
+                'div',
+                { className: 'aah-batch-row-heading' },
+                createElement('span', { className: 'aah-batch-line' }, previewRow.line),
+                createElement(
+                  'strong',
+                  { className: 'aah-batch-username' },
+                  previewRow.username || '未填写账号',
                 ),
-                h(
-                  'p',
-                  { className: 'aah-batch-row-detail' },
-                  row.label ? `${row.label} · ` : '',
-                  row.passwordSource === 'missing'
-                    ? '未填写密码'
-                    : row.passwordSource === 'uniform'
-                      ? '使用统一密码'
-                      : '密码已填写',
+                createElement(
+                  'span',
+                  { className: 'aah-batch-row-status' },
+                  rowStatusLabels[previewRow.status],
                 ),
-                row.status !== 'valid' &&
-                  h('p', { className: 'aah-batch-row-reason' }, row.message),
               ),
+              createElement(
+                'p',
+                { className: 'aah-batch-row-detail' },
+                previewRow.label ? `${previewRow.label} · ` : '',
+                previewRow.passwordSource === 'missing'
+                  ? '未填写密码'
+                  : previewRow.passwordSource === 'uniform'
+                    ? '使用统一密码'
+                    : '密码已填写',
+              ),
+              previewRow.status !== 'valid' &&
+                createElement('p', { className: 'aah-batch-row-reason' }, previewRow.message),
             ),
+          ),
         ),
         batch.preview.rows.length > 100 &&
-          h('p', { className: 'aah-batch-context' }, '预览前 100 行，保存全部有效账号。'),
+          createElement(
+            'p',
+            { className: 'aah-batch-context' },
+            '预览前 100 行，保存全部有效账号。',
+          ),
       ),
-    batch.error && h('p', { className: 'aah-batch-error', role: 'alert' }, batch.error),
+    batch.error && createElement('p', { className: 'aah-batch-error', role: 'alert' }, batch.error),
   );
 }
 
 export function AccountBatchFooter({ batch, onClose }) {
-  const h = appRuntime.scope.G.createElement;
-  return h(
+  const createElement = appRuntime.scope.G.createElement;
+  return createElement(
     'div',
     { className: 'aah-account-actions' },
-    h(
+    createElement(
       'button',
       {
         type: 'button',
@@ -4274,7 +4319,7 @@ export function AccountBatchFooter({ batch, onClose }) {
       },
       batch.result ? '继续添加' : '取消',
     ),
-    h(
+    createElement(
       'button',
       {
         type: batch.result ? 'button' : 'submit',

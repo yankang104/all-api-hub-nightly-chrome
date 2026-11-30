@@ -21,7 +21,6 @@ export function identitySourceSummary(identity, source = identity?.identitySourc
   return `已识别${fieldLabels[field]} ${value} · ${position}`;
 }
 
-/** 学习期间自动取得身份读取位置，并提供直接点选页面字段的操作。 */
 export class IdentitySourceLearner {
   constructor({
     site,
@@ -172,7 +171,7 @@ export class IdentitySourceLearner {
   start() {
     if (this.active) return;
     this.active = true;
-    // 先于动作录制器注册，点选字段时不会触发站点按钮或进入签到动作。
+
     this.document.addEventListener('click', this.onClick, true);
     this.document.addEventListener('pointermove', this.onMove, true);
     this.document.addEventListener('keydown', this.onKey, true);

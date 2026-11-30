@@ -1777,7 +1777,6 @@
         transportHints
       });
     }
-    /** 网页主世界的消息只提供可疑候选地址，身份必须由本扩展独立读取。 */
     async read(site, explicitToken, options = {}) {
       const family = this.getFamily(site);
       const source = readIdentitySource(site);
@@ -2078,23 +2077,23 @@
     identityLabel: /(?<![A-Za-z])(?:用户\s*ID|User\s*ID|UID)\s*[:：#]?\s*\d|当前(?:登录)?(?:账号|账户|用户)|用户名|登录名|账[号户]|邮箱|电子邮件|\b(?:e-?mail|username|account)\b|欢迎回来|welcome back/i,
     accountMenu: /退出登录|退出账号|注销登录|个人资料|账户设置|账号设置|\b(?:log\s*out|sign\s*out|my account|account settings|profile)\b/i
   };
-  function filterIdentityText(e, t = false) {
-    if (!e) return ``;
-    let n = [], r = false, i = false;
-    for (let a of e.split(/[\r\n]+/).map((e2) => e2.trim()).filter(Boolean)) {
-      if (identityPatterns.excludedSection.test(a)) {
-        r = true, i = false;
+  function filterIdentityText(identityText, includeUnlabeledLines = false) {
+    if (!identityText) return ``;
+    let filteredLines = [], insideExcludedSection = false, includeFollowingLineValue = false;
+    for (let lineText of identityText.split(/[\r\n]+/).map((trimmedLine) => trimmedLine.trim()).filter(Boolean)) {
+      if (identityPatterns.excludedSection.test(lineText)) {
+        insideExcludedSection = true, includeFollowingLineValue = false;
         continue;
       }
-      let e2 = identityPatterns.profileTitle.test(a);
-      if ((e2 || identityPatterns.personalLabel.test(a)) && (r = false), r || identityPatterns.excludedText.test(a)) {
-        i = false;
+      let isProfileHeading = identityPatterns.profileTitle.test(lineText);
+      if ((isProfileHeading || identityPatterns.personalLabel.test(lineText)) && (insideExcludedSection = false), insideExcludedSection || identityPatterns.excludedText.test(lineText)) {
+        includeFollowingLineValue = false;
         continue;
       }
-      let o = e2 || identityPatterns.identityLabel.test(a), s = i && /^[^\s<>]{2,80}(?:\s*[·|]\s*[^\r\n]{1,40})?$/.test(a);
-      (t || o || s) && n.push(a), i = o;
+      let hasIdentityLabel = isProfileHeading || identityPatterns.identityLabel.test(lineText), followsIdentityLabel = includeFollowingLineValue && /^[^\s<>]{2,80}(?:\s*[·|]\s*[^\r\n]{1,40})?$/.test(lineText);
+      (includeUnlabeledLines || hasIdentityLabel || followsIdentityLabel) && filteredLines.push(lineText), includeFollowingLineValue = hasIdentityLabel;
     }
-    return n.join(`
+    return filteredLines.join(`
 `);
   }
   function isIdentityElementVisible(e) {
@@ -2146,7 +2145,7 @@
   }
   function parseVisibleIdentity(e) {
     if (!e) return null;
-    let t = { source: `visible` }, ids = (0, findVisibleUserIds)(e, true);
+    let t = { source: `visible` }, ids = (0, collectVisibleUserIds)(e, true);
     if (ids.length > 1)
       return {
         source: `visible`,
@@ -2395,15 +2394,18 @@
     }
     return identity.userId || identity.username || identity.email ? identity : null;
   }
-  function findVisibleUserIds(e, all = false) {
-    let t = /(?<![A-Za-z])(?:用户\s*ID|User\s*ID|UID)\s*[:：#]?\s*(\d{1,12})\b/gi, n = /* @__PURE__ */ new Set();
-    for (let r of e.matchAll(t)) {
-      let t2 = r[1];
-      if (!t2) continue;
-      let i = e.slice(Math.max(0, (r.index ?? 0) - 14), r.index ?? 0);
-      identityPatterns.excludedText.test(i) || n.add(t2);
+  function collectVisibleUserIds(identityText, includeAll = false) {
+    let userIdPattern = /(?<![A-Za-z])(?:用户\s*ID|User\s*ID|UID)\s*[:：#]?\s*(\d{1,12})\b/gi, visibleUserIds = /* @__PURE__ */ new Set();
+    for (let regexMatch of identityText.matchAll(userIdPattern)) {
+      let userId = regexMatch[1];
+      if (!userId) continue;
+      let precedingLabelText = identityText.slice(
+        Math.max(0, (regexMatch.index ?? 0) - 14),
+        regexMatch.index ?? 0
+      );
+      identityPatterns.excludedText.test(precedingLabelText) || visibleUserIds.add(userId);
     }
-    return all ? [...n] : n.size === 1 ? [...n][0] : void 0;
+    return includeAll ? [...visibleUserIds] : visibleUserIds.size === 1 ? [...visibleUserIds][0] : void 0;
   }
 
   // src/modules/learning/identity-learning.js
@@ -4836,7 +4838,6 @@
         tokenHeader: source.tokenHeader ?? "Authorization",
         tokenPrefix: source.tokenPrefix ?? "Bearer ",
         pagePath: source.pagePath ?? "/user/profile",
-        // An absent/blank endpoint is a request to use the validated current-user location.
         endpoint: "https://server.orevx.ai/api/user/me"
       }
     };
@@ -14078,7 +14079,7 @@
       "To",
       "q",
       "Eo",
-      "Do",
+      "isVisibleSliderFrame",
       "Oo",
       "ko",
       "Ao",
@@ -14327,21 +14328,21 @@
       "Up",
       "Wp"
     ]);
-    function Do(e) {
-      if (!e.isConnected || !e.getClientRects().length || !(0, __contentScope.Co)(e.src) && !__contentScope.Eo.has(e.id))
+    function isVisibleSliderFrame(frameElement) {
+      if (!frameElement.isConnected || !frameElement.getClientRects().length || !(0, __contentScope.Co)(frameElement.src) && !__contentScope.Eo.has(frameElement.id))
         return false;
-      let t = e;
-      for (; t; ) {
-        let e2 = getComputedStyle(t);
-        if (e2.display === `none` || e2.visibility !== `visible` || Number.parseFloat(e2.opacity || `1`) <= 0.02)
+      let currentElement = frameElement;
+      for (; currentElement; ) {
+        let e = getComputedStyle(currentElement);
+        if (e.display === `none` || e.visibility !== `visible` || Number.parseFloat(e.opacity || `1`) <= 0.02)
           return false;
-        t = t.parentElement;
+        currentElement = currentElement.parentElement;
       }
-      let n = e.getBoundingClientRect();
-      return n.width >= 150 && n.height >= 90 && Math.min(n.right, innerWidth) - Math.max(n.left, 0) >= 80 && Math.min(n.bottom, innerHeight) - Math.max(n.top, 0) >= 60;
+      let frameRect = frameElement.getBoundingClientRect();
+      return frameRect.width >= 150 && frameRect.height >= 90 && Math.min(frameRect.right, innerWidth) - Math.max(frameRect.left, 0) >= 80 && Math.min(frameRect.bottom, innerHeight) - Math.max(frameRect.top, 0) >= 60;
     }
     function Oo() {
-      let e = [...document.querySelectorAll(`iframe`)].filter(__contentScope.Do);
+      let e = [...document.querySelectorAll(`iframe`)].filter(__contentScope.isVisibleSliderFrame);
       return e.find((e2) => {
         let t = e2.getBoundingClientRect();
         return document.elementFromPoint(t.left + t.width / 2, t.top + t.height / 2) === e2;
@@ -15707,7 +15708,7 @@
               p = true;
               break;
             }
-            !(0, __contentScope.Do)(r3) && !i2 ? f ??= Date.now() : f = void 0;
+            !(0, __contentScope.isVisibleSliderFrame)(r3) && !i2 ? f ??= Date.now() : f = void 0;
             let s2 = await (0, __contentScope.n)({
               type: `SLIDER_FRAME_STATUS`,
               runId: t,
@@ -16213,7 +16214,7 @@ ${(document.body?.innerText ?? document.body?.textContent ?? ``).slice(0, 12e3)}
         retryable: __contentScope.Hp.has(o)
       };
     }
-    __contentState.Do = Do;
+    __contentState.isVisibleSliderFrame = isVisibleSliderFrame;
     __contentState.Oo = Oo;
     __contentState.qo = qo;
     __contentState.Jo = Jo;

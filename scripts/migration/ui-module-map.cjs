@@ -1,5 +1,3 @@
-// Functional ownership for the two published UI scopes. Ranges refer to the
-// readable baseline chunks; the extractor records a hash of those inputs.
 const appRanges = [
   [1, 509, 'motion'],
   [510, 537, 'shared'],

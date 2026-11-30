@@ -1,13 +1,12 @@
 import { bindContentState } from '../../shared/content-runtime.js';
 
-/** 滑块验证内容逻辑：验证码定位、框架会话、图片取样、拖动和页面终态确认。  */
 export function createSliderAutoContent(__contentScope) {
   const __contentState = bindContentState(__contentScope, [
     'wo',
     'To',
     'q',
     'Eo',
-    'Do',
+    'isVisibleSliderFrame',
     'Oo',
     'ko',
     'Ao',
@@ -256,35 +255,35 @@ export function createSliderAutoContent(__contentScope) {
     'Up',
     'Wp',
   ]);
-  function Do(e) {
+  function isVisibleSliderFrame(frameElement) {
     if (
-      !e.isConnected ||
-      !e.getClientRects().length ||
-      (!(0, __contentScope.Co)(e.src) && !__contentScope.Eo.has(e.id))
+      !frameElement.isConnected ||
+      !frameElement.getClientRects().length ||
+      (!(0, __contentScope.Co)(frameElement.src) && !__contentScope.Eo.has(frameElement.id))
     )
       return !1;
-    let t = e;
-    for (; t;) {
-      let e = getComputedStyle(t);
+    let currentElement = frameElement;
+    for (; currentElement;) {
+      let e = getComputedStyle(currentElement);
       if (
         e.display === `none` ||
         e.visibility !== `visible` ||
         Number.parseFloat(e.opacity || `1`) <= 0.02
       )
         return !1;
-      t = t.parentElement;
+      currentElement = currentElement.parentElement;
     }
-    let n = e.getBoundingClientRect();
+    let frameRect = frameElement.getBoundingClientRect();
     return (
-      n.width >= 150 &&
-      n.height >= 90 &&
-      Math.min(n.right, innerWidth) - Math.max(n.left, 0) >= 80 &&
-      Math.min(n.bottom, innerHeight) - Math.max(n.top, 0) >= 60
+      frameRect.width >= 150 &&
+      frameRect.height >= 90 &&
+      Math.min(frameRect.right, innerWidth) - Math.max(frameRect.left, 0) >= 80 &&
+      Math.min(frameRect.bottom, innerHeight) - Math.max(frameRect.top, 0) >= 60
     );
   }
 
   function Oo() {
-    let e = [...document.querySelectorAll(`iframe`)].filter(__contentScope.Do);
+    let e = [...document.querySelectorAll(`iframe`)].filter(__contentScope.isVisibleSliderFrame);
     return (
       e.find((e) => {
         let t = e.getBoundingClientRect();
@@ -2406,7 +2405,7 @@ export function createSliderAutoContent(__contentScope) {
             p = !0;
             break;
           }
-          !(0, __contentScope.Do)(r) && !i ? (f ??= Date.now()) : (f = void 0);
+          !(0, __contentScope.isVisibleSliderFrame)(r) && !i ? (f ??= Date.now()) : (f = void 0);
           let s = await (0, __contentScope.n)({
             type: `SLIDER_FRAME_STATUS`,
             runId: t,
@@ -2827,8 +2826,6 @@ export function createSliderAutoContent(__contentScope) {
     if (!a && o > 0) {
       let e = Date.now() + o;
       for (; !a && Date.now() < e;) {
-        // A business result can end an empty appearance window, but never
-        // takes precedence over a verification control already on the page.
         if (!(0, __contentScope.zp)() && typeof r.stopWhenReady === `function`) {
           try {
             if (r.stopWhenReady() === !0) return { detected: !1, resolved: !0 };
@@ -3150,7 +3147,7 @@ export function createSliderAutoContent(__contentScope) {
       retryable: __contentScope.Hp.has(o),
     };
   }
-  __contentState.Do = Do;
+  __contentState.isVisibleSliderFrame = isVisibleSliderFrame;
   __contentState.Oo = Oo;
   __contentState.qo = qo;
   __contentState.Jo = Jo;
@@ -4167,7 +4164,6 @@ export function createSliderAutoContent(__contentScope) {
   };
 }
 
-/** 滑块验证内容逻辑：验证码定位、框架会话、图片取样、拖动和页面终态确认。 验证码子框架独立作用域。 */
 export function createSliderFrameContent(__contentScope) {
   const __contentState = bindContentState(__contentScope, [
     'r',

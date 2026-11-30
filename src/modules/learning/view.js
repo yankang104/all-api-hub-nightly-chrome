@@ -1,7 +1,5 @@
-/** src/modules/learning/view.js: 功能模块实现，保留发布版本的符号以便逐步恢复命名。 */
 import { createUiModuleRuntime, createUiScope, initializeUiScope } from '../../shared/ui-scope.js';
 
-// 学习流程校验、录制结果说明与签到流程配置 — app published scope.
 export let validateLearnedWorkflow,
   LearnedCheckinSettings,
   LearningSteps,

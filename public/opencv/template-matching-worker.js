@@ -1,21 +1,3 @@
-/**
- * OpenCV 模板匹配 Worker（经典 Worker，非 module）。
- *
- * 通过 importScripts 加载 opencv.js（UMD 格式），
- * 接收 {id, search: ImageData, template: ImageData, useMask: boolean}，
- * 返回 {id, x, y, maxVal} / {id, uniform} / {id, maskUnsupported} / {id, error}。
- *
- * ⚠️ 关于 mask：拼图块常常是带透明形状的（凸起的拼图轮廓）。不带 mask 匹配时
- * 透明像素在 RGBA 里是 (0,0,0,0)，OpenCV 会把它们当成**黑色实心像素**参与
- * 相关计算 —— 匹配结果必然偏。所以形状模板必须用 alpha 通道当 mask。
- *
- * OpenCV 官方文档对 matchTemplate 的 mask 参数写明「Currently, only the
- * TM_SQDIFF and TM_CCORR_NORMED methods are supported」。部分 4.x 构建其实
- * 也接受 TM_CCOEFF_NORMED + mask，但不能假定。因此这里先试 CCOEFF_NORMED
- * （置信度与调用方的阈值同一量纲），失败则如实回报 maskUnsupported，
- * 由调用方改走 JS 的 alpha 感知 NCC —— 绝不拿一个不同量纲的分数冒充。
- */
-
 let cv = null;
 
 try {
@@ -25,9 +7,7 @@ try {
   if (typeof cv === 'function') {
     cv = cv();
   }
-} catch (_err) {
-  // opencv.js 加载失败
-}
+} catch (_err) {}
 
 if (cv && cv.Mat && cv.matchTemplate) {
   postMessage('ready');
@@ -35,15 +15,8 @@ if (cv && cv.Mat && cv.matchTemplate) {
   postMessage('error');
 }
 
-/** 是否支持带 mask 的 TM_CCOEFF_NORMED。null 表示还没探测过。 */
 let maskedCcoeffSupported = null;
 
-/**
- * 用模板 alpha 通道构造二值 mask。
- *
- * 返回 null 表示 alpha 里没有足够的有效/无效像素区分度 —— 那说明模板其实是
- * 不透明矩形，用 mask 没有意义。
- */
 function buildAlphaMask(template) {
   const total = template.width * template.height;
   const mask = new cv.Mat(template.height, template.width, cv.CV_8UC1);
@@ -73,9 +46,7 @@ self.onmessage = async (e) => {
     for (const mat of disposables) {
       try {
         mat.delete();
-      } catch (_err) {
-        /* 已释放 */
-      }
+      } catch (_err) {}
     }
     disposables.length = 0;
   };
@@ -86,9 +57,6 @@ self.onmessage = async (e) => {
     const templ = cv.matFromImageData(template);
     disposables.push(templ);
 
-    // TM_CCOEFF_NORMED 对常量模板数学上无定义（模板标准差为 0），
-    // 结果会变成 NaN。滑块拼图块经常是纯色图形，因此通知 background
-    // 改走 JS 的均匀模板匹配路径。
     const templateData = template.data;
     let templateSum = 0;
     let templateSqSum = 0;
@@ -120,20 +88,12 @@ self.onmessage = async (e) => {
     if (useMask) {
       alphaMask = buildAlphaMask(template);
       if (!alphaMask) {
-        // alpha 没有区分度，等于不透明矩形，按普通路径处理即可。
         alphaMask = null;
       } else {
         disposables.push(alphaMask);
       }
     }
 
-    /*
-     * 形状模板 + 本构建不支持 masked CCOEFF_NORMED 时必须退出。
-     *
-     * 继续跑无 mask 的匹配会把透明区域当黑色实心，给出一个看起来正常、
-     * 实际错位的结果 —— 那比没有结果更糟，因为调用方会把它当成一路有效
-     * 候选去参与融合。
-     */
     if (alphaMask && maskedCcoeffSupported === false) {
       cleanup();
       postMessage({ id, maskUnsupported: true });
@@ -154,7 +114,6 @@ self.onmessage = async (e) => {
         return;
       }
     } else {
-      // 无 mask 路径：传空 Mat 即"不使用 mask"，与原行为一致。
       const empty = new cv.Mat();
       disposables.push(empty);
       cv.matchTemplate(src, templ, dst, cv.TM_CCOEFF_NORMED, empty);

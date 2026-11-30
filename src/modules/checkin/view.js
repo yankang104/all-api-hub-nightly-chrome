@@ -1,7 +1,5 @@
-/** src/modules/checkin/view.js: 功能模块实现，保留发布版本的符号以便逐步恢复命名。 */
 import { createUiModuleRuntime, createUiScope, initializeUiScope } from '../../shared/ui-scope.js';
 
-// 签到状态、执行队列、运行进度与定时配置 — app published scope.
 export let ScheduleEditor, LiveTaskPanel, CheckinQueuePanel;
 export const appRuntime = createUiModuleRuntime({
   bindingNames: [

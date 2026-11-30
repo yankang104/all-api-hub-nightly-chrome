@@ -7502,7 +7502,6 @@ textarea:focus-visible {
   }
 }
 
-/* 账号添加沿用现有窗口、ink/brand 色彩和输入框尺寸。 */
 .aah-modal-with-footer {
   display: flex;
   flex-direction: column;

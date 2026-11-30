@@ -1,7 +1,3 @@
-/**
- * Bridges the bindings of an extracted published scope to their owning module.
- * Business values stay in each module runtime; this object only exposes accessors.
- */
 export function createUiModuleRuntime(definition) {
   return {
     bindings: Object.create(null),
@@ -31,7 +27,6 @@ export function createUiScope(runtimes, importedBindings, exportBindings = {}) {
 }
 
 export function initializeUiScope(scope, runtimes, initializationOrder) {
-  // Original declarations are hoisted before any initializer executes.
   for (const runtime of Object.values(runtimes)) {
     runtime.scope = scope;
     runtime.register(scope);

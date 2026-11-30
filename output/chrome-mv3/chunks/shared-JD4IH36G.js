@@ -9624,21 +9624,24 @@ function identitySourceLabel(source) {
 var sharedUiRuntime3 = createUiModuleRuntime({
   bindingNames: ["td", "nd", "Ed", "Dd"],
   register(scope) {
-    scope.Ed = function Ed(e) {
-      var t, n, r = ``;
-      if (typeof e == `string` || typeof e == `number`) r += e;
-      else if (typeof e == `object`) {
-        if (Array.isArray(e)) {
-          var i = e.length;
-          for (t = 0; t < i; t++) e[t] && (n = (0, scope.Ed)(e[t])) && (r && (r += ` `), r += n);
-        } else for (n in e) e[n] && (r && (r += ` `), r += n);
+    scope.Ed = function Ed(classValue) {
+      var itemIndex, className, classNames = ``;
+      if (typeof classValue == `string` || typeof classValue == `number`) classNames += classValue;
+      else if (typeof classValue == `object`) {
+        if (Array.isArray(classValue)) {
+          var itemCount = classValue.length;
+          for (itemIndex = 0; itemIndex < itemCount; itemIndex++)
+            classValue[itemIndex] && (className = (0, scope.Ed)(classValue[itemIndex])) && (classNames && (classNames += ` `), classNames += className);
+        } else
+          for (className in classValue)
+            classValue[className] && (classNames && (classNames += ` `), classNames += className);
       }
-      return r;
+      return classNames;
     };
     scope.Dd = function Dd() {
-      for (var e, t, n = 0, r = ``, i = arguments.length; n < i; n++)
-        (e = arguments[n]) && (t = (0, scope.Ed)(e)) && (r && (r += ` `), r += t);
-      return r;
+      for (var classValue, className, argumentIndex = 0, classNames = ``, argumentCount = arguments.length; argumentIndex < argumentCount; argumentIndex++)
+        (classValue = arguments[argumentIndex]) && (className = (0, scope.Ed)(classValue)) && (classNames && (classNames += ` `), classNames += className);
+      return classNames;
     };
   },
   initialize(scope, step, modules) {
@@ -9848,80 +9851,84 @@ var appRuntime3 = createUiModuleRuntime({
     }
   },
   register(scope) {
-    scope.Vt = function Vt(e) {
-      return typeof e == `object` && !!e && !Array.isArray(e);
+    scope.Vt = function Vt(value) {
+      return typeof value == `object` && !!value && !Array.isArray(value);
     };
-    scope.fn = function fn(e, t, n, r) {
+    scope.fn = function fn(siteId, siteName, loginUrl, preset) {
       return {
-        id: e,
-        name: t,
-        loginUrl: n,
-        favicon: new URL(`/favicon.ico`, n).href,
+        id: siteId,
+        name: siteName,
+        loginUrl,
+        favicon: new URL(`/favicon.ico`, loginUrl).href,
         builtin: true,
-        ...r,
-        selectors: { ...r.selectors },
-        closeModalSelectors: [...r.closeModalSelectors],
-        checkin: r.checkin ? { ...r.checkin } : void 0,
-        adapter: r.adapter ? { ...r.adapter } : void 0
+        ...preset,
+        selectors: { ...preset.selectors },
+        closeModalSelectors: [...preset.closeModalSelectors],
+        checkin: preset.checkin ? { ...preset.checkin } : void 0,
+        adapter: preset.adapter ? { ...preset.adapter } : void 0
       };
     };
-    scope.mn = function mn(e) {
-      return e.checkin?.method === `workflow`;
+    scope.mn = function mn(site) {
+      return site.checkin?.method === `workflow`;
     };
-    scope.hn = function hn(e) {
-      return e.checkin?.method === `none` && e.checkin.learnedLoginAsCheckin === true;
+    scope.hn = function hn(site) {
+      return site.checkin?.method === `none` && site.checkin.learnedLoginAsCheckin === true;
     };
-    scope.gn = function gn(e) {
-      return (0, scope.mn)(e) || (0, scope.hn)(e);
+    scope.gn = function gn(site) {
+      return (0, scope.mn)(site) || (0, scope.hn)(site);
     };
-    scope._n = function _n(e, t = (0, scope.vn)(e)) {
+    scope._n = function _n(loginUrl, siteTemplate = (0, scope.vn)(loginUrl)) {
       try {
-        let n = new URL(e);
-        return t?.id === `hvoy` ? (n.pathname = `/`, n.search = ``, n.hash = ``) : (t?.id === `vsllm` || t?.id === `monkeycode` || t?.id === `anyrouter` || t?.id === `denxio` || t?.id === `agentrouter`) && (n.pathname = `/login`, n.search = ``, n.hash = ``), (t?.id === `new-api-next` || t?.id === `tabiai` || t?.id === `leilei`) && (n.pathname = `/sign-in`, n.search = ``, n.hash = ``), t?.id === `baibei` && (n.pathname = `/login`, n.search = ``, n.hash = ``), t?.id === `linxi` && (n.pathname = `/login`, n.search = ``, n.hash = ``), t?.id === `linux-sb` && (n.pathname = `/login`, n.search = ``, n.hash = ``), n.href;
+        let url = new URL(loginUrl);
+        return siteTemplate?.id === `hvoy` ? (url.pathname = `/`, url.search = ``, url.hash = ``) : (siteTemplate?.id === `vsllm` || siteTemplate?.id === `monkeycode` || siteTemplate?.id === `anyrouter` || siteTemplate?.id === `denxio` || siteTemplate?.id === `agentrouter`) && (url.pathname = `/login`, url.search = ``, url.hash = ``), (siteTemplate?.id === `new-api-next` || siteTemplate?.id === `tabiai` || siteTemplate?.id === `leilei`) && (url.pathname = `/sign-in`, url.search = ``, url.hash = ``), siteTemplate?.id === `baibei` && (url.pathname = `/login`, url.search = ``, url.hash = ``), siteTemplate?.id === `linxi` && (url.pathname = `/login`, url.search = ``, url.hash = ``), siteTemplate?.id === `linux-sb` && (url.pathname = `/login`, url.search = ``, url.hash = ``), url.href;
       } catch {
-        return e;
+        return loginUrl;
       }
     };
-    scope.vn = function vn(e) {
-      let t = ``;
+    scope.vn = function vn(siteText) {
+      let hostname = ``;
       try {
-        t = new URL(e).hostname.toLowerCase();
+        hostname = new URL(siteText).hostname.toLowerCase();
       } catch {
       }
-      if (t) {
-        for (let e2 of scope.dn)
-          if ((e2.fingerprints.hostnames ?? []).some((e3) => e3.toLowerCase() === t)) return e2;
+      if (hostname) {
+        for (let siteTemplate of scope.dn)
+          if ((siteTemplate.fingerprints.hostnames ?? []).some(
+            (templateHostname) => templateHostname.toLowerCase() === hostname
+          ))
+            return siteTemplate;
       }
-      let n = e.toLowerCase();
-      for (let e2 of scope.dn)
-        for (let t2 of e2.fingerprints.titleWords ?? []) if (n.includes(t2.toLowerCase())) return e2;
+      let normalizedSiteText = siteText.toLowerCase();
+      for (let siteTemplate of scope.dn)
+        for (let titleWord of siteTemplate.fingerprints.titleWords ?? [])
+          if (normalizedSiteText.includes(titleWord.toLowerCase())) return siteTemplate;
       return null;
     };
-    scope.yn = function yn(e, t) {
-      let n = t.checkin;
-      return e.id === `builtin-futurehub` && n?.method === `auto` && n.workflow === void 0 && (!n.url || n.url === `/console/personal`) && !n.buttonSelector && !n.alreadySelector && !n.successSelector;
+    scope.yn = function yn(builtinSite, savedSite) {
+      let checkin = savedSite.checkin;
+      return builtinSite.id === `builtin-futurehub` && checkin?.method === `auto` && checkin.workflow === void 0 && (!checkin.url || checkin.url === `/console/personal`) && !checkin.buttonSelector && !checkin.alreadySelector && !checkin.successSelector;
     };
-    scope.bn = function bn(e, t) {
-      let n = t.checkin;
-      return e.id === `builtin-anyrouter` && n?.method === `auto` && n.workflow === void 0 && (!n.url || n.url === `/console/personal`) && !n.buttonSelector && !n.alreadySelector && !n.successSelector;
+    scope.bn = function bn(builtinSite, savedSite) {
+      let checkin = savedSite.checkin;
+      return builtinSite.id === `builtin-anyrouter` && checkin?.method === `auto` && checkin.workflow === void 0 && (!checkin.url || checkin.url === `/console/personal`) && !checkin.buttonSelector && !checkin.alreadySelector && !checkin.successSelector;
     };
-    scope.xn = function xn(e, t) {
-      if (!t) return { ...e, builtin: true };
-      let n = (0, scope.yn)(e, t), r = (0, scope.bn)(e, t), i = n || r, a = !!t.checkin && (0, scope.hn)(t);
+    scope.xn = function xn(builtinSite, savedSite) {
+      if (!savedSite) return { ...builtinSite, builtin: true };
+      let usesLegacyFuturehubCheckin = (0, scope.yn)(builtinSite, savedSite), usesLegacyAnyrouterCheckin = (0, scope.bn)(builtinSite, savedSite), useBuiltinCheckin = usesLegacyFuturehubCheckin || usesLegacyAnyrouterCheckin, usesLearnedLoginAsCheckin = !!savedSite.checkin && (0, scope.hn)(savedSite);
       return {
-        ...e,
-        ...t,
-        selectors: { ...e.selectors, ...t.selectors },
-        closeModalSelectors: t.closeModalSelectors?.length ? t.closeModalSelectors : e.closeModalSelectors,
-        ...e.checkin || t.checkin ? {
-          checkin: a ? { ...t.checkin, method: `none` } : i ? { ...e.checkin, method: e.checkin?.method ?? `auto` } : {
-            ...e.checkin,
-            ...t.checkin,
-            method: t.checkin?.method ?? e.checkin?.method ?? `auto`
+        ...builtinSite,
+        ...savedSite,
+        selectors: { ...builtinSite.selectors, ...savedSite.selectors },
+        closeModalSelectors: savedSite.closeModalSelectors?.length ? savedSite.closeModalSelectors : builtinSite.closeModalSelectors,
+        ...builtinSite.checkin || savedSite.checkin ? {
+          checkin: usesLearnedLoginAsCheckin ? { ...savedSite.checkin, method: `none` } : useBuiltinCheckin ? { ...builtinSite.checkin, method: builtinSite.checkin?.method ?? `auto` } : {
+            ...builtinSite.checkin,
+            ...savedSite.checkin,
+            method: savedSite.checkin?.method ?? builtinSite.checkin?.method ?? `auto`
           }
         } : {},
-        ...e.adapter || t.adapter ? { adapter: { ...e.adapter, ...t.adapter } } : {},
-        ...e.tokenConfig || t.tokenConfig ? { tokenConfig: { ...e.tokenConfig, ...t.tokenConfig } } : {},
+        ...builtinSite.adapter || savedSite.adapter ? { adapter: { ...builtinSite.adapter, ...savedSite.adapter } } : {},
+        ...builtinSite.tokenConfig || savedSite.tokenConfig ? { tokenConfig: { ...builtinSite.tokenConfig, ...savedSite.tokenConfig } } : {},
         builtin: true
       };
     };
@@ -9939,235 +9946,237 @@ var appRuntime3 = createUiModuleRuntime({
         checkin: { method: `auto` }
       };
     };
-    scope.Zn = function Zn(e) {
+    scope.Zn = function Zn(loginUrl) {
       try {
-        let t = new URL(e.trim());
-        return (0, scope.$n)(t) ? t.href : null;
+        let url = new URL(loginUrl.trim());
+        return (0, scope.$n)(url) ? url.href : null;
       } catch {
         return null;
       }
     };
-    scope.Qn = function Qn(e) {
-      return (0, scope.Zn)(e) !== null;
+    scope.Qn = function Qn(loginUrl) {
+      return (0, scope.Zn)(loginUrl) !== null;
     };
-    scope.$n = function $n(e) {
-      let t = e.hostname === `localhost` || e.hostname === `127.0.0.1` || e.hostname === `[::1]`;
-      return e.protocol === `https:` || e.protocol === `http:` && t;
+    scope.$n = function $n(url) {
+      let isLocalhost = url.hostname === `localhost` || url.hostname === `127.0.0.1` || url.hostname === `[::1]`;
+      return url.protocol === `https:` || url.protocol === `http:` && isLocalhost;
     };
-    scope.er = function er(e, t) {
-      if (!t) return true;
-      let n = (0, scope.Xn)(e);
-      if (!n) return false;
+    scope.er = function er(site, resourceUrl) {
+      if (!resourceUrl) return true;
+      let siteOrigin = (0, scope.Xn)(site);
+      if (!siteOrigin) return false;
       try {
-        return new URL(t, e.loginUrl).origin === n;
+        return new URL(resourceUrl, site.loginUrl).origin === siteOrigin;
       } catch {
         return false;
       }
     };
-    scope.tr = function tr(e) {
-      return e === `localStorage` || e === `sessionStorage` ? e : void 0;
+    scope.tr = function tr(storageType) {
+      return storageType === `localStorage` || storageType === `sessionStorage` ? storageType : void 0;
     };
-    scope.nr = function nr(e) {
-      return typeof e == `string` && e.trim() ? e.trim() : void 0;
+    scope.nr = function nr(value) {
+      return typeof value == `string` && value.trim() ? value.trim() : void 0;
     };
-    scope.rr = function rr(e) {
-      return readIdentitySource(e);
+    scope.rr = function rr(site) {
+      return readIdentitySource(site);
     };
-    scope.ir = function ir(e, t) {
-      if (!t) return false;
-      let n = (0, scope.Xn)(e);
-      if (!n) return false;
-      let r, i;
+    scope.ir = function ir(site, endpoint) {
+      if (!endpoint) return false;
+      let siteOrigin = (0, scope.Xn)(site);
+      if (!siteOrigin) return false;
+      let endpointUrl, siteHostname;
       try {
-        r = new URL(t), i = new URL(n).hostname.toLowerCase();
+        endpointUrl = new URL(endpoint), siteHostname = new URL(siteOrigin).hostname.toLowerCase();
       } catch {
         return false;
       }
-      if (r.protocol !== `https:`) return false;
-      let a = r.hostname.toLowerCase();
-      return a.includes(`.`) ? a === i || a.endsWith(`.${i}`) || i.endsWith(`.${a}`) : false;
+      if (endpointUrl.protocol !== `https:`) return false;
+      let endpointHostname = endpointUrl.hostname.toLowerCase();
+      return endpointHostname.includes(`.`) ? endpointHostname === siteHostname || endpointHostname.endsWith(`.${siteHostname}`) || siteHostname.endsWith(`.${endpointHostname}`) : false;
     };
-    scope.ar = function ar(e) {
-      let t = [];
-      (0, scope.Xn)(e) || t.push(`登录页必须使用 HTTPS（本机测试可使用 localhost HTTP）`);
-      let n = e.loginMethod ?? `form`;
-      if (n === `token`) {
-        let n2 = e.tokenConfig;
-        n2?.storageKey?.trim() || t.push(`Token 认证需要填写存储键名（如 auth_token）`), n2?.headerName?.trim() || t.push(`Token 认证需要填写请求头名称（如 Authorization）`), n2?.identityEndpoint && !(0, scope.er)(e, n2.identityEndpoint) && t.push(`身份接口必须与登录站点同源`);
+    scope.ar = function ar(site) {
+      let errors = [];
+      (0, scope.Xn)(site) || errors.push(`登录页必须使用 HTTPS（本机测试可使用 localhost HTTP）`);
+      let loginMethod = site.loginMethod ?? `form`;
+      if (loginMethod === `token`) {
+        let tokenConfig = site.tokenConfig;
+        tokenConfig?.storageKey?.trim() || errors.push(`Token 认证需要填写存储键名（如 auth_token）`), tokenConfig?.headerName?.trim() || errors.push(`Token 认证需要填写请求头名称（如 Authorization）`), tokenConfig?.identityEndpoint && !(0, scope.er)(site, tokenConfig.identityEndpoint) && errors.push(`身份接口必须与登录站点同源`);
       }
-      n !== `oauth` && n !== `github` && n !== `passkey` && n !== `manual` && n !== `auto` && n !== `token` && (e.selectors?.username?.trim() || t.push(`缺少用户名输入框选择器`), e.selectors?.password?.trim() || t.push(`缺少密码输入框选择器`), e.selectors?.submit?.trim() || t.push(`缺少登录按钮选择器`));
-      let r = (0, scope.rr)(e);
-      r?.endpoint && !(0, scope.er)(e, r.endpoint) && !(0, scope.ir)(e, r.endpoint) && t.push(`跨域身份接口必须使用 HTTPS，且主机必须是登录站点域名的自身或子域`), r?.endpoint && !(0, scope.er)(e, r.endpoint) && !r.tokenKey && t.push(`跨域身份接口需要同时填写 token 存储键（tokenKey）`), r?.pagePath && !(0, scope.er)(e, r.pagePath) && t.push(`身份资料页必须与登录站点同源`), e.logoutApiUrl && !(0, scope.er)(e, e.logoutApiUrl) && t.push(`退出接口必须与登录站点同源`);
-      let i = e.authBootstrap?.endpoint?.trim();
-      if (i) {
-        let n2 = null;
+      loginMethod !== `oauth` && loginMethod !== `github` && loginMethod !== `passkey` && loginMethod !== `manual` && loginMethod !== `auto` && loginMethod !== `token` && (site.selectors?.username?.trim() || errors.push(`缺少用户名输入框选择器`), site.selectors?.password?.trim() || errors.push(`缺少密码输入框选择器`), site.selectors?.submit?.trim() || errors.push(`缺少登录按钮选择器`));
+      let identitySource = (0, scope.rr)(site);
+      identitySource?.endpoint && !(0, scope.er)(site, identitySource.endpoint) && !(0, scope.ir)(site, identitySource.endpoint) && errors.push(`跨域身份接口必须使用 HTTPS，且主机必须是登录站点域名的自身或子域`), identitySource?.endpoint && !(0, scope.er)(site, identitySource.endpoint) && !identitySource.tokenKey && errors.push(`跨域身份接口需要同时填写 token 存储键（tokenKey）`), identitySource?.pagePath && !(0, scope.er)(site, identitySource.pagePath) && errors.push(`身份资料页必须与登录站点同源`), site.logoutApiUrl && !(0, scope.er)(site, site.logoutApiUrl) && errors.push(`退出接口必须与登录站点同源`);
+      let authBootstrapEndpoint = site.authBootstrap?.endpoint?.trim();
+      if (authBootstrapEndpoint) {
+        let authBootstrapUrl = null;
         try {
-          n2 = new URL(i, e.loginUrl).href;
+          authBootstrapUrl = new URL(authBootstrapEndpoint, site.loginUrl).href;
         } catch {
-          n2 = null;
+          authBootstrapUrl = null;
         }
-        (!n2 || !(0, scope.er)(e, n2)) && t.push(`令牌引导接口必须是登录站点同源的地址`);
+        (!authBootstrapUrl || !(0, scope.er)(site, authBootstrapUrl)) && errors.push(`令牌引导接口必须是登录站点同源的地址`);
       }
-      let a = e.checkin, o = a?.method === `workflow` && !a.workflow?.route?.length;
-      if (a?.entry && (!(0, scope.mn)(e) || o)) {
-        if (a.entry.readySelector?.trim() || t.push(`签到入口需要填写页面就绪选择器`), !Array.isArray(a.entry.steps) || a.entry.steps.length === 0)
-          t.push(`签到入口至少需要一个站内点击步骤`);
+      let checkin = site.checkin, workflowHasNoRoute = checkin?.method === `workflow` && !checkin.workflow?.route?.length;
+      if (checkin?.entry && (!(0, scope.mn)(site) || workflowHasNoRoute)) {
+        if (checkin.entry.readySelector?.trim() || errors.push(`签到入口需要填写页面就绪选择器`), !Array.isArray(checkin.entry.steps) || checkin.entry.steps.length === 0)
+          errors.push(`签到入口至少需要一个站内点击步骤`);
         else
-          for (let [e2, n2] of a.entry.steps.entries())
-            n2?.selector?.trim() || t.push(`签到入口第 ${e2 + 1} 步缺少点击选择器`);
+          for (let [stepIndex, entryStep] of checkin.entry.steps.entries())
+            entryStep?.selector?.trim() || errors.push(`签到入口第 ${stepIndex + 1} 步缺少点击选择器`);
       }
-      if (a?.method === `api` && (a.apiUrl?.trim() ? (0, scope.er)(e, a.apiUrl) || t.push(`签到接口必须与登录站点同源`) : t.push(`API 签到需要填写接口地址`)), a?.method === `button` && (a.buttonSelector?.trim() || t.push(`按钮签到需要填写按钮选择器`), a.url && !(0, scope.er)(e, a.url) && t.push(`签到页面必须与登录站点同源`)), a?.method === `claim`) {
-        a.claimEntrySelector?.trim() || t.push(`领取签到需要填写领取入口选择器`), a.claimInputSelector?.trim() || t.push(`领取签到需要填写输入框选择器`), a.claimSubmitSelector?.trim() || t.push(`领取签到需要填写提交按钮选择器`);
-        let n2 = a.claimMinLength ?? 10, r2 = a.claimText?.trim();
-        r2 && r2.length < n2 && t.push(`领取文本至少需要 ${n2} 字，当前 ${r2.length} 字`), a.url && !(0, scope.er)(e, a.url) && t.push(`领取页面必须与登录站点同源`);
+      if (checkin?.method === `api` && (checkin.apiUrl?.trim() ? (0, scope.er)(site, checkin.apiUrl) || errors.push(`签到接口必须与登录站点同源`) : errors.push(`API 签到需要填写接口地址`)), checkin?.method === `button` && (checkin.buttonSelector?.trim() || errors.push(`按钮签到需要填写按钮选择器`), checkin.url && !(0, scope.er)(site, checkin.url) && errors.push(`签到页面必须与登录站点同源`)), checkin?.method === `claim`) {
+        checkin.claimEntrySelector?.trim() || errors.push(`领取签到需要填写领取入口选择器`), checkin.claimInputSelector?.trim() || errors.push(`领取签到需要填写输入框选择器`), checkin.claimSubmitSelector?.trim() || errors.push(`领取签到需要填写提交按钮选择器`);
+        let minimumClaimLength = checkin.claimMinLength ?? 10, claimText = checkin.claimText?.trim();
+        claimText && claimText.length < minimumClaimLength && errors.push(`领取文本至少需要 ${minimumClaimLength} 字，当前 ${claimText.length} 字`), checkin.url && !(0, scope.er)(site, checkin.url) && errors.push(`领取页面必须与登录站点同源`);
       }
-      return a?.method === `relogin` && (!a.logoutApiUrl?.trim() && !a.logoutSelector?.trim() && t.push(`退出重登需要填写退出接口或退出按钮选择器`), a.logoutApiUrl && !(0, scope.er)(e, a.logoutApiUrl) && t.push(`退出接口必须与登录站点同源`)), (0, scope.mn)(e) && t.push(...(0, scope.Yn)(e, a?.workflow)), t;
+      return checkin?.method === `relogin` && (!checkin.logoutApiUrl?.trim() && !checkin.logoutSelector?.trim() && errors.push(`退出重登需要填写退出接口或退出按钮选择器`), checkin.logoutApiUrl && !(0, scope.er)(site, checkin.logoutApiUrl) && errors.push(`退出接口必须与登录站点同源`)), (0, scope.mn)(site) && errors.push(...(0, scope.Yn)(site, checkin?.workflow)), errors;
     };
-    scope.or = function or(e) {
-      let t = (0, scope.ar)(e);
-      if (t.length) throw Error(t[0]);
+    scope.or = function or(site) {
+      let errors = (0, scope.ar)(site);
+      if (errors.length) throw Error(errors[0]);
     };
-    scope.Vr = function Vr(e) {
-      let t = (() => {
+    scope.Vr = function Vr(site) {
+      let loginUrl = (() => {
         try {
-          let t2 = new URL(e.loginUrl);
-          return t2.pathname = `/login`, t2.search = ``, t2.hash = ``, t2.href;
+          let url = new URL(site.loginUrl);
+          return url.pathname = `/login`, url.search = ``, url.hash = ``, url.href;
         } catch {
-          return e.loginUrl;
+          return site.loginUrl;
         }
-      })(), n = !e.successIndicator || e.successIndicator === `a[href="/console/token"], a[href="/console/topup"]`, r = e.checkin?.method === `relogin` ? {
+      })(), usesDefaultSuccessIndicator = !site.successIndicator || site.successIndicator === `a[href="/console/token"], a[href="/console/topup"]`, checkin = site.checkin?.method === `relogin` ? {
         ...scope.Ht.checkin,
-        ...e.checkin,
+        ...site.checkin,
         logoutStorageKeys: [
           .../* @__PURE__ */ new Set([
-            ...e.checkin.logoutStorageKeys ?? [],
+            ...site.checkin.logoutStorageKeys ?? [],
             ...scope.Ht.checkin?.logoutStorageKeys ?? []
           ])
         ]
-      } : e.checkin;
+      } : site.checkin;
       return {
-        ...e,
-        loginUrl: t,
-        pointerMode: e.pointerMode ?? scope.Ht.pointerMode,
-        successIndicator: n ? scope.Ht.successIndicator : e.successIndicator,
+        ...site,
+        loginUrl,
+        pointerMode: site.pointerMode ?? scope.Ht.pointerMode,
+        successIndicator: usesDefaultSuccessIndicator ? scope.Ht.successIndicator : site.successIndicator,
         closeModalSelectors: [
           .../* @__PURE__ */ new Set([
             `button >> text=今日关闭`,
             `button >> text=关闭公告`,
-            ...(e.closeModalSelectors ?? []).filter(
-              (e2) => e2 !== `button >> text=今日关闭` && e2 !== `button >> text=关闭公告`
+            ...(site.closeModalSelectors ?? []).filter(
+              (selector) => selector !== `button >> text=今日关闭` && selector !== `button >> text=关闭公告`
             )
           ])
         ],
-        ...r ? { checkin: r } : {}
+        ...checkin ? { checkin } : {}
       };
     };
-    scope.Hr = function Hr(e) {
-      if ((0, scope.zr)(e) !== `api.futureppo.top` || (0, scope.hn)(e)) return false;
-      let t = e.checkin;
-      return !t || (t.method === `auto` || t.method === `none`) && t.workflow === void 0 && !t.buttonSelector && !t.alreadySelector && !t.successSelector;
+    scope.Hr = function Hr(site) {
+      if ((0, scope.zr)(site) !== `api.futureppo.top` || (0, scope.hn)(site)) return false;
+      let checkin = site.checkin;
+      return !checkin || (checkin.method === `auto` || checkin.method === `none`) && checkin.workflow === void 0 && !checkin.buttonSelector && !checkin.alreadySelector && !checkin.successSelector;
     };
-    scope.Ur = function Ur(e) {
-      if ((0, scope.zr)(e) !== `anyrouter.top` || (0, scope.hn)(e)) return false;
-      let t = e.checkin;
-      return !t || (t.method === `auto` || t.method === `none`) && t.workflow === void 0 && !t.buttonSelector && !t.alreadySelector && !t.successSelector;
+    scope.Ur = function Ur(site) {
+      if ((0, scope.zr)(site) !== `anyrouter.top` || (0, scope.hn)(site)) return false;
+      let checkin = site.checkin;
+      return !checkin || (checkin.method === `auto` || checkin.method === `none`) && checkin.workflow === void 0 && !checkin.buttonSelector && !checkin.alreadySelector && !checkin.successSelector;
     };
-    scope.Wr = function Wr(e) {
-      if ((0, scope.zr)(e) !== `linux.sb`) return false;
-      let t = e.checkin;
-      return t ? t.method !== `auto` && t.method !== `button` ? false : !t.url && !t.apiUrl && !t.entry && !t.claimEntrySelector && !t.claimConfirmSelector && !t.logoutSelector && !t.logoutApiUrl && !t.workflow : true;
+    scope.Wr = function Wr(site) {
+      if ((0, scope.zr)(site) !== `linux.sb`) return false;
+      let checkin = site.checkin;
+      return checkin ? checkin.method !== `auto` && checkin.method !== `button` ? false : !checkin.url && !checkin.apiUrl && !checkin.entry && !checkin.claimEntrySelector && !checkin.claimConfirmSelector && !checkin.logoutSelector && !checkin.logoutApiUrl && !checkin.workflow : true;
     };
-    scope.Gr = function Gr(e) {
-      if ((0, scope.zr)(e) !== `linux.sb`) return false;
+    scope.Gr = function Gr(site) {
+      if ((0, scope.zr)(site) !== `linux.sb`) return false;
       try {
-        return new URL(e.loginUrl).pathname.replace(/\/+$/, ``) === ``;
+        return new URL(site.loginUrl).pathname.replace(/\/+$/, ``) === ``;
       } catch {
         return false;
       }
     };
-    scope.Kr = function Kr(e) {
-      if (!(0, scope.Gr)(e)) return e;
+    scope.Kr = function Kr(site) {
+      if (!(0, scope.Gr)(site)) return site;
       try {
-        let t = new URL(e.loginUrl);
-        return t.pathname = `/login`, t.search = ``, t.hash = ``, { ...e, loginUrl: t.href };
+        let url = new URL(site.loginUrl);
+        return url.pathname = `/login`, url.search = ``, url.hash = ``, { ...site, loginUrl: url.href };
       } catch {
-        return e;
+        return site;
       }
     };
-    scope.qr = function qr(e) {
-      let t = scope.en.checkin, n = scope.en.adapter, r = e.checkin, i = (() => {
+    scope.qr = function qr(site) {
+      let presetCheckin = scope.en.checkin, presetAdapter = scope.en.adapter, savedCheckin = site.checkin, loginUrl = (() => {
         try {
-          let t2 = new URL(e.loginUrl);
-          return t2.pathname = `/login`, t2.search = ``, t2.hash = ``, t2.href;
+          let url = new URL(site.loginUrl);
+          return url.pathname = `/login`, url.search = ``, url.hash = ``, url.href;
         } catch {
-          return e.loginUrl;
+          return site.loginUrl;
         }
       })();
       return {
-        ...e,
-        loginUrl: i,
-        pointerMode: e.pointerMode ?? scope.en.pointerMode,
-        loginMethod: e.loginMethod || scope.en.loginMethod || `form`,
-        selectors: { ...scope.en.selectors, ...e.selectors },
-        closeModalSelectors: e.closeModalSelectors?.length ? [...e.closeModalSelectors] : [...scope.en.closeModalSelectors],
-        successIndicator: e.successIndicator ?? scope.en.successIndicator,
+        ...site,
+        loginUrl,
+        pointerMode: site.pointerMode ?? scope.en.pointerMode,
+        loginMethod: site.loginMethod || scope.en.loginMethod || `form`,
+        selectors: { ...scope.en.selectors, ...site.selectors },
+        closeModalSelectors: site.closeModalSelectors?.length ? [...site.closeModalSelectors] : [...scope.en.closeModalSelectors],
+        successIndicator: site.successIndicator ?? scope.en.successIndicator,
         checkin: {
-          ...t,
-          ...r,
-          url: t.url,
-          successText: r?.successText ? [...r.successText] : [...t.successText ?? []],
-          alreadyText: r?.alreadyText ? [...r.alreadyText] : [...t.alreadyText ?? []]
+          ...presetCheckin,
+          ...savedCheckin,
+          url: presetCheckin.url,
+          successText: savedCheckin?.successText ? [...savedCheckin.successText] : [...presetCheckin.successText ?? []],
+          alreadyText: savedCheckin?.alreadyText ? [...savedCheckin.alreadyText] : [...presetCheckin.alreadyText ?? []]
         },
         adapter: {
-          ...e.adapter,
-          ...n,
+          ...site.adapter,
+          ...presetAdapter,
           checkin: {
-            ...e.adapter?.checkin,
-            ...n.checkin,
-            pathPatterns: [...n.checkin?.pathPatterns ?? []],
-            titleWords: [...n.checkin?.titleWords ?? []]
+            ...site.adapter?.checkin,
+            ...presetAdapter.checkin,
+            pathPatterns: [...presetAdapter.checkin?.pathPatterns ?? []],
+            titleWords: [...presetAdapter.checkin?.titleWords ?? []]
           }
         }
       };
     };
-    scope.Y = function Y(e, t, n) {
-      if (!t) return false;
+    scope.Y = function Y(site, pageUrl, expectedPath) {
+      if (!pageUrl) return false;
       try {
-        let r = (e2) => e2.replace(/\/+$/, ``) || `/`;
-        return r(new URL(t, e.loginUrl).pathname) === r(n);
+        let normalizePath = (pathname) => pathname.replace(/\/+$/, ``) || `/`;
+        return normalizePath(new URL(pageUrl, site.loginUrl).pathname) === normalizePath(expectedPath);
       } catch {
         return false;
       }
     };
-    scope.Jr = function Jr(e, t) {
-      return !!e && e.length === t.length && e.every((e2, n) => e2 === t[n]);
+    scope.Jr = function Jr(values, expectedValues) {
+      return !!values && values.length === expectedValues.length && values.every((value, valueIndex) => value === expectedValues[valueIndex]);
     };
-    scope.Xr = function Xr(e) {
-      if ((0, scope.zr)(e) !== scope.Yr) return false;
+    scope.Xr = function Xr(site) {
+      if ((0, scope.zr)(site) !== scope.Yr) return false;
       try {
-        let t2 = new URL(e.loginUrl), n2 = t2.pathname.replace(/\/+$/, ``) || `/`;
-        if (t2.protocol !== `https:` || t2.hostname.toLowerCase() !== scope.Yr || t2.port || !(/* @__PURE__ */ new Set([
+        let url = new URL(site.loginUrl), pathname = url.pathname.replace(/\/+$/, ``) || `/`;
+        if (url.protocol !== `https:` || url.hostname.toLowerCase() !== scope.Yr || url.port || !(/* @__PURE__ */ new Set([
           `/`,
           `/login`,
           `/user/login`,
           `/console`,
           `/console/personal`,
           `/dashboard`
-        ])).has(n2))
+        ])).has(pathname))
           return false;
       } catch {
         return false;
       }
-      let t = e.checkin;
-      if (!t || t.method !== `auto` || !Object.keys(t).every((e2) => [`method`, `url`, `apiUrl`].includes(e2)) || t.url && !(0, scope.Y)(e, t.url, `/`) && !(0, scope.Y)(e, t.url, `/console/personal`) || t.apiUrl && !(0, scope.Y)(e, t.apiUrl, `/api/user/checkin`))
+      let checkin = site.checkin;
+      if (!checkin || checkin.method !== `auto` || !Object.keys(checkin).every(
+        (propertyName) => [`method`, `url`, `apiUrl`].includes(propertyName)
+      ) || checkin.url && !(0, scope.Y)(site, checkin.url, `/`) && !(0, scope.Y)(site, checkin.url, `/console/personal`) || checkin.apiUrl && !(0, scope.Y)(site, checkin.apiUrl, `/api/user/checkin`))
         return false;
-      let n = e.adapter;
-      return !(n?.family && n.family !== scope.N.NEW_API || n?.siteType && n.siteType !== scope.V.NEW_API || n?.checkinPath && !(0, scope.Y)(e, n.checkinPath, `/console/personal`) || n?.quotaPerUnit != null && n.quotaPerUnit !== 5e5 || n?.checkin?.pathPatterns && !(0, scope.Jr)(n.checkin.pathPatterns, [`/console/personal*`, `/dashboard*`]) || n?.checkin?.titleWords && !(0, scope.Jr)(n.checkin.titleWords, [`每日签到`, `daily check-in`]));
+      let adapter = site.adapter;
+      return !(adapter?.family && adapter.family !== scope.N.NEW_API || adapter?.siteType && adapter.siteType !== scope.V.NEW_API || adapter?.checkinPath && !(0, scope.Y)(site, adapter.checkinPath, `/console/personal`) || adapter?.quotaPerUnit != null && adapter.quotaPerUnit !== 5e5 || adapter?.checkin?.pathPatterns && !(0, scope.Jr)(adapter.checkin.pathPatterns, [`/console/personal*`, `/dashboard*`]) || adapter?.checkin?.titleWords && !(0, scope.Jr)(adapter.checkin.titleWords, [`每日签到`, `daily check-in`]));
     };
-    scope.Zr = function Zr(e) {
-      let t = scope.un, n = t.checkin, r = t.adapter, i = (() => {
+    scope.Zr = function Zr(site) {
+      let preset = scope.un, presetCheckin = preset.checkin, presetAdapter = preset.adapter, loginUrl = (() => {
         try {
-          let t2 = new URL(e.loginUrl), n2 = t2.pathname.replace(/\/+$/, ``) || `/`;
+          let url = new URL(site.loginUrl), pathname = url.pathname.replace(/\/+$/, ``) || `/`;
           return (/* @__PURE__ */ new Set([
             `/`,
             `/login`,
@@ -10175,251 +10184,269 @@ var appRuntime3 = createUiModuleRuntime({
             `/console`,
             `/console/personal`,
             `/dashboard`
-          ])).has(n2) ? (t2.pathname = `/`, t2.search = ``, t2.hash = ``, t2.href) : e.loginUrl;
+          ])).has(pathname) ? (url.pathname = `/`, url.search = ``, url.hash = ``, url.href) : site.loginUrl;
         } catch {
-          return e.loginUrl;
+          return site.loginUrl;
         }
       })();
       return {
-        ...e,
-        loginUrl: i,
-        pointerMode: e.pointerMode ?? t.pointerMode,
-        preLoginClickSelector: e.preLoginClickSelector ?? t.preLoginClickSelector,
-        loginMethod: e.loginMethod === `auto` ? t.loginMethod ?? `form` : e.loginMethod || t.loginMethod || `form`,
-        selectors: { ...t.selectors, ...e.selectors },
-        closeModalSelectors: e.closeModalSelectors?.length ? [...e.closeModalSelectors] : [...t.closeModalSelectors],
+        ...site,
+        loginUrl,
+        pointerMode: site.pointerMode ?? preset.pointerMode,
+        preLoginClickSelector: site.preLoginClickSelector ?? preset.preLoginClickSelector,
+        loginMethod: site.loginMethod === `auto` ? preset.loginMethod ?? `form` : site.loginMethod || preset.loginMethod || `form`,
+        selectors: { ...preset.selectors, ...site.selectors },
+        closeModalSelectors: site.closeModalSelectors?.length ? [...site.closeModalSelectors] : [...preset.closeModalSelectors],
         checkin: {
-          ...n,
-          successText: [...n.successText ?? []],
-          alreadyText: [...n.alreadyText ?? []]
+          ...presetCheckin,
+          successText: [...presetCheckin.successText ?? []],
+          alreadyText: [...presetCheckin.alreadyText ?? []]
         },
         adapter: {
-          ...e.adapter,
-          siteType: r.siteType,
-          family: r.family,
-          checkinPath: r.checkinPath,
+          ...site.adapter,
+          siteType: presetAdapter.siteType,
+          family: presetAdapter.family,
+          checkinPath: presetAdapter.checkinPath,
           checkin: {
-            pathPatterns: [...r.checkin?.pathPatterns ?? []],
-            titleWords: [...r.checkin?.titleWords ?? []]
+            pathPatterns: [...presetAdapter.checkin?.pathPatterns ?? []],
+            titleWords: [...presetAdapter.checkin?.titleWords ?? []]
           },
-          quotaPerUnit: r.quotaPerUnit
+          quotaPerUnit: presetAdapter.quotaPerUnit
         }
       };
     };
-    scope.Qr = function Qr(e) {
-      if ((0, scope.zr)(e) !== `vsllm.com`) return false;
-      let t = e.checkin;
-      return !t || !(t.method !== `auto` || !Object.keys(t).every((e2) => [`method`, `url`, `apiUrl`].includes(e2)) || t.url && !(0, scope.Y)(e, t.url, `/console/personal`) || t.apiUrl && !(0, scope.Y)(e, t.apiUrl, `/api/user/checkin`));
+    scope.Qr = function Qr(site) {
+      if ((0, scope.zr)(site) !== `vsllm.com`) return false;
+      let checkin = site.checkin;
+      return !checkin || !(checkin.method !== `auto` || !Object.keys(checkin).every(
+        (propertyName) => [`method`, `url`, `apiUrl`].includes(propertyName)
+      ) || checkin.url && !(0, scope.Y)(site, checkin.url, `/console/personal`) || checkin.apiUrl && !(0, scope.Y)(site, checkin.apiUrl, `/api/user/checkin`));
     };
-    scope.$r = function $r(e) {
-      let t = scope.cn, n = t.adapter, r = (() => {
+    scope.$r = function $r(site) {
+      let preset = scope.cn, presetAdapter = preset.adapter, loginUrl = (() => {
         try {
-          let t2 = new URL(e.loginUrl), n2 = t2.pathname.replace(/\/+$/, ``);
-          return (/* @__PURE__ */ new Set([``, `/login`, `/console`, `/console/personal`, `/console/topup`])).has(n2) ? (t2.pathname = `/login`, t2.search = ``, t2.hash = ``, t2.href) : e.loginUrl;
+          let url = new URL(site.loginUrl), pathname = url.pathname.replace(/\/+$/, ``);
+          return (/* @__PURE__ */ new Set([``, `/login`, `/console`, `/console/personal`, `/console/topup`])).has(
+            pathname
+          ) ? (url.pathname = `/login`, url.search = ``, url.hash = ``, url.href) : site.loginUrl;
         } catch {
-          return e.loginUrl;
+          return site.loginUrl;
         }
       })();
       return {
-        ...e,
-        loginUrl: r,
-        pointerMode: e.pointerMode ?? t.pointerMode,
-        loginMethod: e.loginMethod || t.loginMethod || `auto`,
-        selectors: { ...t.selectors, ...e.selectors },
-        closeModalSelectors: e.closeModalSelectors?.length ? [...e.closeModalSelectors] : [...t.closeModalSelectors],
+        ...site,
+        loginUrl,
+        pointerMode: site.pointerMode ?? preset.pointerMode,
+        loginMethod: site.loginMethod || preset.loginMethod || `auto`,
+        selectors: { ...preset.selectors, ...site.selectors },
+        closeModalSelectors: site.closeModalSelectors?.length ? [...site.closeModalSelectors] : [...preset.closeModalSelectors],
         checkin: {
-          ...t.checkin,
-          successText: [...t.checkin?.successText ?? []],
-          alreadyText: [...t.checkin?.alreadyText ?? []]
+          ...preset.checkin,
+          successText: [...preset.checkin?.successText ?? []],
+          alreadyText: [...preset.checkin?.alreadyText ?? []]
         },
         adapter: {
-          ...e.adapter,
-          siteType: n.siteType,
-          family: n.family,
-          checkinPath: n.checkinPath,
+          ...site.adapter,
+          siteType: presetAdapter.siteType,
+          family: presetAdapter.family,
+          checkinPath: presetAdapter.checkinPath,
           checkin: {
-            pathPatterns: [...n.checkin?.pathPatterns ?? []],
-            titleWords: [...n.checkin?.titleWords ?? []]
+            pathPatterns: [...presetAdapter.checkin?.pathPatterns ?? []],
+            titleWords: [...presetAdapter.checkin?.titleWords ?? []]
           },
-          quotaPerUnit: e.adapter?.quotaPerUnit ?? n.quotaPerUnit
+          quotaPerUnit: site.adapter?.quotaPerUnit ?? presetAdapter.quotaPerUnit
         }
       };
     };
-    scope.ei = function ei(e) {
-      if ((0, scope.zr)(e) !== `vsllm.com`) return e;
-      let t = e.checkin?.workflow?.steps;
-      if (!Array.isArray(t) || !t.some((e2) => e2?.type === `vsllm-daily`)) return e;
-      let n = scope.cn.checkin;
+    scope.ei = function ei(site) {
+      if ((0, scope.zr)(site) !== `vsllm.com`) return site;
+      let workflowSteps = site.checkin?.workflow?.steps;
+      if (!Array.isArray(workflowSteps) || !workflowSteps.some((workflowStep) => workflowStep?.type === `vsllm-daily`))
+        return site;
+      let presetCheckin = scope.cn.checkin;
       return {
-        ...e,
+        ...site,
         checkin: {
-          ...n,
-          successText: [...n.successText ?? []],
-          alreadyText: [...n.alreadyText ?? []]
+          ...presetCheckin,
+          successText: [...presetCheckin.successText ?? []],
+          alreadyText: [...presetCheckin.alreadyText ?? []]
         }
       };
     };
-    scope.ni = function ni(e) {
-      let t = e.checkin;
-      if (t?.method !== `none` || !t.learnedLoginAsCheckin || t.learnedLoginAsCheckinSource === `explicit` || (t.workflow?.steps.length ?? 0) > 0)
-        return e;
+    scope.ni = function ni(site) {
+      let checkin = site.checkin;
+      if (checkin?.method !== `none` || !checkin.learnedLoginAsCheckin || checkin.learnedLoginAsCheckinSource === `explicit` || (checkin.workflow?.steps.length ?? 0) > 0)
+        return site;
       try {
-        let t2 = new URL(e.loginUrl);
-        if (t2.protocol !== `https:` || t2.hostname !== scope.ti || t2.port) return e;
+        let url = new URL(site.loginUrl);
+        if (url.protocol !== `https:` || url.hostname !== scope.ti || url.port) return site;
       } catch {
-        return e;
+        return site;
       }
       return {
-        ...e,
+        ...site,
         checkin: { method: `workflow`, workflow: { steps: [{ type: `leilei-daily` }] } }
       };
     };
-    scope.ri = function ri(e) {
-      if ((0, scope.zr)(e) !== scope.ti) return false;
+    scope.ri = function ri(site) {
+      if ((0, scope.zr)(site) !== scope.ti) return false;
       try {
-        let t2 = new URL(e.loginUrl);
-        if (t2.protocol !== `https:` || t2.hostname.toLowerCase() !== scope.ti || t2.port) return false;
-        let n2 = t2.pathname.replace(/\/+$/, ``) || `/`;
-        if (!(/* @__PURE__ */ new Set([`/`, `/login`, `/sign-in`, `/profile`, `/console`, `/console/personal`])).has(n2))
+        let url = new URL(site.loginUrl);
+        if (url.protocol !== `https:` || url.hostname.toLowerCase() !== scope.ti || url.port)
+          return false;
+        let pathname = url.pathname.replace(/\/+$/, ``) || `/`;
+        if (!(/* @__PURE__ */ new Set([`/`, `/login`, `/sign-in`, `/profile`, `/console`, `/console/personal`])).has(
+          pathname
+        ))
           return false;
       } catch {
         return false;
       }
-      let t = e.checkin;
-      if (t?.method === `workflow` || t && t.method !== `auto` && t.method !== `button` || t?.method === `button` && (!(0, scope.Y)(e, t.url, `/profile`) || t.buttonSelector !== `button >> text=立即签到, button >> text=签到` || t.alreadySelector !== `button >> text=已签到` || t.successText && !(0, scope.Jr)(t.successText, [`签到成功`, `今天 +`]) || t.alreadyText && !(0, scope.Jr)(t.alreadyText, [`已签到`, `今日已签到`]) || !Object.keys(t).every(
-        (e2) => [
+      let checkin = site.checkin;
+      if (checkin?.method === `workflow` || checkin && checkin.method !== `auto` && checkin.method !== `button` || checkin?.method === `button` && (!(0, scope.Y)(site, checkin.url, `/profile`) || checkin.buttonSelector !== `button >> text=立即签到, button >> text=签到` || checkin.alreadySelector !== `button >> text=已签到` || checkin.successText && !(0, scope.Jr)(checkin.successText, [`签到成功`, `今天 +`]) || checkin.alreadyText && !(0, scope.Jr)(checkin.alreadyText, [`已签到`, `今日已签到`]) || !Object.keys(checkin).every(
+        (propertyName) => [
           `method`,
           `url`,
           `buttonSelector`,
           `alreadySelector`,
           `successText`,
           `alreadyText`
-        ].includes(e2)
-      )) || t?.method === `auto` && (!Object.keys(t).every((e2) => [`method`, `url`, `apiUrl`].includes(e2)) || t.url && !(0, scope.Y)(e, t.url, `/profile`) && !(0, scope.Y)(e, t.url, `/console/personal`) || t.apiUrl && !(0, scope.Y)(e, t.apiUrl, `/api/user/checkin`)))
+        ].includes(propertyName)
+      )) || checkin?.method === `auto` && (!Object.keys(checkin).every(
+        (propertyName) => [`method`, `url`, `apiUrl`].includes(propertyName)
+      ) || checkin.url && !(0, scope.Y)(site, checkin.url, `/profile`) && !(0, scope.Y)(site, checkin.url, `/console/personal`) || checkin.apiUrl && !(0, scope.Y)(site, checkin.apiUrl, `/api/user/checkin`)))
         return false;
-      let n = e.adapter;
-      return !(n?.family && n.family !== scope.N.NEW_API || n?.siteType && n.siteType !== scope.V.NEW_API || n?.checkinPath && !(0, scope.Y)(e, n.checkinPath, `/profile`) && !(0, scope.Y)(e, n.checkinPath, `/console/personal`) || n?.checkin?.pathPatterns && !(0, scope.Jr)(n.checkin.pathPatterns, [`/profile*`]) && !(0, scope.Jr)(n.checkin.pathPatterns, [`/profile*`, `/lottery*`]) && !(0, scope.Jr)(n.checkin.pathPatterns, [`/console/personal*`]) || n?.checkin?.titleWords && !(0, scope.Jr)(n.checkin.titleWords, [`每日签到`]) && !(0, scope.Jr)(n.checkin.titleWords, [`每日签到`, `浮梦引光`, `抽奖`]) && !(0, scope.Jr)(n.checkin.titleWords, [`每日签到`, `daily check-in`]));
+      let adapter = site.adapter;
+      return !(adapter?.family && adapter.family !== scope.N.NEW_API || adapter?.siteType && adapter.siteType !== scope.V.NEW_API || adapter?.checkinPath && !(0, scope.Y)(site, adapter.checkinPath, `/profile`) && !(0, scope.Y)(site, adapter.checkinPath, `/console/personal`) || adapter?.checkin?.pathPatterns && !(0, scope.Jr)(adapter.checkin.pathPatterns, [`/profile*`]) && !(0, scope.Jr)(adapter.checkin.pathPatterns, [`/profile*`, `/lottery*`]) && !(0, scope.Jr)(adapter.checkin.pathPatterns, [`/console/personal*`]) || adapter?.checkin?.titleWords && !(0, scope.Jr)(adapter.checkin.titleWords, [`每日签到`]) && !(0, scope.Jr)(adapter.checkin.titleWords, [`每日签到`, `浮梦引光`, `抽奖`]) && !(0, scope.Jr)(adapter.checkin.titleWords, [`每日签到`, `daily check-in`]));
     };
-    scope.ii = function ii(e) {
-      let t = scope.on, n = t.adapter, r = t.checkin?.workflow, i = (() => {
+    scope.ii = function ii(site) {
+      let preset = scope.on, presetAdapter = preset.adapter, presetWorkflow = preset.checkin?.workflow, loginUrl = (() => {
         try {
-          let t2 = new URL(e.loginUrl);
-          return t2.pathname = `/sign-in`, t2.search = ``, t2.hash = ``, t2.href;
+          let url = new URL(site.loginUrl);
+          return url.pathname = `/sign-in`, url.search = ``, url.hash = ``, url.href;
         } catch {
-          return e.loginUrl;
+          return site.loginUrl;
         }
       })();
       return {
-        ...e,
-        loginUrl: i,
-        pointerMode: e.pointerMode ?? t.pointerMode,
-        loginMethod: e.loginMethod || t.loginMethod || `auto`,
-        selectors: { ...t.selectors, ...e.selectors },
-        successIndicator: e.successIndicator || t.successIndicator,
-        closeModalSelectors: e.closeModalSelectors?.length ? [...e.closeModalSelectors] : [...t.closeModalSelectors],
+        ...site,
+        loginUrl,
+        pointerMode: site.pointerMode ?? preset.pointerMode,
+        loginMethod: site.loginMethod || preset.loginMethod || `auto`,
+        selectors: { ...preset.selectors, ...site.selectors },
+        successIndicator: site.successIndicator || preset.successIndicator,
+        closeModalSelectors: site.closeModalSelectors?.length ? [...site.closeModalSelectors] : [...preset.closeModalSelectors],
         checkin: {
           method: `workflow`,
-          workflow: { steps: (r?.steps ?? []).map((e2) => ({ ...e2 })) }
+          workflow: {
+            steps: (presetWorkflow?.steps ?? []).map((workflowStep) => ({ ...workflowStep }))
+          }
         },
         adapter: {
-          ...e.adapter,
-          siteType: n.siteType,
-          family: n.family,
-          checkinPath: n.checkinPath,
+          ...site.adapter,
+          siteType: presetAdapter.siteType,
+          family: presetAdapter.family,
+          checkinPath: presetAdapter.checkinPath,
           checkin: {
-            pathPatterns: [...n.checkin?.pathPatterns ?? []],
-            titleWords: [...n.checkin?.titleWords ?? []]
+            pathPatterns: [...presetAdapter.checkin?.pathPatterns ?? []],
+            titleWords: [...presetAdapter.checkin?.titleWords ?? []]
           },
-          quotaPerUnit: e.adapter?.quotaPerUnit ?? n.quotaPerUnit
+          quotaPerUnit: site.adapter?.quotaPerUnit ?? presetAdapter.quotaPerUnit
         },
-        ...t.authBootstrap ? { authBootstrap: { ...t.authBootstrap } } : {}
+        ...preset.authBootstrap ? { authBootstrap: { ...preset.authBootstrap } } : {}
       };
     };
-    scope.ai = function ai(e) {
-      if ((0, scope.zr)(e) !== scope.ti || e.checkin?.method !== `workflow` || !(e.checkin.workflow?.steps ?? []).some((e2) => e2.type === `leilei-daily`))
+    scope.ai = function ai(site) {
+      if ((0, scope.zr)(site) !== scope.ti || site.checkin?.method !== `workflow` || !(site.checkin.workflow?.steps ?? []).some(
+        (workflowStep) => workflowStep.type === `leilei-daily`
+      ))
         return false;
-      let t = e.adapter?.checkinPath, n = e.adapter?.checkin?.pathPatterns ?? [];
-      return t === `/profile` || !n.some((e2) => e2.startsWith(`/lottery`));
+      let checkinPath = site.adapter?.checkinPath, pathPatterns = site.adapter?.checkin?.pathPatterns ?? [];
+      return checkinPath === `/profile` || !pathPatterns.some((pathPattern) => pathPattern.startsWith(`/lottery`));
     };
-    scope.oi = function oi(e) {
-      return (0, scope.zr)(e) !== scope.ti || e.checkin?.method !== `workflow` ? false : !e.authBootstrap?.endpoint;
+    scope.oi = function oi(site) {
+      return (0, scope.zr)(site) !== scope.ti || site.checkin?.method !== `workflow` ? false : !site.authBootstrap?.endpoint;
     };
-    scope.si = function si(e) {
-      let t = scope.on.authBootstrap;
-      return t ? { ...e, authBootstrap: { ...t } } : e;
+    scope.si = function si(site) {
+      let authBootstrap = scope.on.authBootstrap;
+      return authBootstrap ? { ...site, authBootstrap: { ...authBootstrap } } : site;
     };
-    scope.ci = function ci(e) {
-      let t = scope.on.adapter;
+    scope.ci = function ci(site) {
+      let presetAdapter = scope.on.adapter;
       return {
-        ...e,
+        ...site,
         adapter: {
-          ...e.adapter,
-          siteType: e.adapter?.siteType ?? t.siteType,
-          family: e.adapter?.family ?? t.family,
-          checkinPath: t.checkinPath,
+          ...site.adapter,
+          siteType: site.adapter?.siteType ?? presetAdapter.siteType,
+          family: site.adapter?.family ?? presetAdapter.family,
+          checkinPath: presetAdapter.checkinPath,
           checkin: {
-            pathPatterns: [...t.checkin?.pathPatterns ?? []],
-            titleWords: [...t.checkin?.titleWords ?? []]
+            pathPatterns: [...presetAdapter.checkin?.pathPatterns ?? []],
+            titleWords: [...presetAdapter.checkin?.titleWords ?? []]
           },
-          quotaPerUnit: e.adapter?.quotaPerUnit ?? t.quotaPerUnit
+          quotaPerUnit: site.adapter?.quotaPerUnit ?? presetAdapter.quotaPerUnit
         }
       };
     };
-    scope.ui = function ui(e) {
-      if ((0, scope.zr)(e) !== `sub.100xlabs.space`) return false;
-      let t = e.checkin;
-      if (!t) return true;
-      if ((0, scope.hn)(e)) return false;
-      if (t.method === `none`)
-        return Object.keys(t).every((e2) => [`method`, `url`].includes(e2)) && (!t.url || (0, scope.Y)(e, t.url, `/check-in`) || (0, scope.Y)(e, t.url, `/console/personal`));
-      if (t.method !== `auto` || !Object.keys(t).every((e2) => [`method`, `url`, `apiUrl`].includes(e2)))
+    scope.ui = function ui(site) {
+      if ((0, scope.zr)(site) !== `sub.100xlabs.space`) return false;
+      let checkin = site.checkin;
+      if (!checkin) return true;
+      if ((0, scope.hn)(site)) return false;
+      if (checkin.method === `none`)
+        return Object.keys(checkin).every((propertyName) => [`method`, `url`].includes(propertyName)) && (!checkin.url || (0, scope.Y)(site, checkin.url, `/check-in`) || (0, scope.Y)(site, checkin.url, `/console/personal`));
+      if (checkin.method !== `auto` || !Object.keys(checkin).every(
+        (propertyName) => [`method`, `url`, `apiUrl`].includes(propertyName)
+      ))
         return false;
-      let n = (0, scope.Y)(e, t.url, `/check-in`) && !t.apiUrl, r = (0, scope.Y)(e, t.url, `/console/personal`) && (0, scope.Y)(e, t.apiUrl, `/api/user/checkin`);
-      return n || r;
+      let usesSub2apiCheckin = (0, scope.Y)(site, checkin.url, `/check-in`) && !checkin.apiUrl, usesNewApiCheckin = (0, scope.Y)(site, checkin.url, `/console/personal`) && (0, scope.Y)(site, checkin.apiUrl, `/api/user/checkin`);
+      return usesSub2apiCheckin || usesNewApiCheckin;
     };
-    scope.di = function di(e) {
-      let t = scope.Yt, n = t.checkin, r = t.adapter, i = (() => {
+    scope.di = function di(site) {
+      let preset = scope.Yt, presetCheckin = preset.checkin, presetAdapter = preset.adapter, loginUrl = (() => {
         try {
-          let t2 = new URL(e.loginUrl), n2 = t2.pathname.replace(/\/+$/, ``);
-          return [``, `/check-in`, `/dashboard`, `/console/personal`].includes(n2) ? (t2.pathname = `/login`, t2.search = ``, t2.hash = ``, t2.href) : e.loginUrl;
+          let url = new URL(site.loginUrl), pathname = url.pathname.replace(/\/+$/, ``);
+          return [``, `/check-in`, `/dashboard`, `/console/personal`].includes(pathname) ? (url.pathname = `/login`, url.search = ``, url.hash = ``, url.href) : site.loginUrl;
         } catch {
-          return e.loginUrl;
+          return site.loginUrl;
         }
       })();
       return {
-        ...e,
-        loginUrl: i,
-        loginMethod: e.loginMethod || t.loginMethod || `form`,
-        selectors: { ...t.selectors, ...e.selectors },
-        closeModalSelectors: e.closeModalSelectors?.length ? [...e.closeModalSelectors] : [...t.closeModalSelectors],
-        ...t.tokenConfig || e.tokenConfig ? { tokenConfig: { ...t.tokenConfig, ...e.tokenConfig } } : {},
+        ...site,
+        loginUrl,
+        loginMethod: site.loginMethod || preset.loginMethod || `form`,
+        selectors: { ...preset.selectors, ...site.selectors },
+        closeModalSelectors: site.closeModalSelectors?.length ? [...site.closeModalSelectors] : [...preset.closeModalSelectors],
+        ...preset.tokenConfig || site.tokenConfig ? { tokenConfig: { ...preset.tokenConfig, ...site.tokenConfig } } : {},
         checkin: {
-          ...n,
-          successText: [...n.successText ?? []],
-          alreadyText: [...n.alreadyText ?? []]
+          ...presetCheckin,
+          successText: [...presetCheckin.successText ?? []],
+          alreadyText: [...presetCheckin.alreadyText ?? []]
         },
         adapter: {
-          ...e.adapter,
-          ...r,
+          ...site.adapter,
+          ...presetAdapter,
           checkin: {
-            ...r.checkin,
-            pathPatterns: [...r.checkin?.pathPatterns ?? []],
-            titleWords: [...r.checkin?.titleWords ?? []]
+            ...presetAdapter.checkin,
+            pathPatterns: [...presetAdapter.checkin?.pathPatterns ?? []],
+            titleWords: [...presetAdapter.checkin?.titleWords ?? []]
           }
         }
       };
     };
-    scope.fi = function fi(e) {
-      return scope.li.has((0, scope.zr)(e));
+    scope.fi = function fi(site) {
+      return scope.li.has((0, scope.zr)(site));
     };
-    scope.pi = function pi(e) {
-      let t = e.checkin;
-      return !t || !((0, scope.hn)(e) || t.method !== `auto` && t.method !== `none` || !Object.keys(t).every((e2) => [`method`, `url`, `apiUrl`].includes(e2)) || t.url && !(0, scope.Y)(e, t.url, `/console/personal`) && !(0, scope.Y)(e, t.url, `/profile`) || t.apiUrl && !(0, scope.Y)(e, t.apiUrl, `/api/user/checkin`));
+    scope.pi = function pi(site) {
+      let checkin = site.checkin;
+      return !checkin || !((0, scope.hn)(site) || checkin.method !== `auto` && checkin.method !== `none` || !Object.keys(checkin).every(
+        (propertyName) => [`method`, `url`, `apiUrl`].includes(propertyName)
+      ) || checkin.url && !(0, scope.Y)(site, checkin.url, `/console/personal`) && !(0, scope.Y)(site, checkin.url, `/profile`) || checkin.apiUrl && !(0, scope.Y)(site, checkin.apiUrl, `/api/user/checkin`));
     };
-    scope.mi = function mi(e) {
-      let t = scope.nn, n = (0, scope.pi)(e), r = n || (0, scope.Y)(e, e.checkin?.url, `/profile`), i = (() => {
+    scope.mi = function mi(site) {
+      let preset = scope.nn, usePresetCheckin = (0, scope.pi)(site), useProfileCheckin = usePresetCheckin || (0, scope.Y)(site, site.checkin?.url, `/profile`), loginUrl = (() => {
         try {
-          let t2 = new URL(e.loginUrl), n2 = t2.pathname.replace(/\/+$/, ``);
+          let url = new URL(site.loginUrl), pathname = url.pathname.replace(/\/+$/, ``);
           return (/* @__PURE__ */ new Set([
             ``,
             `/login`,
@@ -10428,169 +10455,175 @@ var appRuntime3 = createUiModuleRuntime({
             `/console/personal`,
             `/keys`,
             `/wallet`
-          ])).has(n2) ? (t2.pathname = `/sign-in`, t2.search = ``, t2.hash = ``, t2.href) : e.loginUrl;
+          ])).has(pathname) ? (url.pathname = `/sign-in`, url.search = ``, url.hash = ``, url.href) : site.loginUrl;
         } catch {
-          return e.loginUrl;
+          return site.loginUrl;
         }
-      })(), a = t.checkin, o = t.adapter, s = e.selectors.submit === `button[type="submit"]`, c2 = e.successIndicator === `a[href="/console/token"], a[href="/console/topup"]`;
+      })(), presetCheckin = preset.checkin, presetAdapter = preset.adapter, usesDefaultSubmitSelector = site.selectors.submit === `button[type="submit"]`, usesDefaultSuccessIndicator = site.successIndicator === `a[href="/console/token"], a[href="/console/topup"]`;
       return {
-        ...e,
-        loginUrl: i,
-        pointerMode: e.pointerMode ?? t.pointerMode,
-        loginMethod: e.loginMethod || t.loginMethod || `auto`,
-        selectors: { ...t.selectors, ...e.selectors, ...s ? { submit: t.selectors.submit } : {} },
-        successIndicator: !e.successIndicator || c2 ? t.successIndicator : e.successIndicator,
-        ...n ? {
+        ...site,
+        loginUrl,
+        pointerMode: site.pointerMode ?? preset.pointerMode,
+        loginMethod: site.loginMethod || preset.loginMethod || `auto`,
+        selectors: {
+          ...preset.selectors,
+          ...site.selectors,
+          ...usesDefaultSubmitSelector ? { submit: preset.selectors.submit } : {}
+        },
+        successIndicator: !site.successIndicator || usesDefaultSuccessIndicator ? preset.successIndicator : site.successIndicator,
+        ...usePresetCheckin ? {
           checkin: {
-            ...a,
-            successText: [...a.successText ?? []],
-            alreadyText: [...a.alreadyText ?? []]
+            ...presetCheckin,
+            successText: [...presetCheckin.successText ?? []],
+            alreadyText: [...presetCheckin.alreadyText ?? []]
           }
         } : {},
         adapter: {
-          ...e.adapter,
+          ...site.adapter,
           siteType: scope.V.NEW_API,
           family: scope.N.NEW_API,
-          ...r ? {
+          ...useProfileCheckin ? {
             checkinPath: `/profile`,
-            checkin: e.adapter?.checkin ?? {
-              pathPatterns: [...o.checkin?.pathPatterns ?? []],
-              titleWords: [...o.checkin?.titleWords ?? []]
+            checkin: site.adapter?.checkin ?? {
+              pathPatterns: [...presetAdapter.checkin?.pathPatterns ?? []],
+              titleWords: [...presetAdapter.checkin?.titleWords ?? []]
             }
           } : {},
-          quotaPerUnit: e.adapter?.quotaPerUnit ?? o.quotaPerUnit
+          quotaPerUnit: site.adapter?.quotaPerUnit ?? presetAdapter.quotaPerUnit
         }
       };
     };
-    scope.hi = function hi(e) {
-      if ((0, scope.zr)(e) !== `k40.shengqainbang.cn`) return false;
-      let t = e.checkin;
-      if (!t) return true;
-      if ((0, scope.hn)(e)) return false;
-      if (t.method === `none` || t.method === `button` && (0, scope.Y)(e, t.url, `/profile`) && t.buttonSelector === `button >> text=立即签到, button >> text=立即簽到, button >> text=Check in now` && t.alreadySelector === `button >> text=已签到, button >> text=已簽到, button >> text=Checked in` && (0, scope.Jr)(t.successText, [`签到成功`, `簽到成功`, `Check-in successful`]) && (0, scope.Jr)(t.alreadyText, [
+    scope.hi = function hi(site) {
+      if ((0, scope.zr)(site) !== `k40.shengqainbang.cn`) return false;
+      let checkin = site.checkin;
+      if (!checkin) return true;
+      if ((0, scope.hn)(site)) return false;
+      if (checkin.method === `none` || checkin.method === `button` && (0, scope.Y)(site, checkin.url, `/profile`) && checkin.buttonSelector === `button >> text=立即签到, button >> text=立即簽到, button >> text=Check in now` && checkin.alreadySelector === `button >> text=已签到, button >> text=已簽到, button >> text=Checked in` && (0, scope.Jr)(checkin.successText, [`签到成功`, `簽到成功`, `Check-in successful`]) && (0, scope.Jr)(checkin.alreadyText, [
         `已签到`,
         `今日已签到`,
         `已簽到`,
         `今日已簽到`,
         `Checked in`
-      ]) && Object.keys(t).every(
-        (e2) => [
+      ]) && Object.keys(checkin).every(
+        (propertyName) => [
           `method`,
           `url`,
           `buttonSelector`,
           `alreadySelector`,
           `successText`,
           `alreadyText`
-        ].includes(e2)
-      ) && e.adapter?.family === scope.N.NEW_API && e.adapter?.checkinPath === `/profile` && e.adapter?.quotaPerUnit === 5e5)
+        ].includes(propertyName)
+      ) && site.adapter?.family === scope.N.NEW_API && site.adapter?.checkinPath === `/profile` && site.adapter?.quotaPerUnit === 5e5)
         return true;
-      if (t.method !== `auto`) return false;
-      let n = (0, scope.Y)(e, t.url, `/console/personal`) && (0, scope.Y)(e, t.apiUrl, `/api/user/checkin`) && Object.keys(t).every((e2) => [`method`, `url`, `apiUrl`].includes(e2)), r = (0, scope.Y)(e, t.url, `/check-in`) && Object.keys(t).every((e2) => [`method`, `url`].includes(e2));
-      return n || r;
+      if (checkin.method !== `auto`) return false;
+      let usesNewApiCheckin = (0, scope.Y)(site, checkin.url, `/console/personal`) && (0, scope.Y)(site, checkin.apiUrl, `/api/user/checkin`) && Object.keys(checkin).every(
+        (propertyName) => [`method`, `url`, `apiUrl`].includes(propertyName)
+      ), usesSub2apiCheckin = (0, scope.Y)(site, checkin.url, `/check-in`) && Object.keys(checkin).every((propertyName) => [`method`, `url`].includes(propertyName));
+      return usesNewApiCheckin || usesSub2apiCheckin;
     };
-    scope.gi = function gi(e) {
-      let t = scope.Yt.checkin, n = scope.Yt.adapter, r = (() => {
+    scope.gi = function gi(site) {
+      let presetCheckin = scope.Yt.checkin, presetAdapter = scope.Yt.adapter, loginUrl = (() => {
         try {
-          let t2 = new URL(e.loginUrl);
-          return t2.pathname = `/login`, t2.search = ``, t2.hash = ``, t2.href;
+          let url = new URL(site.loginUrl);
+          return url.pathname = `/login`, url.search = ``, url.hash = ``, url.href;
         } catch {
-          return e.loginUrl;
+          return site.loginUrl;
         }
       })();
       return {
-        ...e,
-        loginUrl: r,
-        selectors: { ...e.selectors, ...scope.Yt.selectors },
+        ...site,
+        loginUrl,
+        selectors: { ...site.selectors, ...scope.Yt.selectors },
         loginMethod: scope.Yt.loginMethod || `form`,
-        ...scope.Yt.tokenConfig || e.tokenConfig ? { tokenConfig: { ...e.tokenConfig, ...scope.Yt.tokenConfig } } : {},
+        ...scope.Yt.tokenConfig || site.tokenConfig ? { tokenConfig: { ...site.tokenConfig, ...scope.Yt.tokenConfig } } : {},
         checkin: {
-          ...t,
-          successText: [...t.successText ?? []],
-          alreadyText: [...t.alreadyText ?? []]
+          ...presetCheckin,
+          successText: [...presetCheckin.successText ?? []],
+          alreadyText: [...presetCheckin.alreadyText ?? []]
         },
         adapter: {
-          ...e.adapter,
-          ...n,
+          ...site.adapter,
+          ...presetAdapter,
           checkin: {
-            ...e.adapter?.checkin,
-            ...n.checkin,
-            pathPatterns: [...n.checkin?.pathPatterns ?? []],
-            titleWords: [...n.checkin?.titleWords ?? []]
+            ...site.adapter?.checkin,
+            ...presetAdapter.checkin,
+            pathPatterns: [...presetAdapter.checkin?.pathPatterns ?? []],
+            titleWords: [...presetAdapter.checkin?.titleWords ?? []]
           }
         }
       };
     };
-    scope._i = function _i(e) {
-      if ((0, scope.zr)(e) !== `api.denxio.top`) return false;
-      let t = e.checkin;
-      return (0, scope.hn)(e) ? false : !t || t.method === `none` ? true : t.method !== `auto` || t.buttonSelector || t.alreadySelector || t.successSelector || t.claimConfirmSelector || t.workflow || t.claimEntrySelector || t.logoutSelector || t.apiUrl && !(0, scope.Y)(e, t.apiUrl, `/api/user/checkin`) ? false : !t.url || (0, scope.Y)(e, t.url, `/check-in`) || (0, scope.Y)(e, t.url, `/console/personal`) || (0, scope.Y)(e, t.url, `/checkin`);
+    scope._i = function _i(site) {
+      if ((0, scope.zr)(site) !== `api.denxio.top`) return false;
+      let checkin = site.checkin;
+      return (0, scope.hn)(site) ? false : !checkin || checkin.method === `none` ? true : checkin.method !== `auto` || checkin.buttonSelector || checkin.alreadySelector || checkin.successSelector || checkin.claimConfirmSelector || checkin.workflow || checkin.claimEntrySelector || checkin.logoutSelector || checkin.apiUrl && !(0, scope.Y)(site, checkin.apiUrl, `/api/user/checkin`) ? false : !checkin.url || (0, scope.Y)(site, checkin.url, `/check-in`) || (0, scope.Y)(site, checkin.url, `/console/personal`) || (0, scope.Y)(site, checkin.url, `/checkin`);
     };
-    scope.vi = function vi(e) {
-      let t = scope.Qt.checkin, n = scope.Qt.adapter, r = (() => {
+    scope.vi = function vi(site) {
+      let presetCheckin = scope.Qt.checkin, presetAdapter = scope.Qt.adapter, loginUrl = (() => {
         try {
-          let t2 = new URL(e.loginUrl);
-          return t2.pathname = `/login`, t2.search = ``, t2.hash = ``, t2.href;
+          let url = new URL(site.loginUrl);
+          return url.pathname = `/login`, url.search = ``, url.hash = ``, url.href;
         } catch {
-          return e.loginUrl;
+          return site.loginUrl;
         }
       })();
       return {
-        ...e,
-        loginUrl: r,
-        selectors: { ...scope.Qt.selectors, ...e.selectors },
-        loginMethod: e.loginMethod || scope.Qt.loginMethod || `form`,
-        ...scope.Qt.tokenConfig || e.tokenConfig ? { tokenConfig: { ...scope.Qt.tokenConfig, ...e.tokenConfig } } : {},
+        ...site,
+        loginUrl,
+        selectors: { ...scope.Qt.selectors, ...site.selectors },
+        loginMethod: site.loginMethod || scope.Qt.loginMethod || `form`,
+        ...scope.Qt.tokenConfig || site.tokenConfig ? { tokenConfig: { ...scope.Qt.tokenConfig, ...site.tokenConfig } } : {},
         checkin: {
-          ...t,
-          successText: [...t.successText ?? []],
-          alreadyText: [...t.alreadyText ?? []]
+          ...presetCheckin,
+          successText: [...presetCheckin.successText ?? []],
+          alreadyText: [...presetCheckin.alreadyText ?? []]
         },
         adapter: {
-          ...e.adapter,
-          ...n,
+          ...site.adapter,
+          ...presetAdapter,
           checkin: {
-            ...e.adapter?.checkin,
-            ...n.checkin,
-            pathPatterns: [...n.checkin?.pathPatterns ?? []],
-            titleWords: [...n.checkin?.titleWords ?? []]
+            ...site.adapter?.checkin,
+            ...presetAdapter.checkin,
+            pathPatterns: [...presetAdapter.checkin?.pathPatterns ?? []],
+            titleWords: [...presetAdapter.checkin?.titleWords ?? []]
           }
         }
       };
     };
-    scope.yi = function yi(e) {
-      if ((0, scope.zr)(e) !== `tabitoken.com`) return false;
-      let t = e.checkin, n = !t || t.method === `auto` && (!t.url || t.url === `/console/personal`) && !t.buttonSelector && !t.alreadySelector && !t.successSelector && Object.keys(t).every((e2) => [`method`, `url`].includes(e2)), r = t?.method === `button` && (0, scope.Y)(e, t.url, `/profile`) && t.buttonSelector === `button >> text=立即签到, button >> text=签到` && t.alreadySelector === `button >> text=已签到` && !t.entry;
-      return n || r;
+    scope.yi = function yi(site) {
+      if ((0, scope.zr)(site) !== `tabitoken.com`) return false;
+      let checkin = site.checkin, usesDefaultCheckin = !checkin || checkin.method === `auto` && (!checkin.url || checkin.url === `/console/personal`) && !checkin.buttonSelector && !checkin.alreadySelector && !checkin.successSelector && Object.keys(checkin).every((propertyName) => [`method`, `url`].includes(propertyName)), usesProfileButtonCheckin = checkin?.method === `button` && (0, scope.Y)(site, checkin.url, `/profile`) && checkin.buttonSelector === `button >> text=立即签到, button >> text=签到` && checkin.alreadySelector === `button >> text=已签到` && !checkin.entry;
+      return usesDefaultCheckin || usesProfileButtonCheckin;
     };
-    scope.bi = function bi(e, t) {
-      return JSON.stringify(e) === JSON.stringify(t) ? e : t;
+    scope.bi = function bi(originalSite, updatedSite) {
+      return JSON.stringify(originalSite) === JSON.stringify(updatedSite) ? originalSite : updatedSite;
     };
-    scope.xi = function xi(e) {
-      let t = e.checkin, n = t?.workflow;
-      return !t || t.method !== `auto` || t.workflowReplayDisabled === true || !n || typeof n.identityPath != `string` || !n.identityPath.trim() || (0, scope.Yn)(e, n).length > 0 ? e : { ...e, checkin: { ...t, method: `workflow` } };
+    scope.xi = function xi(site) {
+      let checkin = site.checkin, workflow = checkin?.workflow;
+      return !checkin || checkin.method !== `auto` || checkin.workflowReplayDisabled === true || !workflow || typeof workflow.identityPath != `string` || !workflow.identityPath.trim() || (0, scope.Yn)(site, workflow).length > 0 ? site : { ...site, checkin: { ...checkin, method: `workflow` } };
     };
-    scope.wi = function wi(e) {
-      return e.successIndicator === scope.Si ? { ...e, successIndicator: scope.Ci } : e;
+    scope.wi = function wi(site) {
+      return site.successIndicator === scope.Si ? { ...site, successIndicator: scope.Ci } : site;
     };
-    scope.Ti = function Ti(e) {
-      let t = (0, scope.Kr)(e);
-      if (t = (0, scope.wi)(t), t = (0, scope.xi)(t), t = (0, scope.ei)(t), t = (0, scope.ni)(t), (0, scope.ai)(t) && (t = (0, scope.ci)(t)), (0, scope.oi)(t) && (t = (0, scope.si)(t)), (0, scope.Xr)(t))
-        t = (0, scope.Zr)(t);
-      else if ((0, scope.Qr)(t)) t = (0, scope.$r)(t);
-      else if ((0, scope.ri)(t)) t = (0, scope.ii)(t);
-      else if ((0, scope.ui)(t)) t = (0, scope.di)(t);
-      else if ((0, scope.fi)(t)) t = (0, scope.mi)(t);
-      else if ((0, scope.Br)(t)) t = (0, scope.Vr)(t);
-      else if ((0, scope.Wr)(t)) t = (0, scope.qr)(t);
-      else if ((0, scope._i)(t)) t = (0, scope.vi)(t);
-      else if ((0, scope.hi)(t)) t = (0, scope.gi)(t);
-      else if ((0, scope.yi)(t)) t = (0, scope.Di)(t);
-      else if ((0, scope.Ur)(t)) t = (0, scope.Oi)(t);
-      else if ((0, scope.Hr)(t))
-        t = {
-          ...t,
+    scope.Ti = function Ti(site) {
+      let updatedSite = (0, scope.Kr)(site);
+      if (updatedSite = (0, scope.wi)(updatedSite), updatedSite = (0, scope.xi)(updatedSite), updatedSite = (0, scope.ei)(updatedSite), updatedSite = (0, scope.ni)(updatedSite), (0, scope.ai)(updatedSite) && (updatedSite = (0, scope.ci)(updatedSite)), (0, scope.oi)(updatedSite) && (updatedSite = (0, scope.si)(updatedSite)), (0, scope.Xr)(updatedSite))
+        updatedSite = (0, scope.Zr)(updatedSite);
+      else if ((0, scope.Qr)(updatedSite)) updatedSite = (0, scope.$r)(updatedSite);
+      else if ((0, scope.ri)(updatedSite)) updatedSite = (0, scope.ii)(updatedSite);
+      else if ((0, scope.ui)(updatedSite)) updatedSite = (0, scope.di)(updatedSite);
+      else if ((0, scope.fi)(updatedSite)) updatedSite = (0, scope.mi)(updatedSite);
+      else if ((0, scope.Br)(updatedSite)) updatedSite = (0, scope.Vr)(updatedSite);
+      else if ((0, scope.Wr)(updatedSite)) updatedSite = (0, scope.qr)(updatedSite);
+      else if ((0, scope._i)(updatedSite)) updatedSite = (0, scope.vi)(updatedSite);
+      else if ((0, scope.hi)(updatedSite)) updatedSite = (0, scope.gi)(updatedSite);
+      else if ((0, scope.yi)(updatedSite)) updatedSite = (0, scope.Di)(updatedSite);
+      else if ((0, scope.Ur)(updatedSite)) updatedSite = (0, scope.Oi)(updatedSite);
+      else if ((0, scope.Hr)(updatedSite))
+        updatedSite = {
+          ...updatedSite,
           loginUrl: `https://api.futureppo.top/login`,
-          loginMethod: e.loginMethod || `auto`,
+          loginMethod: site.loginMethod || `auto`,
           checkin: {
             method: `button`,
             url: `/console/personal`,
@@ -10599,7 +10632,7 @@ var appRuntime3 = createUiModuleRuntime({
             alreadyText: [`今日已签到`]
           },
           adapter: {
-            ...e.adapter,
+            ...site.adapter,
             siteType: scope.V.NEW_API,
             family: scope.N.NEW_API,
             checkinPath: `/console/personal`,
@@ -10607,209 +10640,237 @@ var appRuntime3 = createUiModuleRuntime({
             quotaPerUnit: 5e5
           }
         };
-      else return (0, scope.bi)(e, t);
-      return (0, scope.bi)(e, t);
+      else return (0, scope.bi)(site, updatedSite);
+      return (0, scope.bi)(site, updatedSite);
     };
-    scope.Ei = function Ei(e) {
-      return e.map(scope.Ti);
+    scope.Ei = function Ei(sites) {
+      return sites.map(scope.Ti);
     };
-    scope.Di = function Di(e) {
-      let t = !e.checkin || e.checkin.method === `auto` && (!e.checkin.url || e.checkin.url === `/console/personal`) && !e.checkin.buttonSelector && !e.checkin.alreadySelector && !e.checkin.successSelector && Object.keys(e.checkin).every((e2) => [`method`, `url`].includes(e2)), n = e.checkin?.method === `button` && (0, scope.Y)(e, e.checkin.url, `/profile`) && e.checkin.buttonSelector === `button >> text=立即签到, button >> text=签到` && e.checkin.alreadySelector === `button >> text=已签到` && !e.checkin.entry, r = scope.rn.checkin, i = r.entry ? { ...r.entry, steps: r.entry.steps.map((e2) => ({ ...e2 })) } : void 0, a = (() => {
+    scope.Di = function Di(site) {
+      let usesDefaultCheckin = !site.checkin || site.checkin.method === `auto` && (!site.checkin.url || site.checkin.url === `/console/personal`) && !site.checkin.buttonSelector && !site.checkin.alreadySelector && !site.checkin.successSelector && Object.keys(site.checkin).every(
+        (propertyName) => [`method`, `url`].includes(propertyName)
+      ), usesProfileButtonCheckin = site.checkin?.method === `button` && (0, scope.Y)(site, site.checkin.url, `/profile`) && site.checkin.buttonSelector === `button >> text=立即签到, button >> text=签到` && site.checkin.alreadySelector === `button >> text=已签到` && !site.checkin.entry, presetCheckin = scope.rn.checkin, checkinEntry = presetCheckin.entry ? {
+        ...presetCheckin.entry,
+        steps: presetCheckin.entry.steps.map((entryStep) => ({ ...entryStep }))
+      } : void 0, loginUrl = (() => {
         try {
-          let t2 = new URL(e.loginUrl);
-          return t2.pathname.replace(/\/+$/, ``) === `/login` ? (t2.pathname = `/sign-in`, t2.search = ``, t2.hash = ``, t2.href) : e.loginUrl;
+          let url = new URL(site.loginUrl);
+          return url.pathname.replace(/\/+$/, ``) === `/login` ? (url.pathname = `/sign-in`, url.search = ``, url.hash = ``, url.href) : site.loginUrl;
         } catch {
-          return e.loginUrl;
+          return site.loginUrl;
         }
       })();
       return {
-        ...e,
-        loginUrl: a,
-        loginMethod: e.loginMethod || `auto`,
-        pointerMode: e.pointerMode ?? `trusted`,
-        successIndicator: e.successIndicator ?? scope.rn.successIndicator,
-        ...t ? {
+        ...site,
+        loginUrl,
+        loginMethod: site.loginMethod || `auto`,
+        pointerMode: site.pointerMode ?? `trusted`,
+        successIndicator: site.successIndicator ?? scope.rn.successIndicator,
+        ...usesDefaultCheckin ? {
           checkin: {
-            ...r,
-            successText: [...r.successText ?? []],
-            alreadyText: [...r.alreadyText ?? []],
-            ...i ? { entry: i } : {}
+            ...presetCheckin,
+            successText: [...presetCheckin.successText ?? []],
+            alreadyText: [...presetCheckin.alreadyText ?? []],
+            ...checkinEntry ? { entry: checkinEntry } : {}
           }
-        } : n && i ? { checkin: { ...e.checkin, entry: i } } : {},
+        } : usesProfileButtonCheckin && checkinEntry ? { checkin: { ...site.checkin, entry: checkinEntry } } : {},
         adapter: {
-          ...e.adapter,
+          ...site.adapter,
           siteType: scope.V.NEW_API,
           family: scope.N.NEW_API,
-          ...t || n ? {
+          ...usesDefaultCheckin || usesProfileButtonCheckin ? {
             checkinPath: `/profile`,
             checkin: { pathPatterns: [`/profile*`], titleWords: [`每日签到`] }
           } : {},
-          quotaPerUnit: e.adapter?.quotaPerUnit ?? 5e5
+          quotaPerUnit: site.adapter?.quotaPerUnit ?? 5e5
         }
       };
     };
-    scope.Oi = function Oi(e) {
+    scope.Oi = function Oi(site) {
       return {
-        ...e,
-        loginMethod: e.loginMethod || `auto`,
+        ...site,
+        loginMethod: site.loginMethod || `auto`,
         checkin: { method: `none` },
         adapter: {
-          ...e.adapter,
+          ...site.adapter,
           siteType: scope.V.ANYROUTER,
           family: scope.N.NEW_API,
           checkinPath: ``,
           checkin: { pathPatterns: [], titleWords: [] },
-          quotaPerUnit: e.adapter?.quotaPerUnit ?? 5e5
+          quotaPerUnit: site.adapter?.quotaPerUnit ?? 5e5
         }
       };
     };
-    scope.ki = function ki(e, t) {
-      return e.length !== t.length || e.some((e2, n) => e2 !== t[n]);
+    scope.ki = function ki(originalItems, updatedItems) {
+      return originalItems.length !== updatedItems.length || originalItems.some((item, itemIndex) => item !== updatedItems[itemIndex]);
     };
-    scope.Ai = function Ai(e, t) {
-      let n = new Set(t.map((e2) => e2.siteId));
-      return e.filter((e2) => !n.has(e2));
+    scope.Ai = function Ai(siteIds, accounts) {
+      let accountSiteIds = new Set(accounts.map((account) => account.siteId));
+      return siteIds.filter((siteId) => !accountSiteIds.has(siteId));
     };
-    scope.ji = async function ji(e, t) {
-      let n = e.filter(scope.Fr);
-      if (!(n.length > 0 || t.some((e2) => e2.siteId === `real-sharedchat`)))
-        return { userSites: e, accounts: t };
-      let r = scope.pn.find((e2) => e2.id === scope.Pr);
-      if (!r) return { userSites: e, accounts: t };
-      let i = e.find((e2) => e2.id === scope.Pr), a = /* @__PURE__ */ new Set([
-        ...r.checkin?.claimUsedTexts ?? [],
-        ...i?.checkin?.claimUsedTexts ?? [],
-        ...n.flatMap((e2) => e2.checkin?.claimUsedTexts ?? [])
-      ]), o = {
-        ...i ?? r,
+    scope.ji = async function ji(userSites, accounts) {
+      let legacySites = userSites.filter(scope.Fr);
+      if (!(legacySites.length > 0 || accounts.some((account) => account.siteId === `real-sharedchat`)))
+        return { userSites, accounts };
+      let builtinClaimSite = scope.pn.find((site) => site.id === scope.Pr);
+      if (!builtinClaimSite) return { userSites, accounts };
+      let savedClaimSite = userSites.find((site) => site.id === scope.Pr), usedClaimTexts = /* @__PURE__ */ new Set([
+        ...builtinClaimSite.checkin?.claimUsedTexts ?? [],
+        ...savedClaimSite?.checkin?.claimUsedTexts ?? [],
+        ...legacySites.flatMap((site) => site.checkin?.claimUsedTexts ?? [])
+      ]), mergedClaimSite = {
+        ...savedClaimSite ?? builtinClaimSite,
         id: scope.Pr,
         builtin: true,
-        checkin: { method: `claim`, ...(i ?? r).checkin, claimUsedTexts: [...a] }
-      }, s = e.filter((e2) => !(0, scope.Fr)(e2) && e2.id !== scope.Pr).concat(o), c2 = new Set(n.map((e2) => e2.id).concat(`real-sharedchat`)), l = t.map((e2) => c2.has(e2.siteId) ? { ...e2, siteId: scope.Pr } : e2);
-      return await scope.z.setMany({ [scope.M.sites]: s, [scope.M.accounts]: l }), { userSites: s, accounts: l };
+        checkin: {
+          method: `claim`,
+          ...(savedClaimSite ?? builtinClaimSite).checkin,
+          claimUsedTexts: [...usedClaimTexts]
+        }
+      }, updatedSites = userSites.filter((site) => !(0, scope.Fr)(site) && site.id !== scope.Pr).concat(mergedClaimSite), legacySiteIds = new Set(legacySites.map((site) => site.id).concat(`real-sharedchat`)), updatedAccounts = accounts.map(
+        (account) => legacySiteIds.has(account.siteId) ? { ...account, siteId: scope.Pr } : account
+      );
+      return await scope.z.setMany({
+        [scope.M.sites]: updatedSites,
+        [scope.M.accounts]: updatedAccounts
+      }), { userSites: updatedSites, accounts: updatedAccounts };
     };
-    scope.Mi = async function Mi(e, t) {
-      let n = new Set(scope.pn.map((e2) => e2.id)), r = e.filter((e2) => e2.id.startsWith(`builtin-`) && e2.builtin !== false && !n.has(e2.id));
-      if (r.length === 0) return { userSites: e, accounts: t };
-      let i = new Set(r.map((e2) => e2.id)), a = new Set(t.map((e2) => e2.siteId)), o = e.flatMap((e2) => i.has(e2.id) ? a.has(e2.id) ? [{ ...e2, builtin: false }] : [] : [e2]);
-      return await scope.z.set(scope.M.sites, o), { userSites: o, accounts: t };
+    scope.Mi = async function Mi(userSites, accounts) {
+      let builtinSiteIds = new Set(scope.pn.map((site) => site.id)), removedBuiltinSites = userSites.filter(
+        (site) => site.id.startsWith(`builtin-`) && site.builtin !== false && !builtinSiteIds.has(site.id)
+      );
+      if (removedBuiltinSites.length === 0) return { userSites, accounts };
+      let removedBuiltinSiteIds = new Set(removedBuiltinSites.map((site) => site.id)), accountSiteIds = new Set(accounts.map((account) => account.siteId)), updatedSites = userSites.flatMap(
+        (site) => removedBuiltinSiteIds.has(site.id) ? accountSiteIds.has(site.id) ? [{ ...site, builtin: false }] : [] : [site]
+      );
+      return await scope.z.set(scope.M.sites, updatedSites), { userSites: updatedSites, accounts };
     };
-    scope.to = function to(e) {
-      return (e.hostname === `google.com` || e.hostname.endsWith(`.google.com`)) && e.pathname === `/s2/favicons`;
+    scope.to = function to(url) {
+      return (url.hostname === `google.com` || url.hostname.endsWith(`.google.com`)) && url.pathname === `/s2/favicons`;
     };
-    scope.no = function no({ site: e, className: t, fallback: n }) {
-      let r = (0, scope.Xa)(e), i = r.join(`\0`), [a, o] = (0, scope.G.useState)(null), s = a?.key === i ? a.index : 0, c2 = r[s], l = () => o((e2) => (e2?.key === i ? e2.index : 0) === s ? { key: i, index: s + 1 } : e2);
-      return c2 ? (0, scope.W.jsx)(`img`, {
-        src: c2,
+    scope.no = function no({ site, className, fallback }) {
+      let faviconUrls = (0, scope.Xa)(site), faviconKey = faviconUrls.join(`\0`), [failedFavicon, setFailedFavicon] = (0, scope.G.useState)(null), faviconIndex = failedFavicon?.key === faviconKey ? failedFavicon.index : 0, faviconUrl = faviconUrls[faviconIndex], advanceFavicon = () => setFailedFavicon(
+        (previousFailure) => (previousFailure?.key === faviconKey ? previousFailure.index : 0) === faviconIndex ? { key: faviconKey, index: faviconIndex + 1 } : previousFailure
+      );
+      return faviconUrl ? (0, scope.W.jsx)(`img`, {
+        src: faviconUrl,
         alt: ``,
-        className: t,
-        onError: l,
-        onLoad: (e2) => {
-          e2.currentTarget.naturalWidth === 0 && l();
+        className,
+        onError: advanceFavicon,
+        onLoad: (event) => {
+          event.currentTarget.naturalWidth === 0 && advanceFavicon();
         }
       }) : (0, scope.W.jsx)(`span`, {
         role: `img`,
-        "aria-label": `${e.name || `站点`}暂无可用的原生图标`,
+        "aria-label": `${site.name || `站点`}暂无可用的原生图标`,
         title: `站点未提供可读取的原生图标`,
-        children: n
+        children: fallback
       });
     };
     scope.ro = function ro({
-      site: e,
-      sharedFlowFrom: n,
-      accounts: r,
-      proxy: i,
-      proxies: s,
-      proxyUsage: c2,
-      statusOf: l,
-      resultOf: d,
-      liveOf: f2,
-      balanceOf: p,
-      refreshingBalanceIds: h,
-      onRefreshBalances: y,
-      isQueued: S,
-      onRun: C2,
-      onRunAll: T,
-      onStopAll: E,
-      onResetAccount: D,
-      onStopAccount: k,
-      onRetryAccount: A,
-      onMarkAccountDone: j,
-      onCaptureSession: M,
-      onLearnAccount: N,
-      learningAccounts: ee,
-      learningNotices: ne,
-      learnedSteps: re,
-      onCancelLearnAccount: I,
-      onEditAccount: ie,
-      onSetAccountProxy: ae,
-      onRemoveAccount: oe,
-      onAddAccount: le,
-      onEditSite: ue,
-      onRemoveSite: de2,
-      canMoveUp: z = false,
-      canMoveDown: B = false,
-      onMove: V,
-      searchActive: H = false,
-      selectionMode: fe,
-      siteSelected: U,
-      selectedAccountIds: pe2,
-      onToggleSite: ge,
-      onToggleAccount: xe2,
-      ref: Se
+      site,
+      sharedFlowFrom,
+      accounts,
+      proxy,
+      proxies,
+      proxyUsage,
+      statusOf,
+      resultOf,
+      liveOf,
+      balanceOf,
+      refreshingBalanceIds,
+      onRefreshBalances,
+      isQueued,
+      onRun,
+      onRunAll,
+      onStopAll,
+      onResetAccount,
+      onStopAccount,
+      onRetryAccount,
+      onMarkAccountDone,
+      onCaptureSession,
+      onLearnAccount,
+      learningAccounts,
+      learningNotices,
+      learnedSteps,
+      onCancelLearnAccount,
+      onEditAccount,
+      onSetAccountProxy,
+      onRemoveAccount,
+      onAddAccount,
+      onEditSite,
+      onRemoveSite,
+      canMoveUp = false,
+      canMoveDown = false,
+      onMove,
+      searchActive = false,
+      selectionMode,
+      siteSelected,
+      selectedAccountIds,
+      onToggleSite,
+      onToggleAccount,
+      ref: siteRef
     }) {
-      let [Ce2, we] = (0, scope.G.useState)(() => r.length > 0), K = r.reduce((e2, t) => ({ ...e2, [l(t.id)]: e2[l(t.id)] + 1 }), {
-        pending: 0,
-        running: 0,
-        attention: 0,
-        done: 0,
-        failed: 0
-      }), Te2 = K.pending + K.failed, Ee = K.running + K.attention + r.filter((e2) => l(e2.id) === `pending` && S(e2.id)).length, De2 = K.failed ? `failed` : K.attention ? `attention` : K.running ? `running` : r.length && K.done === r.length ? `done` : `pending`, Oe = r.length > 0 && K.done === r.length, ke2 = r.length ? Math.round(K.done / r.length * 100) : 0, Ae = e.checkin?.method ?? `auto`, je2 = (0, scope.se)(e), Me2 = (0, scope.io)(e), Ne = (0, scope.F)(
-        r.map((t) => ({
-          balance: (0, scope.te)(p(t.id), d(t.id)).balance,
-          scale: { quotaPerUnit: e.adapter?.quotaPerUnit, family: je2.family }
+      let [accountsCollapsed, setAccountsCollapsed] = (0, scope.G.useState)(
+        () => accounts.length > 0 && accounts.every((account) => statusOf(account.id) === `done`)
+      ), statusCounts = accounts.reduce(
+        (counts, account) => ({
+          ...counts,
+          [statusOf(account.id)]: counts[statusOf(account.id)] + 1
+        }),
+        {
+          pending: 0,
+          running: 0,
+          attention: 0,
+          done: 0,
+          failed: 0
+        }
+      ), runnableAccountCount = statusCounts.pending + statusCounts.failed, activeAccountCount = statusCounts.running + statusCounts.attention + accounts.filter((account) => statusOf(account.id) === `pending` && isQueued(account.id)).length, siteStatus = statusCounts.failed ? `failed` : statusCounts.attention ? `attention` : statusCounts.running ? `running` : accounts.length && statusCounts.done === accounts.length ? `done` : `pending`, allAccountsDone = accounts.length > 0 && statusCounts.done === accounts.length, completionPercent = accounts.length ? Math.round(statusCounts.done / accounts.length * 100) : 0, checkinMethod = site.checkin?.method ?? `auto`, siteAdapter = (0, scope.se)(site), checkinDescription = (0, scope.io)(site), siteBalance = (0, scope.F)(
+        accounts.map((account) => ({
+          balance: (0, scope.te)(balanceOf(account.id), resultOf(account.id)).balance,
+          scale: { quotaPerUnit: site.adapter?.quotaPerUnit, family: siteAdapter.family }
         }))
-      ), Pe2 = r.some((e2) => h?.has(e2.id));
+      ), balanceRefreshing = accounts.some((account) => refreshingBalanceIds?.has(account.id));
       (0, scope.G.useEffect)(() => {
-        Oe && we(true);
-      }, [Oe]);
-      let Fe = fe ? `批量选择期间不能收起账号` : H ? `搜索命中期间保持展开` : K.running + K.attention > 0 ? `有账号正在执行或待处理` : null, Ie2 = !!Fe || !Ce2, Le = r.find((e2) => l(e2.id) === `failed`), Re2 = Le ? d(Le.id) : void 0, ze = Re2 && !Re2.ok ? (0, scope.ua)(Re2.message, Re2.steps) : null;
+        allAccountsDone && setAccountsCollapsed(true);
+      }, [allAccountsDone]);
+      let collapseDisabledReason = selectionMode ? `批量选择期间不能收起账号` : searchActive ? `搜索命中期间保持展开` : statusCounts.running + statusCounts.attention > 0 ? `有账号正在执行或待处理` : null, accountsExpanded = !!collapseDisabledReason || !accountsCollapsed, failedAccount = accounts.find((account) => statusOf(account.id) === `failed`), failedResult = failedAccount ? resultOf(failedAccount.id) : void 0, failureDiagnosis = failedResult && !failedResult.ok ? (0, scope.ua)(failedResult.message, failedResult.steps) : null;
       return (0, scope.W.jsxs)(scope.w.section, {
-        ref: Se,
+        ref: siteRef,
         layout: `position`,
         initial: { opacity: 0, y: 10 },
         animate: { opacity: 1, y: 0 },
         exit: { opacity: 0, y: -8 },
         transition: { type: `spring`, stiffness: 320, damping: 30 },
         className: (0, scope.R)(
-          `relative overflow-hidden rounded-xl border bg-white shadow-sm transition-shadow duration-200 hover:shadow-md motion-reduce:transition-none dark:bg-slate-950 dark:hover:shadow-black/20`,
-          (0, scope.co)(De2),
-          U && `ring-2 ring-rose-500/30`
+          `relative overflow-hidden rounded-xl border bg-white transition-shadow duration-200 hover:shadow-sm motion-reduce:transition-none dark:bg-slate-950`,
+          (0, scope.co)(siteStatus),
+          siteSelected && `ring-2 ring-rose-500/30`
         ),
         children: [
           (0, scope.W.jsx)(`span`, {
-            className: (0, scope.R)(`absolute inset-y-0 left-0 w-1`, (0, scope.lo)(De2)),
+            className: (0, scope.R)(`absolute inset-y-0 left-0 w-1`, (0, scope.lo)(siteStatus)),
             "aria-hidden": `true`
           }),
           (0, scope.W.jsxs)(`header`, {
-            className: `border-b border-slate-100 px-4 py-3.5 dark:border-slate-800`,
+            className: `border-b border-slate-100 px-4 py-3 dark:border-slate-800`,
             children: [
               (0, scope.W.jsxs)(`div`, {
-                className: `flex flex-wrap items-start gap-3`,
+                className: `flex flex-wrap items-center gap-3`,
                 children: [
-                  fe && (0, scope.W.jsx)(`button`, {
+                  selectionMode && (0, scope.W.jsx)(`button`, {
                     type: `button`,
-                    disabled: e.builtin,
-                    onClick: () => ge(e.id),
-                    "aria-label": e.builtin ? `内置站点 ${e.name} 不可删除` : `${U ? `取消选择` : `选择`}站点 ${e.name}`,
-                    title: e.builtin ? `内置站点不可删除` : void 0,
+                    disabled: site.builtin,
+                    onClick: () => onToggleSite(site.id),
+                    "aria-label": site.builtin ? `内置站点 ${site.name} 不可删除` : `${siteSelected ? `取消选择` : `选择`}站点 ${site.name}`,
+                    title: site.builtin ? `内置站点不可删除` : void 0,
                     className: (0, scope.R)(
                       `mt-1 grid size-7 place-items-center rounded-md disabled:cursor-not-allowed disabled:opacity-40`,
-                      U ? `bg-rose-500 text-white` : `bg-slate-100 text-slate-500 dark:bg-slate-900`
+                      siteSelected ? `bg-rose-500 text-white` : `bg-slate-100 text-slate-500 dark:bg-slate-900`
                     ),
-                    children: U ? (0, scope.W.jsx)(scope.o, { className: `size-4` }) : (0, scope.W.jsx)(scope.ve, { className: `size-4` })
+                    children: siteSelected ? (0, scope.W.jsx)(scope.o, { className: `size-4` }) : (0, scope.W.jsx)(scope.ve, { className: `size-4` })
                   }),
-                  (0, scope.W.jsx)(scope.ao, { site: e }),
+                  (0, scope.W.jsx)(scope.ao, { site }),
                   (0, scope.W.jsxs)(`div`, {
                     className: `min-w-[160px] flex-1`,
                     children: [
@@ -10817,22 +10878,22 @@ var appRuntime3 = createUiModuleRuntime({
                         className: `flex flex-wrap items-center gap-2`,
                         children: [
                           (0, scope.W.jsx)(`a`, {
-                            href: e.loginUrl,
+                            href: site.loginUrl,
                             target: `_blank`,
                             rel: `noreferrer noopener`,
-                            title: `打开 ${e.name}`,
+                            title: `打开 ${site.name}`,
                             className: `truncate text-sm font-semibold text-slate-950 hover:text-blue-600 dark:text-white dark:hover:text-blue-400`,
-                            children: e.name
+                            children: site.name
                           }),
                           (0, scope.W.jsx)(`span`, {
                             className: `rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium text-slate-600 dark:bg-slate-900 dark:text-slate-300`,
-                            children: (0, scope.mn)(e) || n ? `学习流程回放` : Ae === `none` ? `登录即签到` : Ae === `auto` ? `自动识别` : `本站适配`
+                            children: (0, scope.mn)(site) || sharedFlowFrom ? `学习流程回放` : checkinMethod === `none` ? `登录即签到` : checkinMethod === `auto` ? `自动识别` : `本站适配`
                           }),
-                          i && (0, scope.W.jsxs)(`span`, {
+                          proxy && (0, scope.W.jsxs)(`span`, {
                             className: `inline-flex items-center gap-1 rounded-md bg-violet-50 px-1.5 py-0.5 text-[10px] font-medium text-violet-700 dark:bg-violet-950/40 dark:text-violet-300`,
                             children: [
                               (0, scope.W.jsx)(scope.x, { className: `size-2.5` }),
-                              i.name
+                              proxy.name
                             ]
                           }),
                           (0, scope.W.jsxs)(`span`, {
@@ -10840,15 +10901,15 @@ var appRuntime3 = createUiModuleRuntime({
                             children: [
                               (0, scope.W.jsx)(scope.a, { className: `size-2.5` }),
                               `本站余额 `,
-                              (0, scope.ce)(Ne),
-                              Ne.missing > 0 && ` · ${Ne.missing} 个未获取`
+                              (0, scope.ce)(siteBalance),
+                              siteBalance.missing > 0 && ` · ${siteBalance.missing} 个未获取`
                             ]
                           })
                         ]
                       }),
                       (0, scope.W.jsx)(`p`, {
                         className: `mt-0.5 truncate text-[11px] text-slate-500`,
-                        children: (0, scope.Lt)(e.loginUrl)
+                        children: (0, scope.Lt)(site.loginUrl)
                       }),
                       (0, scope.W.jsxs)(`p`, {
                         className: `mt-2 flex items-start gap-1.5 text-[11px] leading-relaxed text-slate-600 dark:text-slate-300`,
@@ -10856,93 +10917,98 @@ var appRuntime3 = createUiModuleRuntime({
                           (0, scope.W.jsx)(`span`, {
                             className: `mt-1.5 size-1.5 shrink-0 rounded-full bg-blue-500`
                           }),
-                          (0, scope.W.jsx)(`span`, { children: Me2 })
+                          (0, scope.W.jsx)(`span`, { children: checkinDescription })
                         ]
                       })
                     ]
                   }),
-                  !fe && (0, scope.W.jsxs)(`div`, {
-                    className: `flex items-center gap-1`,
+                  !selectionMode && (0, scope.W.jsxs)(`div`, {
+                    className: `flex flex-wrap items-center gap-1.5`,
                     children: [
-                      Te2 > 0 && (0, scope.W.jsxs)(`button`, {
+                      runnableAccountCount > 0 && (0, scope.W.jsxs)(`button`, {
                         type: `button`,
-                        onClick: () => T(e.id),
+                        onClick: () => onRunAll(site.id),
                         className: `inline-flex h-8 items-center gap-1 rounded-md bg-blue-600 px-2.5 text-[11px] font-semibold text-white hover:bg-blue-700`,
                         children: [
                           (0, scope.W.jsx)(scope.m, { className: `size-3 fill-current` }),
                           `执行 `,
-                          Te2
+                          runnableAccountCount
                         ]
                       }),
-                      Ee > 0 && (0, scope.W.jsxs)(`button`, {
+                      activeAccountCount > 0 && (0, scope.W.jsxs)(`button`, {
                         type: `button`,
-                        onClick: () => E(e.id),
+                        onClick: () => onStopAll(site.id),
                         title: `停止本站正在执行和排队中的任务`,
                         className: `inline-flex h-8 items-center gap-1 rounded-md bg-slate-100 px-2.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700`,
                         children: [
                           (0, scope.W.jsx)(scope.me, { className: `size-3` }),
                           `停止 `,
-                          Ee
+                          activeAccountCount
                         ]
                       }),
-                      y && (0, scope.W.jsx)(scope.oo, {
-                        title: Pe2 ? `正在刷新本站余额` : `刷新本站余额`,
-                        disabled: Pe2 || r.length === 0,
-                        onClick: () => y(r.map((e2) => e2.id)),
-                        children: Pe2 ? (0, scope.W.jsx)(scope.u, { className: `size-4 animate-spin` }) : (0, scope.W.jsx)(scope.a, { className: `size-4` })
+                      onRefreshBalances && (0, scope.W.jsx)(scope.oo, {
+                        title: balanceRefreshing ? `正在刷新本站余额` : `刷新本站余额`,
+                        disabled: balanceRefreshing || accounts.length === 0,
+                        onClick: () => onRefreshBalances(accounts.map((account) => account.id)),
+                        children: balanceRefreshing ? (0, scope.W.jsx)(scope.u, { className: `size-4 animate-spin` }) : (0, scope.W.jsx)(scope.a, { className: `size-4` })
                       }),
-                      (0, scope.W.jsx)(scope.oo, {
+                      (0, scope.W.jsxs)(`button`, {
+                        type: `button`,
                         title: `添加账号`,
-                        onClick: () => le(e.id),
-                        children: (0, scope.W.jsx)(scope._, { className: `size-4` })
+                        onClick: () => onAddAccount(site.id),
+                        className: `inline-flex h-8 items-center gap-1.5 rounded-md border border-slate-200 bg-white px-2.5 text-[11px] font-medium text-slate-700 transition-colors hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800`,
+                        children: [
+                          (0, scope.W.jsx)(scope._, { className: `size-3.5` }),
+                          `添加账号`
+                        ]
                       }),
-                      V && (0, scope.W.jsxs)(scope.W.Fragment, {
+                      onMove && (0, scope.W.jsxs)(scope.W.Fragment, {
                         children: [
                           (0, scope.W.jsx)(scope.oo, {
                             title: `上移站点`,
-                            disabled: !z,
-                            onClick: () => V(e.id, `up`),
+                            disabled: !canMoveUp,
+                            onClick: () => onMove(site.id, `up`),
                             children: (0, scope.W.jsx)(scope.be, { className: `size-4` })
                           }),
                           (0, scope.W.jsx)(scope.oo, {
                             title: `下移站点`,
-                            disabled: !B,
-                            onClick: () => V(e.id, `down`),
+                            disabled: !canMoveDown,
+                            onClick: () => onMove(site.id, `down`),
                             children: (0, scope.W.jsx)(scope._e, { className: `size-4` })
                           })
                         ]
                       }),
                       (0, scope.W.jsx)(scope.oo, {
                         title: `编辑站点`,
-                        onClick: () => ue(e),
+                        onClick: () => onEditSite(site),
                         children: (0, scope.W.jsx)(scope.he, { className: `size-4` })
                       }),
-                      !e.builtin && (0, scope.W.jsx)(scope.oo, {
+                      !site.builtin && (0, scope.W.jsx)(scope.oo, {
                         title: `删除站点`,
                         danger: true,
-                        onClick: () => de2(e.id),
+                        onClick: () => onRemoveSite(site.id),
                         children: (0, scope.W.jsx)(scope.v, { className: `size-4` })
                       })
                     ]
                   })
                 ]
               }),
-              ze && !Ie2 && (0, scope.W.jsxs)(`div`, {
-                "data-site-diagnosis": ze.code,
+              failureDiagnosis && !accountsExpanded && (0, scope.W.jsxs)(`div`, {
+                "data-site-diagnosis": failureDiagnosis.code,
                 className: `mt-3 rounded-lg bg-amber-500/[0.07] px-2.5 py-2 ring-1 ring-inset ring-amber-500/20 dark:bg-amber-400/[0.06]`,
                 children: [
                   (0, scope.W.jsx)(`p`, {
                     "data-diagnosis-title": true,
                     className: `text-[11px] font-semibold text-amber-900 dark:text-amber-100`,
-                    children: ze.title
+                    children: failureDiagnosis.title
                   }),
                   (0, scope.W.jsxs)(`p`, {
                     className: `mt-0.5 text-[11px] leading-relaxed text-ink-800/60 dark:text-ink-100/50`,
-                    children: [`下一步：`, ze.nextActions[0]]
+                    children: [`下一步：`, failureDiagnosis.nextActions[0]]
                   }),
                   (0, scope.W.jsx)(`button`, {
                     type: `button`,
-                    onClick: () => we(false),
+                    onClick: () => setAccountsCollapsed(false),
                     className: `mt-1 text-[11px] font-medium text-blue-600 hover:underline dark:text-blue-400`,
                     children: `展开账号查看完整排查步骤`
                   })
@@ -10956,15 +11022,15 @@ var appRuntime3 = createUiModuleRuntime({
                     children: (0, scope.W.jsx)(scope.w.span, {
                       className: (0, scope.R)(
                         `block h-full origin-left rounded-full`,
-                        (0, scope.lo)(De2)
+                        (0, scope.lo)(siteStatus)
                       ),
                       initial: false,
-                      animate: { scaleX: ke2 / 100 }
+                      animate: { scaleX: completionPercent / 100 }
                     })
                   }),
                   (0, scope.W.jsxs)(`span`, {
                     className: `text-[11px] font-semibold tabular-nums text-slate-500`,
-                    children: [K.done, `/`, r.length]
+                    children: [statusCounts.done, `/`, accounts.length]
                   })
                 ]
               }),
@@ -10974,50 +11040,50 @@ var appRuntime3 = createUiModuleRuntime({
                   (0, scope.W.jsx)(scope.so, {
                     icon: (0, scope.W.jsx)(scope.t, {}),
                     label: `完成`,
-                    value: K.done,
+                    value: statusCounts.done,
                     tone: `text-emerald-700 bg-emerald-50 dark:text-emerald-300 dark:bg-emerald-950/40`
                   }),
                   (0, scope.W.jsx)(scope.so, {
                     icon: (0, scope.W.jsx)(scope.ye, {}),
                     label: `待签`,
-                    value: K.pending,
+                    value: statusCounts.pending,
                     tone: `text-amber-700 bg-amber-50 dark:text-amber-300 dark:bg-amber-950/40`
                   }),
-                  K.running > 0 && (0, scope.W.jsx)(scope.so, {
+                  statusCounts.running > 0 && (0, scope.W.jsx)(scope.so, {
                     icon: (0, scope.W.jsx)(scope.u, { className: `animate-spin` }),
                     label: `执行中`,
-                    value: K.running,
+                    value: statusCounts.running,
                     tone: `text-blue-700 bg-blue-50 dark:text-blue-300 dark:bg-blue-950/40`
                   }),
-                  K.attention > 0 && (0, scope.W.jsx)(scope.so, {
+                  statusCounts.attention > 0 && (0, scope.W.jsx)(scope.so, {
                     icon: (0, scope.W.jsx)(scope.g, {}),
                     label: `需处理`,
-                    value: K.attention,
+                    value: statusCounts.attention,
                     tone: `text-cyan-700 bg-cyan-50 dark:text-cyan-300 dark:bg-cyan-950/40`
                   }),
-                  K.failed > 0 && (0, scope.W.jsx)(scope.so, {
+                  statusCounts.failed > 0 && (0, scope.W.jsx)(scope.so, {
                     icon: (0, scope.W.jsx)(scope.g, {}),
                     label: `失败`,
-                    value: K.failed,
+                    value: statusCounts.failed,
                     tone: `text-rose-700 bg-rose-50 dark:text-rose-300 dark:bg-rose-950/40`
                   }),
-                  !fe && r.length > 0 && (0, scope.W.jsxs)(`button`, {
+                  !selectionMode && accounts.length > 0 && (0, scope.W.jsxs)(`button`, {
                     type: `button`,
-                    title: Fe ?? void 0,
-                    "aria-label": `${Ie2 ? `收起` : `展开`}账号 ${e.name}`,
-                    "aria-expanded": Ie2,
-                    disabled: !!Fe,
-                    onClick: () => we((e2) => !e2),
+                    title: collapseDisabledReason ?? void 0,
+                    "aria-label": `${accountsExpanded ? `收起` : `展开`}账号 ${site.name}`,
+                    "aria-expanded": accountsExpanded,
+                    disabled: !!collapseDisabledReason,
+                    onClick: () => setAccountsCollapsed((collapsed) => !collapsed),
                     className: `ml-auto inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-slate-600 ring-1 ring-slate-200 transition-colors hover:bg-slate-100 hover:text-slate-900 disabled:cursor-not-allowed disabled:opacity-45 dark:text-slate-300 dark:ring-slate-700 dark:hover:bg-slate-900 dark:hover:text-white`,
                     children: [
                       (0, scope.W.jsx)(scope.w.span, {
-                        animate: { rotate: Ie2 ? 180 : 0 },
+                        animate: { rotate: accountsExpanded ? 180 : 0 },
                         className: `block`,
                         children: (0, scope.W.jsx)(scope.b, { className: `size-3` })
                       }),
-                      Ie2 ? `收起` : `展开`,
+                      accountsExpanded ? `收起` : `展开`,
                       ` `,
-                      r.length,
+                      accounts.length,
                       ` 个账号`
                     ]
                   })
@@ -11027,7 +11093,7 @@ var appRuntime3 = createUiModuleRuntime({
           }),
           (0, scope.W.jsx)(scope.O, {
             initial: false,
-            children: Ie2 && (0, scope.W.jsx)(scope.w.div, {
+            children: accountsExpanded && (0, scope.W.jsx)(scope.w.div, {
               initial: { height: 0, opacity: 0 },
               animate: { height: `auto`, opacity: 1 },
               exit: { height: 0, opacity: 0 },
@@ -11037,54 +11103,56 @@ var appRuntime3 = createUiModuleRuntime({
                 children: [
                   (0, scope.W.jsx)(scope.O, {
                     mode: `popLayout`,
-                    children: r.map((t) => {
-                      let n2 = l(t.id), r2 = S(t.id), a = ee?.get(t.id), o = typeof a == `number` ? { eventCount: a, kind: `checkin` } : a;
+                    children: accounts.map((account) => {
+                      let accountStatus = statusOf(account.id), accountQueued = isQueued(account.id), learningState = learningAccounts?.get(account.id), learningDetails = typeof learningState == `number` ? { eventCount: learningState, kind: `checkin` } : learningState;
                       return (0, scope.W.jsx)(
                         scope.Aa,
                         {
-                          account: t,
-                          status: n2,
-                          result: d(t.id),
-                          siteCheckinMethod: Ae,
-                          siteName: e.name,
-                          quotaPerUnit: e.adapter?.quotaPerUnit,
-                          adapterFamily: je2.family,
-                          balance: p(t.id),
-                          balanceRefreshing: h?.has(t.id),
-                          onRefreshBalance: y ? () => y([t.id]) : void 0,
-                          liveTask: f2(t.id),
-                          queued: r2,
-                          proxyLabel: (0, scope.P)(t, e, s),
-                          proxyEndpoint: (0, scope.L)(t, e, s),
-                          proxies: s,
-                          proxyUsage: c2,
-                          siteProxyName: i?.name,
-                          onSetProxy: ae,
-                          onRun: C2,
-                          onReset: D,
-                          onStop: k,
-                          onRetry: A,
-                          onMarkDone: j,
-                          onLearn: N,
-                          learning: o,
-                          learningNotice: ne?.get(t.id),
-                          learnedSteps: re?.get(t.id),
-                          onCancelLearn: I,
-                          onCaptureSession: (0, scope.Ya)((0, scope.Ja)(t, e).loginMethod).sessionCounts ? M : void 0,
-                          onEdit: ie,
-                          onRemove: oe,
-                          selectionMode: fe,
-                          selected: U || pe2.has(t.id),
-                          selectionDisabled: U,
-                          onToggleSelect: xe2
+                          account,
+                          status: accountStatus,
+                          result: resultOf(account.id),
+                          siteCheckinMethod: checkinMethod,
+                          siteName: site.name,
+                          quotaPerUnit: site.adapter?.quotaPerUnit,
+                          adapterFamily: siteAdapter.family,
+                          balance: balanceOf(account.id),
+                          balanceRefreshing: refreshingBalanceIds?.has(account.id),
+                          onRefreshBalance: onRefreshBalances ? () => onRefreshBalances([account.id]) : void 0,
+                          liveTask: liveOf(account.id),
+                          queued: accountQueued,
+                          proxyLabel: (0, scope.P)(account, site, proxies),
+                          proxyEndpoint: (0, scope.L)(account, site, proxies),
+                          proxies,
+                          proxyUsage,
+                          siteProxyName: proxy?.name,
+                          onSetProxy: onSetAccountProxy,
+                          onRun,
+                          onReset: onResetAccount,
+                          onStop: onStopAccount,
+                          onRetry: onRetryAccount,
+                          onMarkDone: onMarkAccountDone,
+                          onLearn: onLearnAccount,
+                          learning: learningDetails,
+                          learningNotice: learningNotices?.get(account.id),
+                          learnedSteps: learnedSteps?.get(account.id),
+                          onCancelLearn: onCancelLearnAccount,
+                          onCaptureSession: (0, scope.Ya)(
+                            (0, scope.Ja)(account, site).loginMethod
+                          ).sessionCounts ? onCaptureSession : void 0,
+                          onEdit: onEditAccount,
+                          onRemove: onRemoveAccount,
+                          selectionMode,
+                          selected: siteSelected || selectedAccountIds.has(account.id),
+                          selectionDisabled: siteSelected,
+                          onToggleSelect: onToggleAccount
                         },
-                        t.id
+                        account.id
                       );
                     })
                   }),
-                  !r.length && !fe && (0, scope.W.jsxs)(`button`, {
+                  !accounts.length && !selectionMode && (0, scope.W.jsxs)(`button`, {
                     type: `button`,
-                    onClick: () => le(e.id),
+                    onClick: () => onAddAccount(site.id),
                     className: `m-3 flex w-[calc(100%-1.5rem)] items-center justify-center gap-2 rounded-lg border border-dashed border-slate-300 py-3 text-xs text-slate-500 hover:border-blue-400 hover:text-blue-600 dark:border-slate-700`,
                     children: [
                       (0, scope.W.jsx)(scope._, { className: `size-3.5` }),
@@ -11098,328 +11166,382 @@ var appRuntime3 = createUiModuleRuntime({
         ]
       });
     };
-    scope.io = function io(e) {
-      return (0, scope.mn)(e) ? `通用登录 → 核对当前账号 → 执行已保存签到流程 · 本站账号共用，可重新学习` : e.checkin?.method === `none` ? `通用登录 → 登录成功即完成签到 · 不再寻找签到按钮 · 可重新学习` : e.checkin?.method && e.checkin.method !== `auto` ? `通用登录 → 确认账号 → 按本站已有适配完成签到 · 可学习` : `通用登录 → 确认账号 → 自动识别签到 · 可一次学习登录与签到`;
+    scope.io = function io(site) {
+      return (0, scope.mn)(site) ? `通用登录 → 核对当前账号 → 执行已保存签到流程 · 本站账号共用，可重新学习` : site.checkin?.method === `none` ? `通用登录 → 登录成功即完成签到 · 不再寻找签到按钮 · 可重新学习` : site.checkin?.method && site.checkin.method !== `auto` ? `通用登录 → 确认账号 → 按本站已有适配完成签到 · 可学习` : `通用登录 → 确认账号 → 自动识别签到 · 可一次学习登录与签到`;
     };
-    scope.ao = function ao({ site: e }) {
-      let t = e.name.trim().slice(0, 1).toUpperCase();
+    scope.ao = function ao({ site }) {
+      let siteInitial = site.name.trim().slice(0, 1).toUpperCase();
       return (0, scope.W.jsx)(`span`, {
         className: `grid size-10 shrink-0 place-items-center overflow-hidden rounded-lg bg-slate-100 text-sm font-bold text-slate-600 ring-1 ring-inset ring-slate-200 dark:bg-slate-900 dark:text-slate-300 dark:ring-slate-800`,
-        children: (0, scope.W.jsx)(scope.no, { site: e, className: `size-5 rounded`, fallback: t })
+        children: (0, scope.W.jsx)(scope.no, {
+          site,
+          className: `size-5 rounded`,
+          fallback: siteInitial
+        })
       });
     };
     scope.oo = function oo({
-      title: e,
-      onClick: t,
-      children: n,
-      danger: r = false,
-      disabled: i = false
+      title,
+      onClick,
+      children,
+      danger = false,
+      disabled = false
     }) {
       return (0, scope.W.jsx)(`button`, {
         type: `button`,
-        title: e,
-        disabled: i,
-        onClick: t,
+        title,
+        disabled,
+        onClick,
         className: (0, scope.R)(
           `grid size-8 place-items-center rounded-md text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900 disabled:cursor-not-allowed disabled:opacity-30 dark:text-slate-400 dark:hover:bg-slate-900 dark:hover:text-white`,
-          r && `hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/40 dark:hover:text-rose-400`
+          danger && `hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/40 dark:hover:text-rose-400`
         ),
-        children: n
+        children
       });
     };
-    scope.so = function so({ icon: e, label: t, value: n, tone: r }) {
+    scope.so = function so({ icon, label, value, tone }) {
       return (0, scope.W.jsxs)(`span`, {
-        className: (0, scope.R)(`inline-flex items-center gap-1 rounded-md px-1.5 py-0.5`, r),
-        children: [e, t, ` `, n]
+        className: (0, scope.R)(`inline-flex items-center gap-1 rounded-md px-1.5 py-0.5`, tone),
+        children: [icon, label, ` `, value]
       });
     };
-    scope.co = function co(e) {
-      return e === `failed` ? `border-rose-200 dark:border-rose-950` : e === `attention` ? `border-cyan-200 dark:border-cyan-950` : e === `running` ? `border-blue-200 dark:border-blue-950` : `border-slate-200 dark:border-slate-800`;
+    scope.co = function co(status) {
+      return status === `failed` ? `border-rose-200 dark:border-rose-950` : status === `attention` ? `border-cyan-200 dark:border-cyan-950` : status === `running` ? `border-blue-200 dark:border-blue-950` : `border-slate-200 dark:border-slate-800`;
     };
-    scope.lo = function lo(e) {
-      return e === `done` ? `bg-emerald-500` : e === `running` ? `bg-blue-500` : e === `attention` ? `bg-cyan-500` : e === `failed` ? `bg-rose-500` : `bg-amber-400`;
+    scope.lo = function lo(status) {
+      return status === `done` ? `bg-emerald-500` : status === `running` ? `bg-blue-500` : status === `attention` ? `bg-cyan-500` : status === `failed` ? `bg-rose-500` : `bg-amber-400`;
     };
-    scope.mo = function mo(e) {
-      let t = e.trim();
-      if (!t) throw Error(`书签文件是空的`);
-      return t.startsWith(`{`) ? (0, scope.ho)(t) : (0, scope.vo)(e);
+    scope.mo = function mo(bookmarkText) {
+      let trimmedText = bookmarkText.trim();
+      if (!trimmedText) throw Error(`书签文件是空的`);
+      return trimmedText.startsWith(`{`) ? (0, scope.ho)(trimmedText) : (0, scope.vo)(bookmarkText);
     };
-    scope.ho = function ho(e) {
-      let t;
+    scope.ho = function ho(bookmarkJson) {
+      let bookmarkTree;
       try {
-        t = JSON.parse(e);
+        bookmarkTree = JSON.parse(bookmarkJson);
       } catch {
         throw Error(`无法解析 Chrome Bookmarks JSON`);
       }
-      if (!t.roots) throw Error(`没有找到 Chrome 书签根节点`);
-      let n = (0, scope.yo)(), r = Object.entries(t.roots);
-      for (let [e2, t2] of r) {
-        let r2 = [scope.po[e2] || t2.name?.trim() || e2];
-        n.rememberFolder(r2);
-        for (let e3 of t2.children ?? []) (0, scope._o)(e3, r2, n);
+      if (!bookmarkTree.roots) throw Error(`没有找到 Chrome 书签根节点`);
+      let collector = (0, scope.yo)(), rootEntries = Object.entries(bookmarkTree.roots);
+      for (let [rootId, rootNode] of rootEntries) {
+        let folderPath = [scope.po[rootId] || rootNode.name?.trim() || rootId];
+        collector.rememberFolder(folderPath);
+        for (let bookmarkNode of rootNode.children ?? [])
+          (0, scope._o)(bookmarkNode, folderPath, collector);
       }
-      return { source: `chrome-json`, folders: n.folders(), links: n.links };
+      return { source: `chrome-json`, folders: collector.folders(), links: collector.links };
     };
-    scope.go = function go(e) {
-      let t = (0, scope.yo)();
-      for (let n of e)
-        for (let e2 of n.children ?? []) {
-          let n2 = (e2.title ?? ``).trim() || `未命名`;
-          if (e2.url) t.addLink([], e2.title ?? ``, e2.url);
+    scope.go = function go(bookmarkRoots) {
+      let collector = (0, scope.yo)();
+      for (let rootNode of bookmarkRoots)
+        for (let bookmarkNode of rootNode.children ?? []) {
+          let folderName = (bookmarkNode.title ?? ``).trim() || `未命名`;
+          if (bookmarkNode.url) collector.addLink([], bookmarkNode.title ?? ``, bookmarkNode.url);
           else {
-            t.rememberFolder([n2]);
-            for (let r of e2.children ?? []) (0, scope._o)(r, [n2], t);
+            collector.rememberFolder([folderName]);
+            for (let childNode of bookmarkNode.children ?? [])
+              (0, scope._o)(childNode, [folderName], collector);
           }
         }
-      if (t.links.length === 0) throw Error(`浏览器书签里还没有任何网址书签`);
-      return { source: `browser`, folders: t.folders(), links: t.links };
+      if (collector.links.length === 0) throw Error(`浏览器书签里还没有任何网址书签`);
+      return { source: `browser`, folders: collector.folders(), links: collector.links };
     };
-    scope._o = function _o(e, t, n) {
-      let r = (e.name ?? e.title ?? ``).trim();
-      if (e.url) {
-        n.addLink(t, r, e.url);
+    scope._o = function _o(bookmarkNode, folderPath, collector) {
+      let bookmarkName = (bookmarkNode.name ?? bookmarkNode.title ?? ``).trim();
+      if (bookmarkNode.url) {
+        collector.addLink(folderPath, bookmarkName, bookmarkNode.url);
         return;
       }
-      let i = r ? [...t, r] : t;
-      n.rememberFolder(i);
-      for (let t2 of e.children ?? []) (0, scope._o)(t2, i, n);
+      let childFolderPath = bookmarkName ? [...folderPath, bookmarkName] : folderPath;
+      collector.rememberFolder(childFolderPath);
+      for (let childNode of bookmarkNode.children ?? [])
+        (0, scope._o)(childNode, childFolderPath, collector);
     };
-    scope.vo = function vo(e) {
-      let t = (0, scope.yo)(), n = [], r = null, i = false;
-      for (let a of e.matchAll(
+    scope.vo = function vo(bookmarkHtml) {
+      let collector = (0, scope.yo)(), folderPath = [], pendingFolderName = null, hasLinks = false;
+      for (let tagMatch of bookmarkHtml.matchAll(
         /<(\/?DL)\b[^>]*>|<H3\b[^>]*>([\s\S]*?)<\/H3>|<A\b([^>]*)>([\s\S]*?)<\/A>/gi
       )) {
-        let e2 = a[1]?.toUpperCase();
-        if (e2 === `DL`) {
-          r &&= (n.push(r), t.rememberFolder(n), null);
+        let listTag = tagMatch[1]?.toUpperCase();
+        if (listTag === `DL`) {
+          pendingFolderName &&= (folderPath.push(pendingFolderName), collector.rememberFolder(folderPath), null);
           continue;
         }
-        if (e2 === `/DL`) {
-          n.length > 0 && n.pop(), r = null;
+        if (listTag === `/DL`) {
+          folderPath.length > 0 && folderPath.pop(), pendingFolderName = null;
           continue;
         }
-        if (a[2] != null) {
-          r = (0, scope.xo)(a[2]);
+        if (tagMatch[2] != null) {
+          pendingFolderName = (0, scope.xo)(tagMatch[2]);
           continue;
         }
-        let o = a[3], s = a[4], c2 = o ? (0, scope.bo)(o, `href`) : ``;
-        c2 && (t.addLink(n, (0, scope.xo)(s ?? ``), (0, scope.So)(c2)), i = true);
+        let linkAttributes = tagMatch[3], linkHtml = tagMatch[4], linkUrl = linkAttributes ? (0, scope.bo)(linkAttributes, `href`) : ``;
+        linkUrl && (collector.addLink(folderPath, (0, scope.xo)(linkHtml ?? ``), (0, scope.So)(linkUrl)), hasLinks = true);
       }
-      if (!i) throw Error(`没有找到 Google/Chrome 书签链接`);
-      return { source: `chrome-html`, folders: t.folders(), links: t.links };
+      if (!hasLinks) throw Error(`没有找到 Google/Chrome 书签链接`);
+      return { source: `chrome-html`, folders: collector.folders(), links: collector.links };
     };
     scope.yo = function yo() {
-      let e = /* @__PURE__ */ new Map(), t = [];
-      function n(t2) {
-        if (t2.length === 0) return;
-        let n2 = t2.join(` / `);
-        e.has(n2) || e.set(n2, { id: n2, name: t2[t2.length - 1] ?? n2, path: n2, depth: t2.length, count: 0 });
+      let foldersByPath = /* @__PURE__ */ new Map(), links = [];
+      function n(folderPath) {
+        if (folderPath.length === 0) return;
+        let folderId = folderPath.join(` / `);
+        foldersByPath.has(folderId) || foldersByPath.set(folderId, {
+          id: folderId,
+          name: folderPath[folderPath.length - 1] ?? folderId,
+          path: folderId,
+          depth: folderPath.length,
+          count: 0
+        });
       }
-      function r(r2, i, a) {
-        let o = (0, scope.Co)(a);
-        if (!o) return;
-        for (let t2 = 1; t2 <= r2.length; t2 += 1) {
-          let i2 = r2.slice(0, t2);
-          n(i2);
-          let a2 = e.get(i2.join(` / `));
-          a2 && (a2.count += 1);
+      function r(folderPath, bookmarkName, bookmarkUrl) {
+        let normalizedUrl = (0, scope.Co)(bookmarkUrl);
+        if (!normalizedUrl) return;
+        for (let folderDepth = 1; folderDepth <= folderPath.length; folderDepth += 1) {
+          let parentFolderPath = folderPath.slice(0, folderDepth);
+          n(parentFolderPath);
+          let folder = foldersByPath.get(parentFolderPath.join(` / `));
+          folder && (folder.count += 1);
         }
-        let s = r2.join(` / `);
-        t.push({
-          id: `bookmark-${t.length + 1}`,
-          name: i.trim() || o,
-          url: o,
-          folderId: s || `__all_bookmarks__`,
-          folderPath: s,
-          depth: r2.length
+        let folderId = folderPath.join(` / `);
+        links.push({
+          id: `bookmark-${links.length + 1}`,
+          name: bookmarkName.trim() || normalizedUrl,
+          url: normalizedUrl,
+          folderId: folderId || `__all_bookmarks__`,
+          folderPath: folderId,
+          depth: folderPath.length
         });
       }
       return {
         rememberFolder: n,
         addLink: r,
         get links() {
-          return t;
+          return links;
         },
         folders() {
-          return Array.from(e.values());
+          return Array.from(foldersByPath.values());
         }
       };
     };
-    scope.bo = function bo(e, t) {
-      let n = e.match(RegExp(`\\s${t}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))`, `i`));
-      return (0, scope.So)(n?.[1] || n?.[2] || n?.[3] || ``);
+    scope.bo = function bo(attributes, attributeName) {
+      let attributeMatch = attributes.match(
+        RegExp(`\\s${attributeName}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))`, `i`)
+      );
+      return (0, scope.So)(attributeMatch?.[1] || attributeMatch?.[2] || attributeMatch?.[3] || ``);
     };
-    scope.xo = function xo(e) {
+    scope.xo = function xo(html) {
       return (0, scope.So)(
-        e.replace(/<[^>]+>/g, ` `).replace(/\s+/g, ` `).trim()
+        html.replace(/<[^>]+>/g, ` `).replace(/\s+/g, ` `).trim()
       );
     };
-    scope.So = function So(e) {
-      let t = { amp: `&`, lt: `<`, gt: `>`, quot: `"`, apos: `'`, "#39": `'`, nbsp: ` ` };
-      return e.replace(/&(#x[\da-f]+|#\d+|[a-z]+);/gi, (e2, n) => {
-        let r = n.toLowerCase();
-        return r.startsWith(`#x`) ? String.fromCodePoint(Number.parseInt(r.slice(2), 16)) : r.startsWith(`#`) ? String.fromCodePoint(Number.parseInt(r.slice(1), 10)) : t[r] ?? e2;
+    scope.So = function So(text) {
+      let namedEntities = {
+        amp: `&`,
+        lt: `<`,
+        gt: `>`,
+        quot: `"`,
+        apos: `'`,
+        "#39": `'`,
+        nbsp: ` `
+      };
+      return text.replace(/&(#x[\da-f]+|#\d+|[a-z]+);/gi, (entityMatch, entityName) => {
+        let normalizedEntityName = entityName.toLowerCase();
+        return normalizedEntityName.startsWith(`#x`) ? String.fromCodePoint(Number.parseInt(normalizedEntityName.slice(2), 16)) : normalizedEntityName.startsWith(`#`) ? String.fromCodePoint(Number.parseInt(normalizedEntityName.slice(1), 10)) : namedEntities[normalizedEntityName] ?? entityMatch;
       });
     };
-    scope.Co = function Co(e) {
+    scope.Co = function Co(bookmarkUrl) {
       try {
-        let t = new URL(e);
-        return t.protocol !== `http:` && t.protocol !== `https:` ? `` : (t.hash = ``, t.toString());
+        let url = new URL(bookmarkUrl);
+        return url.protocol !== `http:` && url.protocol !== `https:` ? `` : (url.hash = ``, url.toString());
       } catch {
         return ``;
       }
     };
-    scope.wo = function wo(e) {
+    scope.wo = function wo(siteUrl) {
       try {
-        let t = new URL(e);
-        if (t.protocol !== `http:` && t.protocol !== `https:`) return null;
-        let n = t.port || (t.protocol === `https:` ? `443` : `80`);
-        return `${t.hostname.toLowerCase()}:${n}`;
+        let url = new URL(siteUrl);
+        if (url.protocol !== `http:` && url.protocol !== `https:`) return null;
+        let port = url.port || (url.protocol === `https:` ? `443` : `80`);
+        return `${url.hostname.toLowerCase()}:${port}`;
       } catch {
         return null;
       }
     };
-    scope.To = function To(e, t) {
-      let n = (0, scope.wo)(e);
-      if (n === null) return { kind: `none` };
-      let r = t.filter((e2) => (0, scope.wo)(e2.loginUrl) === n);
-      return r.length === 1 ? r[0].loginUrl === e ? { kind: `exact`, site: r[0] } : { kind: `normalized`, site: r[0] } : r.length > 1 ? {
+    scope.To = function To(loginUrl, sites) {
+      let siteAddress = (0, scope.wo)(loginUrl);
+      if (siteAddress === null) return { kind: `none` };
+      let matchingSites = sites.filter((site) => (0, scope.wo)(site.loginUrl) === siteAddress);
+      return matchingSites.length === 1 ? matchingSites[0].loginUrl === loginUrl ? { kind: `exact`, site: matchingSites[0] } : { kind: `normalized`, site: matchingSites[0] } : matchingSites.length > 1 ? {
         kind: `ambiguous`,
-        matchKind: r.every((t2) => t2.loginUrl === e) ? `exact` : `normalized`,
-        sites: r
+        matchKind: matchingSites.every((site) => site.loginUrl === loginUrl) ? `exact` : `normalized`,
+        sites: matchingSites
       } : { kind: `none` };
     };
-    scope.Eo = function Eo(e) {
-      let t = (0, scope.Zn)(e.url);
-      if (!t) return null;
-      let n = (0, scope.Sn)(), r = (0, scope.vn)(t) ?? (0, scope.vn)(e.name);
-      return r ? {
-        ...n,
-        ...r.preset,
-        name: e.name.trim() || (0, scope.Lt)(t),
-        loginUrl: (0, scope._n)(t, r)
-      } : { ...n, name: e.name.trim() || (0, scope.Lt)(t), loginUrl: t };
+    scope.Eo = function Eo(bookmark) {
+      let loginUrl = (0, scope.Zn)(bookmark.url);
+      if (!loginUrl) return null;
+      let defaultSite = (0, scope.Sn)(), siteTemplate = (0, scope.vn)(loginUrl) ?? (0, scope.vn)(bookmark.name);
+      return siteTemplate ? {
+        ...defaultSite,
+        ...siteTemplate.preset,
+        name: bookmark.name.trim() || (0, scope.Lt)(loginUrl),
+        loginUrl: (0, scope._n)(loginUrl, siteTemplate)
+      } : {
+        ...defaultSite,
+        name: bookmark.name.trim() || (0, scope.Lt)(loginUrl),
+        loginUrl
+      };
     };
-    scope.Do = function Do(e, t, n = {}) {
-      let r = {
+    scope.Do = function Do(siteInputs, sites, options = {}) {
+      let importPlan = {
         additions: [],
         updates: [],
         ambiguous: 0,
         duplicates: 0,
         invalid: 0,
         alreadyExists: 0
-      }, i = /* @__PURE__ */ new Set(), a = /* @__PURE__ */ new Map();
-      for (let o of e) {
-        let e2 = (0, scope.wo)(o.loginUrl);
-        if (!e2) {
-          r.invalid += 1;
+      }, seenAddresses = /* @__PURE__ */ new Set(), updatesBySiteId = /* @__PURE__ */ new Map();
+      for (let siteInput of siteInputs) {
+        let siteAddress = (0, scope.wo)(siteInput.loginUrl);
+        if (!siteAddress) {
+          importPlan.invalid += 1;
           continue;
         }
-        if (i.has(e2)) {
-          r.duplicates += 1;
+        if (seenAddresses.has(siteAddress)) {
+          importPlan.duplicates += 1;
           continue;
         }
-        i.add(e2);
-        let s = (0, scope.To)(o.loginUrl, t);
-        s.kind === `ambiguous` ? r.ambiguous += 1 : s.kind === `none` ? r.additions.push(o) : n.overwriteExisting ? a.set(s.site.id, { name: o.name, loginUrl: o.loginUrl }) : r.alreadyExists += 1;
+        seenAddresses.add(siteAddress);
+        let siteMatch = (0, scope.To)(siteInput.loginUrl, sites);
+        siteMatch.kind === `ambiguous` ? importPlan.ambiguous += 1 : siteMatch.kind === `none` ? importPlan.additions.push(siteInput) : options.overwriteExisting ? updatesBySiteId.set(siteMatch.site.id, {
+          name: siteInput.name,
+          loginUrl: siteInput.loginUrl
+        }) : importPlan.alreadyExists += 1;
       }
-      return r.updates = [...a].map(([e2, t2]) => ({ siteId: e2, patch: t2 })), r;
+      return importPlan.updates = [...updatesBySiteId].map(([siteId, patch]) => ({
+        siteId,
+        patch
+      })), importPlan;
     };
-    scope.Oo = function Oo({ sites: e, disabled: t, onImport: n }) {
-      let r = (0, scope.G.useRef)(null), [i, a] = (0, scope.G.useState)(null), [s, c2] = (0, scope.G.useState)(true), [d, f2] = (0, scope.G.useState)(``), [p, m] = (0, scope.G.useState)(``), [h, g] = (0, scope.G.useState)(``), [_, v2] = (0, scope.G.useState)(/* @__PURE__ */ new Set()), [y, b] = (0, scope.G.useState)(`skip`), [x, S] = (0, scope.G.useState)(1), [C2, T] = (0, scope.G.useState)(false);
-      function E(e2) {
-        a(e2), m(``), g(``), v2(/* @__PURE__ */ new Set()), S(1), f2(``);
+    scope.Oo = function Oo({ sites, disabled, onImport }) {
+      let fileInputRef = (0, scope.G.useRef)(null), [bookmarkData, setBookmarkData] = (0, scope.G.useState)(null), [loading, setLoading] = (0, scope.G.useState)(true), [errorMessage, setErrorMessage] = (0, scope.G.useState)(``), [currentFolderPath, setCurrentFolderPath] = (0, scope.G.useState)(``), [searchText, setSearchText] = (0, scope.G.useState)(``), [selectedBookmarkIds, setSelectedBookmarkIds] = (0, scope.G.useState)(/* @__PURE__ */ new Set()), [duplicateMode, setDuplicateMode] = (0, scope.G.useState)(`skip`), [folderDirection, setFolderDirection] = (0, scope.G.useState)(1), [importing, setImporting] = (0, scope.G.useState)(false);
+      function E(nextBookmarkData) {
+        setBookmarkData(nextBookmarkData), setCurrentFolderPath(``), setSearchText(``), setSelectedBookmarkIds(/* @__PURE__ */ new Set()), setFolderDirection(1), setErrorMessage(``);
       }
       async function D() {
-        c2(true), f2(``);
+        setLoading(true), setErrorMessage(``);
         try {
           if (typeof chrome > `u` || !chrome.bookmarks?.getTree)
             throw Error(`当前环境读不到浏览器书签，请改用书签文件导入`);
           E({ ...(0, scope.go)(await chrome.bookmarks.getTree()), label: `浏览器书签` });
-        } catch (e2) {
-          a(null), f2(e2 instanceof Error ? e2.message : `读取浏览器书签失败`);
+        } catch (error) {
+          setBookmarkData(null), setErrorMessage(error instanceof Error ? error.message : `读取浏览器书签失败`);
         } finally {
-          c2(false);
+          setLoading(false);
         }
       }
       (0, scope.G.useEffect)(() => {
         D();
       }, []);
-      async function k(e2) {
-        if (e2) {
-          c2(true);
+      async function k(bookmarkFile) {
+        if (bookmarkFile) {
+          setLoading(true);
           try {
-            E({ ...(0, scope.mo)(await e2.text()), label: e2.name });
-          } catch (e3) {
-            a(null), f2(e3 instanceof Error ? e3.message : `无法读取书签文件`);
+            E({ ...(0, scope.mo)(await bookmarkFile.text()), label: bookmarkFile.name });
+          } catch (error) {
+            setBookmarkData(null), setErrorMessage(error instanceof Error ? error.message : `无法读取书签文件`);
           } finally {
-            c2(false);
+            setLoading(false);
           }
         }
       }
-      let A = p ? p.split(` / `) : [], j = A.length, M = h.trim().length > 0, N = (0, scope.G.useMemo)(
-        () => i ? i.folders.filter((e2) => e2.depth === j + 1 && (!p || e2.path.startsWith(`${p} / `))) : [],
-        [i, j, p]
-      ), P = (0, scope.G.useMemo)(() => {
-        if (!i) return [];
-        let e2 = h.trim().toLowerCase();
-        return e2 ? i.links.filter(
-          (t2) => t2.name.toLowerCase().includes(e2) || t2.url.toLowerCase().includes(e2) || t2.folderPath.toLowerCase().includes(e2)
-        ) : i.links.filter((e3) => e3.folderPath === p);
-      }, [i, h, p]), ee = (0, scope.G.useMemo)(() => i?.links.filter((e2) => (0, scope.Qn)(e2.url)) ?? [], [i]), te = (0, scope.G.useMemo)(
-        () => new Map(ee.map((t2) => [t2.id, (0, scope.To)(t2.url, e)])),
-        [ee, e]
-      ), F = (0, scope.G.useMemo)(
-        () => ee.filter((e2) => {
-          let t2 = te.get(e2.id);
-          return !t2 || t2.kind === `ambiguous` ? false : y === `overwrite` || t2.kind === `none`;
+      let folderSegments = currentFolderPath ? currentFolderPath.split(` / `) : [], folderDepth = folderSegments.length, searchActive = searchText.trim().length > 0, visibleFolders = (0, scope.G.useMemo)(
+        () => bookmarkData ? bookmarkData.folders.filter(
+          (folder) => folder.depth === folderDepth + 1 && (!currentFolderPath || folder.path.startsWith(`${currentFolderPath} / `))
+        ) : [],
+        [bookmarkData, folderDepth, currentFolderPath]
+      ), visibleLinks = (0, scope.G.useMemo)(() => {
+        if (!bookmarkData) return [];
+        let normalizedSearchText = searchText.trim().toLowerCase();
+        return normalizedSearchText ? bookmarkData.links.filter(
+          (bookmark) => bookmark.name.toLowerCase().includes(normalizedSearchText) || bookmark.url.toLowerCase().includes(normalizedSearchText) || bookmark.folderPath.toLowerCase().includes(normalizedSearchText)
+        ) : bookmarkData.links.filter((bookmark) => bookmark.folderPath === currentFolderPath);
+      }, [bookmarkData, searchText, currentFolderPath]), validLinks = (0, scope.G.useMemo)(
+        () => bookmarkData?.links.filter((bookmark) => (0, scope.Qn)(bookmark.url)) ?? [],
+        [bookmarkData]
+      ), siteMatchesByBookmarkId = (0, scope.G.useMemo)(
+        () => new Map(
+          validLinks.map((bookmark) => [bookmark.id, (0, scope.To)(bookmark.url, sites)])
+        ),
+        [validLinks, sites]
+      ), selectableLinks = (0, scope.G.useMemo)(
+        () => validLinks.filter((bookmark) => {
+          let siteMatch = siteMatchesByBookmarkId.get(bookmark.id);
+          return !siteMatch || siteMatch.kind === `ambiguous` ? false : duplicateMode === `overwrite` || siteMatch.kind === `none`;
         }),
-        [ee, te, y]
-      ), ne = (0, scope.G.useMemo)(() => new Set(F.map((e2) => e2.id)), [F]), re = (0, scope.G.useMemo)(() => P.filter((e2) => ne.has(e2.id)), [P, ne]), I = (0, scope.G.useMemo)(() => F.filter((e2) => _.has(e2.id)), [F, _]), ie = re.filter((e2) => _.has(e2.id)).length, L = re.length > 0 && ie === re.length, ae = F.length > 0 && I.length === F.length, oe = (i?.links.length ?? 0) - ee.length, se = ee.filter((e2) => {
-        let t2 = te.get(e2.id);
-        return t2 && t2.kind !== `none` && t2.kind !== `ambiguous`;
-      }).length, ce = ee.filter((e2) => te.get(e2.id)?.kind === `ambiguous`).length;
-      function le(e2, t2) {
-        S(t2), m(e2), g(``);
+        [validLinks, siteMatchesByBookmarkId, duplicateMode]
+      ), selectableBookmarkIds = (0, scope.G.useMemo)(
+        () => new Set(selectableLinks.map((bookmark) => bookmark.id)),
+        [selectableLinks]
+      ), visibleSelectableLinks = (0, scope.G.useMemo)(
+        () => visibleLinks.filter((bookmark) => selectableBookmarkIds.has(bookmark.id)),
+        [visibleLinks, selectableBookmarkIds]
+      ), selectedLinks = (0, scope.G.useMemo)(
+        () => selectableLinks.filter((bookmark) => selectedBookmarkIds.has(bookmark.id)),
+        [selectableLinks, selectedBookmarkIds]
+      ), visibleSelectedCount = visibleSelectableLinks.filter(
+        (bookmark) => selectedBookmarkIds.has(bookmark.id)
+      ).length, allVisibleSelected = visibleSelectableLinks.length > 0 && visibleSelectedCount === visibleSelectableLinks.length, allSelectableSelected = selectableLinks.length > 0 && selectedLinks.length === selectableLinks.length, invalidLinkCount = (bookmarkData?.links.length ?? 0) - validLinks.length, existingSiteCount = validLinks.filter((bookmark) => {
+        let siteMatch = siteMatchesByBookmarkId.get(bookmark.id);
+        return siteMatch && siteMatch.kind !== `none` && siteMatch.kind !== `ambiguous`;
+      }).length, ambiguousLinkCount = validLinks.filter(
+        (bookmark) => siteMatchesByBookmarkId.get(bookmark.id)?.kind === `ambiguous`
+      ).length;
+      function le(folderPath, direction) {
+        setFolderDirection(direction), setCurrentFolderPath(folderPath), setSearchText(``);
       }
-      function ue(e2) {
-        ne.has(e2) && v2((t2) => {
-          let n2 = new Set(t2);
-          return n2.has(e2) ? n2.delete(e2) : n2.add(e2), n2;
+      function ue(bookmarkId) {
+        selectableBookmarkIds.has(bookmarkId) && setSelectedBookmarkIds((previousSelection) => {
+          let nextSelection = new Set(previousSelection);
+          return nextSelection.has(bookmarkId) ? nextSelection.delete(bookmarkId) : nextSelection.add(bookmarkId), nextSelection;
         });
       }
       function de2() {
-        v2((e2) => {
-          let t2 = new Set(e2);
-          for (let e3 of re) L ? t2.delete(e3.id) : t2.add(e3.id);
-          return t2;
+        setSelectedBookmarkIds((previousSelection) => {
+          let nextSelection = new Set(previousSelection);
+          for (let bookmark of visibleSelectableLinks)
+            allVisibleSelected ? nextSelection.delete(bookmark.id) : nextSelection.add(bookmark.id);
+          return nextSelection;
         });
       }
       function z() {
-        v2(
-          (e2) => F.length > 0 && F.every((t2) => e2.has(t2.id)) ? /* @__PURE__ */ new Set() : new Set(F.map((e3) => e3.id))
+        setSelectedBookmarkIds(
+          (previousSelection) => selectableLinks.length > 0 && selectableLinks.every((bookmark) => previousSelection.has(bookmark.id)) ? /* @__PURE__ */ new Set() : new Set(selectableLinks.map((bookmark) => bookmark.id))
         );
       }
       async function V() {
-        if (!(I.length === 0 || C2 || t)) {
-          T(true), f2(``);
+        if (!(selectedLinks.length === 0 || importing || disabled)) {
+          setImporting(true), setErrorMessage(``);
           try {
-            let e2 = [];
-            for (let t2 of I) {
-              let n2 = (0, scope.Eo)(t2);
-              n2 && e2.push(n2);
+            let siteInputs = [];
+            for (let bookmark of selectedLinks) {
+              let siteInput = (0, scope.Eo)(bookmark);
+              siteInput && siteInputs.push(siteInput);
             }
-            if (e2.length === 0)
+            if (siteInputs.length === 0)
               throw Error(`所选书签没有可导入的 HTTPS 或本机 localhost HTTP 地址`);
-            await n(e2, { overwriteExisting: y === `overwrite` });
-          } catch (e2) {
-            f2(e2 instanceof Error ? e2.message : `书签导入失败`);
+            await onImport(siteInputs, { overwriteExisting: duplicateMode === `overwrite` });
+          } catch (error) {
+            setErrorMessage(error instanceof Error ? error.message : `书签导入失败`);
           } finally {
-            T(false);
+            setImporting(false);
           }
         }
       }
-      let H = M ? `q:${h.trim()}` : p || `__root__`;
+      let listKey = searchActive ? `q:${searchText.trim()}` : currentFolderPath || `__root__`;
       return (0, scope.W.jsxs)(`section`, {
         className: `overflow-hidden rounded-xl bg-ink-50 ring-1 ring-black/5 dark:bg-ink-900/60 dark:ring-white/10`,
         children: [
@@ -11445,7 +11567,7 @@ var appRuntime3 = createUiModuleRuntime({
                       }),
                       (0, scope.W.jsx)(`p`, {
                         className: `truncate text-[11px] text-ink-800/45 dark:text-ink-100/35`,
-                        children: i ? `${i.label} · ${i.links.length} 个链接` : `与 Chrome 书签管理器结构一致`
+                        children: bookmarkData ? `${bookmarkData.label} · ${bookmarkData.links.length} 个链接` : `与 Chrome 书签管理器结构一致`
                       })
                     ]
                   })
@@ -11455,31 +11577,31 @@ var appRuntime3 = createUiModuleRuntime({
                 className: `flex shrink-0 items-center gap-1`,
                 children: [
                   (0, scope.W.jsx)(`input`, {
-                    ref: r,
+                    ref: fileInputRef,
                     type: `file`,
                     accept: `.html,.htm,.json`,
                     className: `hidden`,
-                    onChange: (e2) => {
-                      k(e2.target.files?.[0]), e2.target.value = ``;
+                    onChange: (event) => {
+                      k(event.target.files?.[0]), event.target.value = ``;
                     }
                   }),
                   (0, scope.W.jsx)(scope.w.button, {
                     whileTap: { scale: 0.9, rotate: -30 },
                     type: `button`,
                     title: `重新读取浏览器书签`,
-                    disabled: t || C2 || s,
+                    disabled: disabled || importing || loading,
                     onClick: () => void D(),
                     className: `rounded-lg p-2 text-ink-800/55 hover:bg-black/5 disabled:opacity-40 dark:text-ink-100/55 dark:hover:bg-white/10`,
                     children: (0, scope.W.jsx)(scope.dt, {
-                      className: (0, scope.R)(`size-4`, s && `animate-spin`)
+                      className: (0, scope.R)(`size-4`, loading && `animate-spin`)
                     })
                   }),
                   (0, scope.W.jsx)(scope.w.button, {
                     whileTap: { scale: 0.9 },
                     type: `button`,
                     title: `从导出的书签文件导入（HTML / JSON）`,
-                    disabled: t || C2,
-                    onClick: () => r.current?.click(),
+                    disabled: disabled || importing,
+                    onClick: () => fileInputRef.current?.click(),
                     className: `rounded-lg p-2 text-ink-800/55 hover:bg-black/5 disabled:opacity-40 dark:text-ink-100/55 dark:hover:bg-white/10`,
                     children: (0, scope.W.jsx)(scope.B, { className: `size-4` })
                   })
@@ -11490,12 +11612,12 @@ var appRuntime3 = createUiModuleRuntime({
           (0, scope.W.jsxs)(`div`, {
             className: `space-y-2.5 p-3`,
             children: [
-              d && (0, scope.W.jsxs)(scope.w.div, {
+              errorMessage && (0, scope.W.jsxs)(scope.w.div, {
                 initial: { opacity: 0, y: -6 },
                 animate: { opacity: 1, y: 0 },
                 className: `flex items-center justify-between gap-2 rounded-lg bg-rose-500/10 px-3 py-2 text-[11px] leading-relaxed text-rose-700 dark:text-rose-300`,
                 children: [
-                  (0, scope.W.jsx)(`span`, { children: d }),
+                  (0, scope.W.jsx)(`span`, { children: errorMessage }),
                   (0, scope.W.jsx)(`button`, {
                     type: `button`,
                     onClick: () => void D(),
@@ -11504,19 +11626,19 @@ var appRuntime3 = createUiModuleRuntime({
                   })
                 ]
               }),
-              s && !i && (0, scope.W.jsxs)(`div`, {
+              loading && !bookmarkData && (0, scope.W.jsxs)(`div`, {
                 className: `flex items-center justify-center gap-2 py-10 text-xs text-ink-800/45 dark:text-ink-100/35`,
                 children: [
                   (0, scope.W.jsx)(scope.u, { className: `size-4 animate-spin` }),
                   `正在读取浏览器书签...`
                 ]
               }),
-              i && (0, scope.W.jsxs)(scope.W.Fragment, {
+              bookmarkData && (0, scope.W.jsxs)(scope.W.Fragment, {
                 children: [
-                  oe > 0 && (0, scope.W.jsxs)(`p`, {
+                  invalidLinkCount > 0 && (0, scope.W.jsxs)(`p`, {
                     className: `rounded-lg bg-amber-500/10 px-3 py-2 text-[11px] leading-relaxed text-amber-800 dark:text-amber-300`,
                     children: [
-                      oe,
+                      invalidLinkCount,
                       ` 个地址不符合导入安全规则，已从选择中排除（HTTPS 和本机 localhost HTTP 可导入）。`
                     ]
                   }),
@@ -11532,21 +11654,21 @@ var appRuntime3 = createUiModuleRuntime({
                           }),
                           (0, scope.W.jsx)(`button`, {
                             type: `button`,
-                            "aria-pressed": y === `skip`,
-                            onClick: () => b(`skip`),
+                            "aria-pressed": duplicateMode === `skip`,
+                            onClick: () => setDuplicateMode(`skip`),
                             className: (0, scope.R)(
                               `rounded-md px-2 py-1 transition-colors`,
-                              y === `skip` ? `bg-brand-500/10 font-semibold text-brand-700 dark:text-brand-300` : `text-ink-800/50 hover:bg-ink-50 dark:text-ink-100/40 dark:hover:bg-white/5`
+                              duplicateMode === `skip` ? `bg-brand-500/10 font-semibold text-brand-700 dark:text-brand-300` : `text-ink-800/50 hover:bg-ink-50 dark:text-ink-100/40 dark:hover:bg-white/5`
                             ),
                             children: `跳过已有`
                           }),
                           (0, scope.W.jsx)(`button`, {
                             type: `button`,
-                            "aria-pressed": y === `overwrite`,
-                            onClick: () => b(`overwrite`),
+                            "aria-pressed": duplicateMode === `overwrite`,
+                            onClick: () => setDuplicateMode(`overwrite`),
                             className: (0, scope.R)(
                               `rounded-md px-2 py-1 transition-colors`,
-                              y === `overwrite` ? `bg-brand-500/10 font-semibold text-brand-700 dark:text-brand-300` : `text-ink-800/50 hover:bg-ink-50 dark:text-ink-100/40 dark:hover:bg-white/5`
+                              duplicateMode === `overwrite` ? `bg-brand-500/10 font-semibold text-brand-700 dark:text-brand-300` : `text-ink-800/50 hover:bg-ink-50 dark:text-ink-100/40 dark:hover:bg-white/5`
                             ),
                             children: `更新已有站点`
                           })
@@ -11556,9 +11678,9 @@ var appRuntime3 = createUiModuleRuntime({
                         className: `text-[10px] text-ink-800/40 dark:text-ink-100/30`,
                         children: [
                           `更新只替换名称和登录地址，保留原配置 · 已匹配 `,
-                          se,
+                          existingSiteCount,
                           ` · 歧义 `,
-                          ce
+                          ambiguousLinkCount
                         ]
                       })
                     ]
@@ -11571,13 +11693,13 @@ var appRuntime3 = createUiModuleRuntime({
                       }),
                       (0, scope.W.jsx)(`input`, {
                         className: `h-9 w-full rounded-lg bg-white pl-8 pr-2.5 text-xs text-ink-900 outline-none ring-1 ring-black/5 transition-shadow placeholder:text-ink-800/30 focus:ring-2 focus:ring-brand-500/45 dark:bg-ink-950/40 dark:text-ink-50 dark:ring-white/10 dark:placeholder:text-ink-100/25`,
-                        value: h,
-                        onChange: (e2) => g(e2.target.value),
+                        value: searchText,
+                        onChange: (event) => setSearchText(event.target.value),
                         placeholder: `搜索全部书签：站点名 / 域名 / 文件夹`
                       })
                     ]
                   }),
-                  !M && (0, scope.W.jsxs)(`div`, {
+                  !searchActive && (0, scope.W.jsxs)(`div`, {
                     className: `flex items-center gap-1 overflow-x-auto whitespace-nowrap text-[11px]`,
                     children: [
                       (0, scope.W.jsxs)(`button`, {
@@ -11585,33 +11707,36 @@ var appRuntime3 = createUiModuleRuntime({
                         onClick: () => le(``, -1),
                         className: (0, scope.R)(
                           `flex items-center gap-1 rounded-md px-1.5 py-1 font-medium transition-colors`,
-                          A.length === 0 ? `text-ink-900 dark:text-ink-50` : `text-brand-600 hover:bg-brand-500/10 dark:text-brand-400`
+                          folderSegments.length === 0 ? `text-ink-900 dark:text-ink-50` : `text-brand-600 hover:bg-brand-500/10 dark:text-brand-400`
                         ),
                         children: [
                           (0, scope.W.jsx)(scope.Ve, { className: `size-3` }),
                           `全部书签`
                         ]
                       }),
-                      A.map(
-                        (e2, t2) => (0, scope.W.jsxs)(
+                      folderSegments.map(
+                        (folderName, segmentIndex) => (0, scope.W.jsxs)(
                           scope.G.Fragment,
                           {
                             children: [
                               (0, scope.W.jsx)(scope.ke, {
                                 className: `size-3 shrink-0 text-ink-800/25 dark:text-ink-100/20`
                               }),
-                              t2 === A.length - 1 ? (0, scope.W.jsx)(`span`, {
+                              segmentIndex === folderSegments.length - 1 ? (0, scope.W.jsx)(`span`, {
                                 className: `px-1.5 py-1 font-medium text-ink-900 dark:text-ink-50`,
-                                children: e2
+                                children: folderName
                               }) : (0, scope.W.jsx)(`button`, {
                                 type: `button`,
-                                onClick: () => le(A.slice(0, t2 + 1).join(` / `), -1),
+                                onClick: () => le(
+                                  folderSegments.slice(0, segmentIndex + 1).join(` / `),
+                                  -1
+                                ),
                                 className: `rounded-md px-1.5 py-1 font-medium text-brand-600 transition-colors hover:bg-brand-500/10 dark:text-brand-400`,
-                                children: e2
+                                children: folderName
                               })
                             ]
                           },
-                          t2
+                          segmentIndex
                         )
                       )
                     ]
@@ -11624,21 +11749,21 @@ var appRuntime3 = createUiModuleRuntime({
                       children: (0, scope.W.jsxs)(
                         scope.w.div,
                         {
-                          initial: { opacity: 0, x: 26 * x },
+                          initial: { opacity: 0, x: 26 * folderDirection },
                           animate: { opacity: 1, x: 0 },
-                          exit: { opacity: 0, x: -26 * x },
+                          exit: { opacity: 0, x: -26 * folderDirection },
                           transition: { duration: 0.16, ease: `easeOut` },
                           className: `max-h-56 overflow-y-auto`,
                           children: [
-                            !M && N.map(
-                              (e2, t2) => (0, scope.W.jsxs)(
+                            !searchActive && visibleFolders.map(
+                              (folder, folderIndex) => (0, scope.W.jsxs)(
                                 scope.w.button,
                                 {
                                   type: `button`,
                                   initial: { opacity: 0, y: 6 },
                                   animate: { opacity: 1, y: 0 },
-                                  transition: { delay: Math.min(t2 * 0.03, 0.24) },
-                                  onClick: () => le(e2.path, 1),
+                                  transition: { delay: Math.min(folderIndex * 0.03, 0.24) },
+                                  onClick: () => le(folder.path, 1),
                                   className: `flex w-full items-center gap-2.5 border-b border-black/5 px-3 py-2 text-left transition-colors hover:bg-ink-50 dark:border-white/5 dark:hover:bg-white/[0.04]`,
                                   children: [
                                     (0, scope.W.jsx)(`span`, {
@@ -11649,50 +11774,55 @@ var appRuntime3 = createUiModuleRuntime({
                                     }),
                                     (0, scope.W.jsx)(`span`, {
                                       className: `min-w-0 flex-1 truncate text-xs font-medium text-ink-900 dark:text-ink-50`,
-                                      children: e2.name
+                                      children: folder.name
                                     }),
                                     (0, scope.W.jsxs)(`span`, {
                                       className: `shrink-0 text-[10px] text-ink-800/35 dark:text-ink-100/25`,
-                                      children: [e2.count, ` 个链接`]
+                                      children: [folder.count, ` 个链接`]
                                     }),
                                     (0, scope.W.jsx)(scope.ke, {
                                       className: `size-3.5 shrink-0 text-ink-800/25 dark:text-ink-100/20`
                                     })
                                   ]
                                 },
-                                e2.id
+                                folder.id
                               )
                             ),
-                            P.map((e2, t2) => {
-                              let n2 = te.get(e2.id), r2 = (0, scope.Qn)(e2.url), i2 = n2?.kind === `ambiguous`, a2 = !!n2 && n2.kind !== `none` && !i2, o = r2 && !i2 && (y === `overwrite` || !a2), s2 = r2 ? i2 ? `匹配到 ${n2.sites.length} 个相同地址的站点，请先整理重复项` : a2 ? y === `overwrite` ? `将更新「${n2.site.name}」的名称和登录地址` : `站点已存在；选择“更新已有站点”可覆盖名称和登录地址` : `将新建站点` : `请使用 HTTPS（本机 localhost 可使用 HTTP）`;
+                            visibleLinks.map((bookmark, bookmarkIndex) => {
+                              let siteMatch = siteMatchesByBookmarkId.get(bookmark.id), isValidUrl = (0, scope.Qn)(bookmark.url), isAmbiguous = siteMatch?.kind === `ambiguous`, siteExists = !!siteMatch && siteMatch.kind !== `none` && !isAmbiguous, selectable = isValidUrl && !isAmbiguous && (duplicateMode === `overwrite` || !siteExists), detail = isValidUrl ? isAmbiguous ? `匹配到 ${siteMatch.sites.length} 个相同地址的站点，请先整理重复项` : siteExists ? duplicateMode === `overwrite` ? `将更新「${siteMatch.site.name}」的名称和登录地址` : `站点已存在；选择“更新已有站点”可覆盖名称和登录地址` : `将新建站点` : `请使用 HTTPS（本机 localhost 可使用 HTTP）`;
                               return (0, scope.W.jsx)(
                                 scope.w.div,
                                 {
                                   initial: { opacity: 0, y: 6 },
                                   animate: { opacity: 1, y: 0 },
-                                  transition: { delay: Math.min((N.length + t2) * 0.03, 0.3) },
+                                  transition: {
+                                    delay: Math.min(
+                                      (visibleFolders.length + bookmarkIndex) * 0.03,
+                                      0.3
+                                    )
+                                  },
                                   children: (0, scope.W.jsx)(scope.ko, {
-                                    link: e2,
-                                    checked: _.has(e2.id),
-                                    selectable: o,
-                                    detail: s2,
-                                    onToggle: () => ue(e2.id)
+                                    link: bookmark,
+                                    checked: selectedBookmarkIds.has(bookmark.id),
+                                    selectable,
+                                    detail,
+                                    onToggle: () => ue(bookmark.id)
                                   })
                                 },
-                                e2.id
+                                bookmark.id
                               );
                             }),
-                            !M && N.length === 0 && P.length === 0 && (0, scope.W.jsx)(`div`, {
+                            !searchActive && visibleFolders.length === 0 && visibleLinks.length === 0 && (0, scope.W.jsx)(`div`, {
                               className: `px-3 py-8 text-center text-xs text-ink-800/40 dark:text-ink-100/30`,
                               children: `这个文件夹是空的`
                             }),
-                            M && P.length === 0 && (0, scope.W.jsx)(`div`, {
+                            searchActive && visibleLinks.length === 0 && (0, scope.W.jsx)(`div`, {
                               className: `px-3 py-8 text-center text-xs text-ink-800/40 dark:text-ink-100/30`,
                               children: `没有匹配的书签`
                             })
                           ]
                         },
-                        H
+                        listKey
                       )
                     })
                   }),
@@ -11705,21 +11835,21 @@ var appRuntime3 = createUiModuleRuntime({
                           (0, scope.W.jsxs)(`button`, {
                             type: `button`,
                             onClick: z,
-                            disabled: !F.length || C2 || t,
+                            disabled: !selectableLinks.length || importing || disabled,
                             className: `inline-flex items-center gap-1.5 text-[11px] font-medium text-brand-600 hover:underline disabled:opacity-40 dark:text-brand-400`,
                             children: [
-                              ae ? (0, scope.W.jsx)(scope.o, { className: `size-3.5` }) : (0, scope.W.jsx)(scope.ve, { className: `size-3.5` }),
-                              ae ? `取消全选` : `全选全部书签`
+                              allSelectableSelected ? (0, scope.W.jsx)(scope.o, { className: `size-3.5` }) : (0, scope.W.jsx)(scope.ve, { className: `size-3.5` }),
+                              allSelectableSelected ? `取消全选` : `全选全部书签`
                             ]
                           }),
                           (0, scope.W.jsxs)(`button`, {
                             type: `button`,
                             onClick: de2,
-                            disabled: re.length === 0 || C2 || t,
+                            disabled: visibleSelectableLinks.length === 0 || importing || disabled,
                             className: `inline-flex items-center gap-1.5 text-[11px] font-medium text-brand-600 hover:underline disabled:opacity-40 dark:text-brand-400`,
                             children: [
-                              L ? (0, scope.W.jsx)(scope.o, { className: `size-3.5` }) : (0, scope.W.jsx)(scope.ve, { className: `size-3.5` }),
-                              L ? `取消当前列表` : `选择当前列表`
+                              allVisibleSelected ? (0, scope.W.jsx)(scope.o, { className: `size-3.5` }) : (0, scope.W.jsx)(scope.ve, { className: `size-3.5` }),
+                              allVisibleSelected ? `取消当前列表` : `选择当前列表`
                             ]
                           })
                         ]
@@ -11728,11 +11858,11 @@ var appRuntime3 = createUiModuleRuntime({
                         className: `text-[11px] text-ink-800/45 dark:text-ink-100/35`,
                         children: [
                           `已选 `,
-                          I.length,
+                          selectedLinks.length,
                           ` / 可选择 `,
-                          F.length,
+                          selectableLinks.length,
                           ` · 共 `,
-                          i.links.length
+                          bookmarkData.links.length
                         ]
                       })
                     ]
@@ -11740,12 +11870,12 @@ var appRuntime3 = createUiModuleRuntime({
                   (0, scope.W.jsxs)(scope.w.button, {
                     whileTap: { scale: 0.98 },
                     type: `button`,
-                    disabled: I.length === 0 || C2 || t,
+                    disabled: selectedLinks.length === 0 || importing || disabled,
                     onClick: V,
                     className: `inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-brand-500 px-4 py-2 text-sm font-medium text-white shadow-lg shadow-brand-500/20 transition-colors hover:bg-brand-600 disabled:opacity-40 disabled:shadow-none`,
                     children: [
                       (0, scope.W.jsx)(scope.B, { className: `size-4` }),
-                      C2 ? `导入中...` : `导入选中站点 (${I.length})`
+                      importing ? `导入中...` : `导入选中站点 (${selectedLinks.length})`
                     ]
                   })
                 ]
@@ -11755,11 +11885,11 @@ var appRuntime3 = createUiModuleRuntime({
         ]
       });
     };
-    scope.Io = function Io(e) {
-      return [`form`, `github`, `oauth`, `passkey`, `manual`].includes(e);
+    scope.Io = function Io(loginMethod) {
+      return [`form`, `github`, `oauth`, `passkey`, `manual`].includes(loginMethod);
     };
-    scope.Ro = function Ro({ form: e, onChange: t }) {
-      let n = e.loginMethod ?? `form`, r = (0, scope.Io)(n) ? null : n;
+    scope.Ro = function Ro({ form, onChange }) {
+      let loginMethod = form.loginMethod ?? `form`, legacyLoginMethod = (0, scope.Io)(loginMethod) ? null : loginMethod;
       return (0, scope.W.jsxs)(scope.W.Fragment, {
         children: [
           (0, scope.W.jsxs)(`div`, {
@@ -11772,20 +11902,20 @@ var appRuntime3 = createUiModuleRuntime({
               (0, scope.W.jsx)(`div`, {
                 className: `grid gap-2`,
                 children: scope.Po.map(
-                  (e2) => (0, scope.W.jsxs)(
+                  (loginOption) => (0, scope.W.jsxs)(
                     `button`,
                     {
                       type: `button`,
-                      onClick: () => t({ loginMethod: e2.value }),
+                      onClick: () => onChange({ loginMethod: loginOption.value }),
                       className: (0, scope.R)(
                         `flex items-start gap-2.5 rounded-xl px-3 py-2.5 text-left transition-colors`,
-                        n === e2.value ? `bg-brand-500/10 ring-2 ring-brand-500/50` : `bg-ink-50 ring-1 ring-black/5 hover:bg-ink-100 dark:bg-ink-900 dark:ring-white/10`
+                        loginMethod === loginOption.value ? `bg-brand-500/10 ring-2 ring-brand-500/50` : `bg-ink-50 ring-1 ring-black/5 hover:bg-ink-100 dark:bg-ink-900 dark:ring-white/10`
                       ),
                       children: [
                         (0, scope.W.jsx)(`span`, {
                           className: (0, scope.R)(
                             `mt-0.5 size-3.5 shrink-0 rounded-full ring-2 transition-colors`,
-                            n === e2.value ? `bg-brand-500 ring-brand-500/40` : `ring-black/15 dark:ring-white/20`
+                            loginMethod === loginOption.value ? `bg-brand-500 ring-brand-500/40` : `ring-black/15 dark:ring-white/20`
                           )
                         }),
                         (0, scope.W.jsxs)(`span`, {
@@ -11793,53 +11923,53 @@ var appRuntime3 = createUiModuleRuntime({
                           children: [
                             (0, scope.W.jsx)(`span`, {
                               className: `block text-xs font-medium text-ink-900 dark:text-ink-50`,
-                              children: e2.label
+                              children: loginOption.label
                             }),
                             (0, scope.W.jsx)(`span`, {
                               className: `block text-[11px] text-ink-800/50 dark:text-ink-100/40`,
-                              children: e2.description
+                              children: loginOption.description
                             })
                           ]
                         })
                       ]
                     },
-                    e2.value
+                    loginOption.value
                   )
                 )
               }),
-              r && (0, scope.W.jsxs)(`p`, {
+              legacyLoginMethod && (0, scope.W.jsxs)(`p`, {
                 role: `status`,
                 className: `text-[11px] text-ink-800/45 dark:text-ink-100/40`,
-                children: [`当前兼容配置：`, scope.Fo[r]]
+                children: [`当前兼容配置：`, scope.Fo[legacyLoginMethod]]
               })
             ]
           }),
-          (n === `oauth` || n === `github` || n === `passkey` || n === `auto`) && (0, scope.W.jsxs)(scope.w.div, {
+          (loginMethod === `oauth` || loginMethod === `github` || loginMethod === `passkey` || loginMethod === `auto`) && (0, scope.W.jsxs)(scope.w.div, {
             initial: { opacity: 0, height: 0 },
             animate: { opacity: 1, height: `auto` },
             className: `space-y-3 overflow-hidden rounded-xl bg-ink-50 p-3 dark:bg-ink-900/60`,
             children: [
               (0, scope.W.jsx)(scope.Q, {
-                label: n === `passkey` ? `Passkey 按钮选择器` : n === `github` ? `GitHub 按钮选择器` : `OAuth 按钮选择器`,
-                hint: n === `oauth` ? `可选。留空会自动识别 GitHub/SSO 按钮；识别不准时再填精确选择器` : n === `passkey` ? `可选。留空会自动识别 Passkey 按钮` : `可选。留空会自动识别 GitHub OAuth 按钮`,
+                label: loginMethod === `passkey` ? `Passkey 按钮选择器` : loginMethod === `github` ? `GitHub 按钮选择器` : `OAuth 按钮选择器`,
+                hint: loginMethod === `oauth` ? `可选。留空会自动识别 GitHub/SSO 按钮；识别不准时再填精确选择器` : loginMethod === `passkey` ? `可选。留空会自动识别 Passkey 按钮` : `可选。留空会自动识别 GitHub OAuth 按钮`,
                 children: (0, scope.W.jsx)(`input`, {
                   className: `w-full rounded-xl bg-ink-50 px-3 py-2 text-sm text-ink-900 outline-none ring-1 ring-black/5 transition-shadow placeholder:text-ink-800/30 focus:ring-2 focus:ring-brand-500/50 dark:bg-ink-900 dark:text-ink-50 dark:ring-white/10 dark:placeholder:text-ink-100/25`,
                   placeholder: `text=使用 GitHub 继续, .oauth-github`,
-                  value: e.oauthButtonSelector ?? ``,
-                  onChange: (e2) => t({ oauthButtonSelector: e2.target.value })
+                  value: form.oauthButtonSelector ?? ``,
+                  onChange: (event) => onChange({ oauthButtonSelector: event.target.value })
                 })
               }),
               (0, scope.W.jsxs)(`p`, {
                 className: `text-[11px] leading-relaxed text-amber-700 dark:text-amber-400`,
                 children: [
-                  n === `github` && `站点会点站点的 OAuth 按钮跳到 GitHub；扩展在 GitHub 登录页自动填 GitHub 账密。`,
-                  n === `passkey` && `Passkey 会触发浏览器/系统原生确认；扩展不会保存或模拟 Passkey 私钥。`,
-                  n === `oauth` && `OAuth 会优先使用上面的选择器；留空时会自动寻找 GitHub / Google / LinuxDO / SSO 登录按钮。浏览器里需要已经登录过对应平台，否则会停在授权页等你手动操作。`
+                  loginMethod === `github` && `站点会点站点的 OAuth 按钮跳到 GitHub；扩展在 GitHub 登录页自动填 GitHub 账密。`,
+                  loginMethod === `passkey` && `Passkey 会触发浏览器/系统原生确认；扩展不会保存或模拟 Passkey 私钥。`,
+                  loginMethod === `oauth` && `OAuth 会优先使用上面的选择器；留空时会自动寻找 GitHub / Google / LinuxDO / SSO 登录按钮。浏览器里需要已经登录过对应平台，否则会停在授权页等你手动操作。`
                 ]
               })
             ]
           }),
-          n === `token` && (0, scope.W.jsxs)(scope.w.div, {
+          loginMethod === `token` && (0, scope.W.jsxs)(scope.w.div, {
             initial: { opacity: 0, height: 0 },
             animate: { opacity: 1, height: `auto` },
             className: `space-y-3 overflow-hidden rounded-xl bg-ink-50 p-3 dark:bg-ink-900/60`,
@@ -11850,9 +11980,13 @@ var appRuntime3 = createUiModuleRuntime({
                 children: (0, scope.W.jsx)(`input`, {
                   className: `w-full rounded-xl bg-ink-50 px-3 py-2 text-sm text-ink-900 outline-none ring-1 ring-black/5 transition-shadow placeholder:text-ink-800/30 focus:ring-2 focus:ring-brand-500/50 dark:bg-ink-900 dark:text-ink-50 dark:ring-white/10 dark:placeholder:text-ink-100/25`,
                   placeholder: `auth_token`,
-                  value: e.tokenConfig?.storageKey ?? ``,
-                  onChange: (n2) => t({
-                    tokenConfig: { ...scope.Lo, ...e.tokenConfig, storageKey: n2.target.value }
+                  value: form.tokenConfig?.storageKey ?? ``,
+                  onChange: (event) => onChange({
+                    tokenConfig: {
+                      ...scope.Lo,
+                      ...form.tokenConfig,
+                      storageKey: event.target.value
+                    }
                   })
                 })
               }),
@@ -11861,9 +11995,13 @@ var appRuntime3 = createUiModuleRuntime({
                 hint: `多数站点用 localStorage；关掉标签页就失效的站点用 sessionStorage`,
                 children: (0, scope.W.jsxs)(`select`, {
                   className: `w-full rounded-xl bg-ink-50 px-3 py-2 text-sm text-ink-900 outline-none ring-1 ring-black/5 transition-shadow placeholder:text-ink-800/30 focus:ring-2 focus:ring-brand-500/50 dark:bg-ink-900 dark:text-ink-50 dark:ring-white/10 dark:placeholder:text-ink-100/25`,
-                  value: e.tokenConfig?.storageType ?? `localStorage`,
-                  onChange: (n2) => t({
-                    tokenConfig: { ...scope.Lo, ...e.tokenConfig, storageType: n2.target.value }
+                  value: form.tokenConfig?.storageType ?? `localStorage`,
+                  onChange: (event) => onChange({
+                    tokenConfig: {
+                      ...scope.Lo,
+                      ...form.tokenConfig,
+                      storageType: event.target.value
+                    }
                   }),
                   children: [
                     (0, scope.W.jsx)(`option`, {
@@ -11883,9 +12021,13 @@ var appRuntime3 = createUiModuleRuntime({
                 children: (0, scope.W.jsx)(`input`, {
                   className: `w-full rounded-xl bg-ink-50 px-3 py-2 text-sm text-ink-900 outline-none ring-1 ring-black/5 transition-shadow placeholder:text-ink-800/30 focus:ring-2 focus:ring-brand-500/50 dark:bg-ink-900 dark:text-ink-50 dark:ring-white/10 dark:placeholder:text-ink-100/25`,
                   placeholder: `Authorization`,
-                  value: e.tokenConfig?.headerName ?? ``,
-                  onChange: (n2) => t({
-                    tokenConfig: { ...scope.Lo, ...e.tokenConfig, headerName: n2.target.value }
+                  value: form.tokenConfig?.headerName ?? ``,
+                  onChange: (event) => onChange({
+                    tokenConfig: {
+                      ...scope.Lo,
+                      ...form.tokenConfig,
+                      headerName: event.target.value
+                    }
                   })
                 })
               }),
@@ -11895,12 +12037,12 @@ var appRuntime3 = createUiModuleRuntime({
                 children: (0, scope.W.jsx)(`input`, {
                   className: `w-full rounded-xl bg-ink-50 px-3 py-2 text-sm text-ink-900 outline-none ring-1 ring-black/5 transition-shadow placeholder:text-ink-800/30 focus:ring-2 focus:ring-brand-500/50 dark:bg-ink-900 dark:text-ink-50 dark:ring-white/10 dark:placeholder:text-ink-100/25`,
                   placeholder: `Bearer `,
-                  value: e.tokenConfig?.headerPrefix ?? ``,
-                  onChange: (n2) => t({
+                  value: form.tokenConfig?.headerPrefix ?? ``,
+                  onChange: (event) => onChange({
                     tokenConfig: {
                       ...scope.Lo,
-                      ...e.tokenConfig,
-                      headerPrefix: n2.target.value
+                      ...form.tokenConfig,
+                      headerPrefix: event.target.value
                     }
                   })
                 })
@@ -11911,12 +12053,12 @@ var appRuntime3 = createUiModuleRuntime({
                 children: (0, scope.W.jsx)(`input`, {
                   className: `w-full rounded-xl bg-ink-50 px-3 py-2 text-sm text-ink-900 outline-none ring-1 ring-black/5 transition-shadow placeholder:text-ink-800/30 focus:ring-2 focus:ring-brand-500/50 dark:bg-ink-900 dark:text-ink-50 dark:ring-white/10 dark:placeholder:text-ink-100/25`,
                   placeholder: `/api/v1/auth/me`,
-                  value: e.tokenConfig?.identityEndpoint ?? ``,
-                  onChange: (n2) => t({
+                  value: form.tokenConfig?.identityEndpoint ?? ``,
+                  onChange: (event) => onChange({
                     tokenConfig: {
                       ...scope.Lo,
-                      ...e.tokenConfig,
-                      identityEndpoint: n2.target.value
+                      ...form.tokenConfig,
+                      identityEndpoint: event.target.value
                     }
                   })
                 })
@@ -11933,8 +12075,8 @@ var appRuntime3 = createUiModuleRuntime({
             children: (0, scope.W.jsx)(`input`, {
               className: scope.$,
               placeholder: `.dashboard, #user-avatar`,
-              value: e.successIndicator ?? ``,
-              onChange: (e2) => t({ successIndicator: e2.target.value })
+              value: form.successIndicator ?? ``,
+              onChange: (event) => onChange({ successIndicator: event.target.value })
             })
           }),
           (0, scope.W.jsxs)(`div`, {
@@ -11954,8 +12096,10 @@ var appRuntime3 = createUiModuleRuntime({
                 children: (0, scope.W.jsx)(`input`, {
                   className: scope.$,
                   placeholder: `/console/personal`,
-                  value: e.identitySource?.pagePath ?? ``,
-                  onChange: (n2) => t({ identitySource: { ...e.identitySource, pagePath: n2.target.value } })
+                  value: form.identitySource?.pagePath ?? ``,
+                  onChange: (event) => onChange({
+                    identitySource: { ...form.identitySource, pagePath: event.target.value }
+                  })
                 })
               }),
               (0, scope.W.jsx)(scope.Q, {
@@ -11964,8 +12108,10 @@ var appRuntime3 = createUiModuleRuntime({
                 children: (0, scope.W.jsx)(`input`, {
                   className: scope.$,
                   placeholder: `auth-user`,
-                  value: e.identitySource?.storageKey ?? ``,
-                  onChange: (n2) => t({ identitySource: { ...e.identitySource, storageKey: n2.target.value } })
+                  value: form.identitySource?.storageKey ?? ``,
+                  onChange: (event) => onChange({
+                    identitySource: { ...form.identitySource, storageKey: event.target.value }
+                  })
                 })
               }),
               (0, scope.W.jsx)(scope.Q, {
@@ -11973,11 +12119,11 @@ var appRuntime3 = createUiModuleRuntime({
                 hint: `可选。不确定就留在「自动」：依次查 localStorage 和 sessionStorage`,
                 children: (0, scope.W.jsxs)(`select`, {
                   className: scope.$,
-                  value: e.identitySource?.storageType ?? ``,
-                  onChange: (n2) => t({
+                  value: form.identitySource?.storageType ?? ``,
+                  onChange: (event) => onChange({
                     identitySource: {
-                      ...e.identitySource,
-                      storageType: n2.target.value || void 0
+                      ...form.identitySource,
+                      storageType: event.target.value || void 0
                     }
                   }),
                   children: [
@@ -11996,8 +12142,10 @@ var appRuntime3 = createUiModuleRuntime({
                 children: (0, scope.W.jsx)(`input`, {
                   className: scope.$,
                   placeholder: `https://server.orevx.ai/api/user/me`,
-                  value: e.identitySource?.endpoint ?? ``,
-                  onChange: (n2) => t({ identitySource: { ...e.identitySource, endpoint: n2.target.value } })
+                  value: form.identitySource?.endpoint ?? ``,
+                  onChange: (event) => onChange({
+                    identitySource: { ...form.identitySource, endpoint: event.target.value }
+                  })
                 })
               }),
               (0, scope.W.jsx)(scope.Q, {
@@ -12006,8 +12154,10 @@ var appRuntime3 = createUiModuleRuntime({
                 children: (0, scope.W.jsx)(`input`, {
                   className: scope.$,
                   placeholder: `auth-token`,
-                  value: e.identitySource?.tokenKey ?? ``,
-                  onChange: (n2) => t({ identitySource: { ...e.identitySource, tokenKey: n2.target.value } })
+                  value: form.identitySource?.tokenKey ?? ``,
+                  onChange: (event) => onChange({
+                    identitySource: { ...form.identitySource, tokenKey: event.target.value }
+                  })
                 })
               }),
               (0, scope.W.jsx)(scope.Q, {
@@ -12015,11 +12165,11 @@ var appRuntime3 = createUiModuleRuntime({
                 hint: `可选。不确定就留在「自动」`,
                 children: (0, scope.W.jsxs)(`select`, {
                   className: scope.$,
-                  value: e.identitySource?.tokenStorageType ?? ``,
-                  onChange: (n2) => t({
+                  value: form.identitySource?.tokenStorageType ?? ``,
+                  onChange: (event) => onChange({
                     identitySource: {
-                      ...e.identitySource,
-                      tokenStorageType: n2.target.value || void 0
+                      ...form.identitySource,
+                      tokenStorageType: event.target.value || void 0
                     }
                   }),
                   children: [
@@ -12052,13 +12202,13 @@ var appRuntime3 = createUiModuleRuntime({
                         children: (0, scope.W.jsx)(`input`, {
                           className: scope.$,
                           placeholder: field === `userId` ? `data.user.id` : `data.user.${field}`,
-                          value: e.identitySource?.responseFields?.[field] ?? ``,
-                          onChange: (n2) => t({
+                          value: form.identitySource?.responseFields?.[field] ?? ``,
+                          onChange: (event) => onChange({
                             identitySource: {
-                              ...e.identitySource,
+                              ...form.identitySource,
                               responseFields: {
-                                ...e.identitySource?.responseFields,
-                                [field]: n2.target.value
+                                ...form.identitySource?.responseFields,
+                                [field]: event.target.value
                               }
                             }
                           })
@@ -12074,16 +12224,16 @@ var appRuntime3 = createUiModuleRuntime({
                         children: (0, scope.W.jsx)(`input`, {
                           className: scope.$,
                           placeholder: field === `userId` ? `#profile-user-id` : `#profile-${field}`,
-                          value: e.identitySource?.pageFields?.[field] ?? ``,
-                          onChange: (n2) => t({
+                          value: form.identitySource?.pageFields?.[field] ?? ``,
+                          onChange: (event) => onChange({
                             identitySource: {
-                              ...e.identitySource,
+                              ...form.identitySource,
                               pageFields: {
-                                ...e.identitySource?.pageFields,
-                                [field]: n2.target.value
+                                ...form.identitySource?.pageFields,
+                                [field]: event.target.value
                               },
                               pageFieldRules: {
-                                ...e.identitySource?.pageFieldRules,
+                                ...form.identitySource?.pageFieldRules,
                                 [field]: void 0
                               }
                             }
@@ -12100,16 +12250,16 @@ var appRuntime3 = createUiModuleRuntime({
                         children: (0, scope.W.jsx)(`input`, {
                           className: scope.$,
                           placeholder: field === `userId` ? `ID: ` : `没有标签时留空`,
-                          value: e.identitySource?.pageFieldRules?.[field]?.prefix ?? ``,
-                          onChange: (n2) => t({
+                          value: form.identitySource?.pageFieldRules?.[field]?.prefix ?? ``,
+                          onChange: (event) => onChange({
                             identitySource: {
-                              ...e.identitySource,
+                              ...form.identitySource,
                               pageFieldRules: {
-                                ...e.identitySource?.pageFieldRules,
+                                ...form.identitySource?.pageFieldRules,
                                 [field]: {
                                   kind: `text`,
-                                  ...e.identitySource?.pageFieldRules?.[field],
-                                  prefix: n2.target.value
+                                  ...form.identitySource?.pageFieldRules?.[field],
+                                  prefix: event.target.value
                                 }
                               }
                             }
@@ -12129,9 +12279,9 @@ var appRuntime3 = createUiModuleRuntime({
             children: (0, scope.W.jsx)(`input`, {
               className: scope.$,
               placeholder: `/api/user/auth/refresh`,
-              value: e.authBootstrap?.endpoint ?? ``,
-              onChange: (n2) => t({
-                authBootstrap: n2.target.value.trim() ? { ...e.authBootstrap, endpoint: n2.target.value } : void 0
+              value: form.authBootstrap?.endpoint ?? ``,
+              onChange: (event) => onChange({
+                authBootstrap: event.target.value.trim() ? { ...form.authBootstrap, endpoint: event.target.value } : void 0
               })
             })
           }),
@@ -12141,33 +12291,38 @@ var appRuntime3 = createUiModuleRuntime({
             children: (0, scope.W.jsx)(`input`, {
               className: scope.$,
               placeholder: `/api/user/logout`,
-              value: e.logoutApiUrl ?? ``,
-              onChange: (e2) => t({ logoutApiUrl: e2.target.value })
+              value: form.logoutApiUrl ?? ``,
+              onChange: (event) => onChange({ logoutApiUrl: event.target.value })
             })
           }),
-          (n === `form` || n === `auto`) && (0, scope.W.jsx)(scope.Q, {
+          (loginMethod === `form` || loginMethod === `auto`) && (0, scope.W.jsx)(scope.Q, {
             label: `展开表单的前置点击`,
             hint: `可选。新版 new-api 登录页要先点「使用 邮箱或用户名 登录」才出现账密框。可写 text=按钮文字`,
             children: (0, scope.W.jsx)(`input`, {
               className: `w-full rounded-xl bg-ink-50 px-3 py-2 text-sm text-ink-900 outline-none ring-1 ring-black/5 transition-shadow placeholder:text-ink-800/30 focus:ring-2 focus:ring-brand-500/50 dark:bg-ink-900 dark:text-ink-50 dark:ring-white/10 dark:placeholder:text-ink-100/25`,
               placeholder: `text=使用 邮箱或用户名 登录`,
-              value: e.preLoginClickSelector ?? ``,
-              onChange: (e2) => t({ preLoginClickSelector: e2.target.value })
+              value: form.preLoginClickSelector ?? ``,
+              onChange: (event) => onChange({ preLoginClickSelector: event.target.value })
             })
           })
         ]
       });
     };
-    scope.zo = function zo({ form: e, advanced: t, onToggle: n, onChange: r }) {
+    scope.zo = function zo({
+      form,
+      advanced,
+      onToggle,
+      onChange
+    }) {
       return (0, scope.W.jsxs)(scope.W.Fragment, {
         children: [
           (0, scope.W.jsxs)(`button`, {
             type: `button`,
-            onClick: n,
+            onClick: onToggle,
             className: `text-xs font-medium text-brand-600 hover:underline dark:text-brand-400`,
-            children: [t ? `收起` : `展开`, `登录表单选择器`]
+            children: [advanced ? `收起` : `展开`, `登录表单选择器`]
           }),
-          t && (0, scope.W.jsxs)(scope.w.div, {
+          advanced && (0, scope.W.jsxs)(scope.w.div, {
             initial: { opacity: 0, height: 0 },
             animate: { opacity: 1, height: `auto` },
             className: `space-y-3 overflow-hidden rounded-xl bg-ink-50 p-3 dark:bg-ink-900/60`,
@@ -12176,24 +12331,24 @@ var appRuntime3 = createUiModuleRuntime({
                 label: `用户名输入框选择器`,
                 children: (0, scope.W.jsx)(`input`, {
                   className: `w-full rounded-xl bg-ink-50 px-3 py-2 text-sm text-ink-900 outline-none ring-1 ring-black/5 transition-shadow placeholder:text-ink-800/30 focus:ring-2 focus:ring-brand-500/50 dark:bg-ink-900 dark:text-ink-50 dark:ring-white/10 dark:placeholder:text-ink-100/25`,
-                  value: e.selectors.username,
-                  onChange: (t2) => r({ selectors: { ...e.selectors, username: t2.target.value } })
+                  value: form.selectors.username,
+                  onChange: (event) => onChange({ selectors: { ...form.selectors, username: event.target.value } })
                 })
               }),
               (0, scope.W.jsx)(scope.Q, {
                 label: `密码输入框选择器`,
                 children: (0, scope.W.jsx)(`input`, {
                   className: `w-full rounded-xl bg-ink-50 px-3 py-2 text-sm text-ink-900 outline-none ring-1 ring-black/5 transition-shadow placeholder:text-ink-800/30 focus:ring-2 focus:ring-brand-500/50 dark:bg-ink-900 dark:text-ink-50 dark:ring-white/10 dark:placeholder:text-ink-100/25`,
-                  value: e.selectors.password,
-                  onChange: (t2) => r({ selectors: { ...e.selectors, password: t2.target.value } })
+                  value: form.selectors.password,
+                  onChange: (event) => onChange({ selectors: { ...form.selectors, password: event.target.value } })
                 })
               }),
               (0, scope.W.jsx)(scope.Q, {
                 label: `登录按钮选择器`,
                 children: (0, scope.W.jsx)(`input`, {
                   className: `w-full rounded-xl bg-ink-50 px-3 py-2 text-sm text-ink-900 outline-none ring-1 ring-black/5 transition-shadow placeholder:text-ink-800/30 focus:ring-2 focus:ring-brand-500/50 dark:bg-ink-900 dark:text-ink-50 dark:ring-white/10 dark:placeholder:text-ink-100/25`,
-                  value: e.selectors.submit,
-                  onChange: (t2) => r({ selectors: { ...e.selectors, submit: t2.target.value } })
+                  value: form.selectors.submit,
+                  onChange: (event) => onChange({ selectors: { ...form.selectors, submit: event.target.value } })
                 })
               }),
               (0, scope.W.jsx)(scope.Q, {
@@ -12202,19 +12357,19 @@ var appRuntime3 = createUiModuleRuntime({
                 children: (0, scope.W.jsx)(`textarea`, {
                   rows: 4,
                   className: `w-full rounded-xl bg-ink-50 px-3 py-2 text-sm text-ink-900 outline-none ring-1 ring-black/5 transition-shadow placeholder:text-ink-800/30 focus:ring-2 focus:ring-brand-500/50 dark:bg-ink-900 dark:text-ink-50 dark:ring-white/10 dark:placeholder:text-ink-100/25`,
-                  value: (e.closeModalSelectors ?? []).join(`
+                  value: (form.closeModalSelectors ?? []).join(`
 `),
-                  onChange: (e2) => r({
-                    closeModalSelectors: e2.target.value.split(
+                  onChange: (event) => onChange({
+                    closeModalSelectors: event.target.value.split(
                       `
 `
-                    ).map((e3) => e3.trim()).filter(Boolean)
+                    ).map((selector) => selector.trim()).filter(Boolean)
                   })
                 })
               }),
               (0, scope.W.jsx)(`button`, {
                 type: `button`,
-                onClick: () => r({ closeModalSelectors: [...scope.Rt] }),
+                onClick: () => onChange({ closeModalSelectors: [...scope.Rt] }),
                 className: `text-xs text-brand-600 hover:underline dark:text-brand-400`,
                 children: `重置为通用选择器`
               })
@@ -12223,8 +12378,13 @@ var appRuntime3 = createUiModuleRuntime({
         ]
       });
     };
-    scope.Bo = function Bo({ form: e, proxies: t, onChange: n, onUrlSettled: r }) {
-      let i = t.filter((e2) => e2.nameOnly !== true);
+    scope.Bo = function Bo({
+      form,
+      proxies,
+      onChange,
+      onUrlSettled
+    }) {
+      let availableProxies = proxies.filter((proxy) => proxy.nameOnly !== true);
       return (0, scope.W.jsxs)(scope.W.Fragment, {
         children: [
           (0, scope.W.jsx)(scope.Q, {
@@ -12233,9 +12393,9 @@ var appRuntime3 = createUiModuleRuntime({
             children: (0, scope.W.jsx)(`input`, {
               className: scope.$,
               placeholder: `https://...`,
-              value: e.loginUrl,
-              onChange: (e2) => n({ loginUrl: e2.target.value }),
-              onBlur: (e2) => r?.(e2.target.value)
+              value: form.loginUrl,
+              onChange: (event) => onChange({ loginUrl: event.target.value }),
+              onBlur: (event) => onUrlSettled?.(event.target.value)
             })
           }),
           (0, scope.W.jsx)(scope.Q, {
@@ -12244,32 +12404,43 @@ var appRuntime3 = createUiModuleRuntime({
             children: (0, scope.W.jsx)(`input`, {
               className: scope.$,
               placeholder: `我的中转站`,
-              value: e.name,
-              onChange: (e2) => n({ name: e2.target.value })
+              value: form.name,
+              onChange: (event) => onChange({ name: event.target.value })
             })
           }),
           (0, scope.W.jsx)(scope.Q, {
             label: `访问代理`,
-            hint: i.length ? `默认跟随 Chrome；只有需要强制指定出口时才选择` : `默认跟随 Chrome/系统网络设置`,
+            hint: availableProxies.length ? `默认跟随 Chrome；只有需要强制指定出口时才选择` : `默认跟随 Chrome/系统网络设置`,
             children: (0, scope.W.jsxs)(`select`, {
               className: scope.$,
-              value: e.proxyId ?? ``,
-              onChange: (e2) => n({ proxyId: e2.target.value || void 0 }),
+              value: form.proxyId ?? ``,
+              onChange: (event) => onChange({ proxyId: event.target.value || void 0 }),
               children: [
                 (0, scope.W.jsx)(`option`, { value: ``, children: `跟随 Chrome/系统代理（推荐）` }),
-                e.proxyId && t.find((t2) => t2.id === e.proxyId)?.nameOnly && (0, scope.W.jsxs)(`option`, {
-                  value: e.proxyId,
+                form.proxyId && proxies.find((proxy) => proxy.id === form.proxyId)?.nameOnly && (0, scope.W.jsxs)(`option`, {
+                  value: form.proxyId,
                   disabled: true,
-                  children: [t.find((t2) => t2.id === e.proxyId)?.name, `（仅名称，无出口）`]
+                  children: [
+                    proxies.find((proxy) => proxy.id === form.proxyId)?.name,
+                    `（仅名称，无出口）`
+                  ]
                 }),
-                i.map(
-                  (e2) => (0, scope.W.jsxs)(
+                availableProxies.map(
+                  (proxy) => (0, scope.W.jsxs)(
                     `option`,
                     {
-                      value: e2.id,
-                      children: [e2.name, ` — `, (0, scope.de)(e2), `://`, e2.host, `:`, e2.port]
+                      value: proxy.id,
+                      children: [
+                        proxy.name,
+                        ` — `,
+                        (0, scope.de)(proxy),
+                        `://`,
+                        proxy.host,
+                        `:`,
+                        proxy.port
+                      ]
                     },
-                    e2.id
+                    proxy.id
                   )
                 )
               ]
@@ -12279,108 +12450,121 @@ var appRuntime3 = createUiModuleRuntime({
       });
     };
     scope.Vo = function Vo({
-      open: e,
-      mode: t,
-      editing: n,
-      accountSetupRequested: r,
-      sites: i,
-      proxies: a,
-      onClose: o,
-      onSubmit: s,
-      onSubmitAndAddAccount: c2,
-      onSubmitMany: l
+      open,
+      mode,
+      editing,
+      accountSetupRequested,
+      sites,
+      proxies,
+      onClose,
+      onSubmit,
+      onSubmitAndAddAccount,
+      onSubmitMany
     }) {
-      let [d, f2] = (0, scope.G.useState)((0, scope.Sn)()), [p, m] = (0, scope.G.useState)(false), [h, g] = (0, scope.G.useState)(false), [_, v2] = (0, scope.G.useState)(``), [y, b] = (0, scope.G.useState)(null), [x, S] = (0, scope.G.useState)(null), [C2, T] = (0, scope.G.useState)(false), E = (0, scope.G.useRef)(``);
+      let [form, setForm] = (0, scope.G.useState)((0, scope.Sn)()), [advanced, setAdvanced] = (0, scope.G.useState)(false), [saving, setSaving] = (0, scope.G.useState)(false), [errorMessage, setErrorMessage] = (0, scope.G.useState)(``), [templateLabel, setTemplateLabel] = (0, scope.G.useState)(null), [probeEvidence, setProbeEvidence] = (0, scope.G.useState)(null), [probingSite, setProbingSite] = (0, scope.G.useState)(false), lastProbedUrlRef = (0, scope.G.useRef)(``);
       (0, scope.G.useEffect)(() => {
-        e && (f2(n ? { ...n } : (0, scope.Sn)()), m(!!n), v2(``), b(null), S(null), T(false), E.current = ``);
-      }, [e, n]);
-      let D = async (e2) => {
-        let t2 = e2.trim();
-        if (t2 && !n && t2 !== E.current) {
-          E.current = t2, T(true);
+        open && (setForm(editing ? { ...editing } : (0, scope.Sn)()), setAdvanced(!!editing), setErrorMessage(``), setTemplateLabel(null), setProbeEvidence(null), setProbingSite(false), lastProbedUrlRef.current = ``);
+      }, [open, editing]);
+      let probeSite = async (loginUrl) => {
+        let trimmedLoginUrl = loginUrl.trim();
+        if (trimmedLoginUrl && !editing && trimmedLoginUrl !== lastProbedUrlRef.current) {
+          lastProbedUrlRef.current = trimmedLoginUrl, setProbingSite(true);
           try {
-            let e3 = await (0, scope.H)({ type: `PROBE_SITE`, url: t2 }), n2 = e3.ok ? e3.feature?.probe : void 0;
-            if (!n2 || !n2.preset) {
-              S(null);
+            let probeResponse = await (0, scope.H)({ type: `PROBE_SITE`, url: trimmedLoginUrl }), siteProbe = probeResponse.ok ? probeResponse.feature?.probe : void 0;
+            if (!siteProbe || !siteProbe.preset) {
+              setProbeEvidence(null);
               return;
             }
-            b(n2.templateLabel ?? null), S(n2.evidence);
-            let r2 = (0, scope._n)(
-              t2,
-              (n2.templateId ? scope.dn.find((e4) => e4.id === n2.templateId) : void 0) ?? (0, scope.vn)(t2)
+            setTemplateLabel(siteProbe.templateLabel ?? null), setProbeEvidence(siteProbe.evidence);
+            let normalizedLoginUrl = (0, scope._n)(
+              trimmedLoginUrl,
+              (siteProbe.templateId ? scope.dn.find((siteTemplate) => siteTemplate.id === siteProbe.templateId) : void 0) ?? (0, scope.vn)(trimmedLoginUrl)
             );
-            f2((e4) => ({ ...e4, ...n2.preset, name: e4.name, loginUrl: r2 }));
+            setForm((previousForm) => ({
+              ...previousForm,
+              ...siteProbe.preset,
+              name: previousForm.name,
+              loginUrl: normalizedLoginUrl
+            }));
           } finally {
-            T(false);
+            setProbingSite(false);
           }
         }
-      }, O = d.loginUrl.trim().length > 0, k = (e2) => {
-        let t2 = { ...d, ...e2 };
-        if (!n && e2.loginUrl !== void 0 && !y) {
-          let n2 = (0, scope.vn)(e2.loginUrl);
-          if (n2) {
-            let r2 = (0, scope._n)(e2.loginUrl, n2);
-            b(n2.label), f2({ ...t2, ...n2.preset, name: t2.name, loginUrl: r2 });
+      }, hasLoginUrl = form.loginUrl.trim().length > 0, updateForm = (patch) => {
+        let updatedForm = { ...form, ...patch };
+        if (!editing && patch.loginUrl !== void 0 && !templateLabel) {
+          let siteTemplate = (0, scope.vn)(patch.loginUrl);
+          if (siteTemplate) {
+            let normalizedLoginUrl = (0, scope._n)(patch.loginUrl, siteTemplate);
+            setTemplateLabel(siteTemplate.label), setForm({
+              ...updatedForm,
+              ...siteTemplate.preset,
+              name: updatedForm.name,
+              loginUrl: normalizedLoginUrl
+            });
             return;
           }
         }
-        f2(t2);
-      }, j = (e2) => f2({ ...d, checkin: { ...d.checkin ?? { method: `auto` }, ...e2 } });
-      async function M(e2 = false) {
-        if (!(!O || h || C2)) {
-          g(true), v2(``);
+        setForm(updatedForm);
+      }, updateCheckin = (checkinPatch) => setForm({
+        ...form,
+        checkin: { ...form.checkin ?? { method: `auto` }, ...checkinPatch }
+      });
+      async function M(addAccountAfterSave = false) {
+        if (!(!hasLoginUrl || saving || probingSite)) {
+          setSaving(true), setErrorMessage(``);
           try {
-            let t2 = { ...d, name: d.name.trim() || (0, scope.Lt)(d.loginUrl) };
-            e2 && c2 ? await c2(t2) : await s(t2), o();
-          } catch (e3) {
-            v2(e3 instanceof Error ? e3.message : `站点保存失败`);
+            let siteInput = { ...form, name: form.name.trim() || (0, scope.Lt)(form.loginUrl) };
+            addAccountAfterSave && onSubmitAndAddAccount ? await onSubmitAndAddAccount(siteInput) : await onSubmit(siteInput), onClose();
+          } catch (error) {
+            setErrorMessage(error instanceof Error ? error.message : `站点保存失败`);
           } finally {
-            g(false);
+            setSaving(false);
           }
         }
       }
-      async function N(e2, t2) {
-        if (!(e2.length === 0 || h)) {
-          g(true), v2(``);
+      async function N(siteInputs, options) {
+        if (!(siteInputs.length === 0 || saving)) {
+          setSaving(true), setErrorMessage(``);
           try {
-            if (!l) throw Error(`批量书签导入不可用`);
-            await l(e2, t2), o();
-          } catch (e3) {
-            v2(e3 instanceof Error ? e3.message : `书签导入失败`);
+            if (!onSubmitMany) throw Error(`批量书签导入不可用`);
+            await onSubmitMany(siteInputs, options), onClose();
+          } catch (error) {
+            setErrorMessage(error instanceof Error ? error.message : `书签导入失败`);
           } finally {
-            g(false);
+            setSaving(false);
           }
         }
       }
       return (0, scope.W.jsx)(scope.uo, {
-        open: e,
-        title: n ? `编辑站点` : t === `import` ? `从书签导入站点` : r ? `先添加所属站点` : `添加站点`,
-        onClose: () => !h && o(),
-        wide: !n && t === `import`,
+        open,
+        title: editing ? `编辑站点` : mode === `import` ? `从书签导入站点` : accountSetupRequested ? `先添加所属站点` : `添加站点`,
+        onClose: () => !saving && onClose(),
+        wide: !editing && mode === `import`,
         children: (0, scope.W.jsx)(`div`, {
           className: `space-y-4`,
-          children: !n && t === `import` ? (0, scope.W.jsxs)(scope.W.Fragment, {
+          children: !editing && mode === `import` ? (0, scope.W.jsxs)(scope.W.Fragment, {
             children: [
-              (0, scope.W.jsx)(scope.Oo, { sites: i, disabled: h, onImport: N }),
-              _ && (0, scope.W.jsx)(`p`, {
+              (0, scope.W.jsx)(scope.Oo, { sites, disabled: saving, onImport: N }),
+              errorMessage && (0, scope.W.jsx)(`p`, {
                 role: `alert`,
                 className: `text-xs text-rose-600 dark:text-rose-400`,
-                children: _
+                children: errorMessage
               })
             ]
           }) : (0, scope.W.jsxs)(scope.W.Fragment, {
             children: [
-              r && !n && (0, scope.W.jsx)(`div`, {
+              accountSetupRequested && !editing && (0, scope.W.jsx)(`div`, {
                 className: `rounded-lg border border-brand-500/15 bg-brand-500/[0.06] px-3 py-2 text-xs leading-relaxed text-ink-800/70 dark:border-brand-400/15 dark:bg-brand-400/[0.08] dark:text-ink-100/65`,
                 children: `添加账号需要先选择所属站点。保存这个站点后，将继续填写账号信息。`
               }),
               (0, scope.W.jsx)(scope.Bo, {
-                form: d,
-                proxies: a,
-                onChange: k,
-                onUrlSettled: (e2) => void D(e2)
+                form,
+                proxies,
+                onChange: updateForm,
+                onUrlSettled: (loginUrl) => void probeSite(loginUrl)
               }),
-              C2 && (0, scope.W.jsxs)(`div`, {
+              probingSite && (0, scope.W.jsxs)(`div`, {
                 className: `flex items-center gap-2 rounded-lg bg-ink-100/70 px-3 py-2 text-[11px] text-ink-800/60 dark:bg-white/8 dark:text-ink-100/50`,
                 children: [
                   (0, scope.W.jsx)(scope.u, {
@@ -12389,45 +12573,48 @@ var appRuntime3 = createUiModuleRuntime({
                   (0, scope.W.jsx)(`span`, { children: `正在识别站点系统…` })
                 ]
               }),
-              !C2 && y && (0, scope.W.jsxs)(`div`, {
+              !probingSite && templateLabel && (0, scope.W.jsxs)(`div`, {
                 className: `flex items-start gap-2 rounded-lg bg-brand-500/8 px-3 py-2 text-[11px] text-brand-700 dark:text-brand-300`,
                 children: [
                   (0, scope.W.jsx)(scope.A, { className: `mt-px size-3.5 shrink-0` }),
                   (0, scope.W.jsxs)(`span`, {
                     children: [
                       `已识别为 `,
-                      (0, scope.W.jsx)(`strong`, { className: `font-medium`, children: y }),
+                      (0, scope.W.jsx)(`strong`, {
+                        className: `font-medium`,
+                        children: templateLabel
+                      }),
                       `， 已自动填好本站适配设置。自动识别与学习流程回放可在下方独立选择。`,
-                      x && (0, scope.W.jsxs)(`span`, {
+                      probeEvidence && (0, scope.W.jsxs)(`span`, {
                         className: `mt-0.5 block opacity-60`,
-                        children: [`依据：`, x]
+                        children: [`依据：`, probeEvidence]
                       })
                     ]
                   })
                 ]
               }),
-              (0, scope.W.jsx)(scope.Ro, { form: d, onChange: k }),
-              (0, scope.W.jsx)(scope.Mo, { form: d, onChange: j }),
+              (0, scope.W.jsx)(scope.Ro, { form, onChange: updateForm }),
+              (0, scope.W.jsx)(scope.Mo, { form, onChange: updateCheckin }),
               (0, scope.W.jsx)(scope.zo, {
-                form: d,
-                advanced: p,
-                onToggle: () => m(!p),
-                onChange: k
+                form,
+                advanced,
+                onToggle: () => setAdvanced(!advanced),
+                onChange: updateForm
               }),
-              _ && (0, scope.W.jsx)(`p`, {
+              errorMessage && (0, scope.W.jsx)(`p`, {
                 role: `alert`,
                 className: `text-xs text-rose-600 dark:text-rose-400`,
-                children: _
+                children: errorMessage
               }),
-              n ? (0, scope.W.jsxs)(scope.w.button, {
+              editing ? (0, scope.W.jsxs)(scope.w.button, {
                 whileTap: { scale: 0.98 },
                 type: `button`,
-                disabled: !O || h,
+                disabled: !hasLoginUrl || saving,
                 onClick: () => void M(),
                 className: `${scope.fo} inline-flex items-center justify-center gap-1.5`,
                 children: [
-                  h ? (0, scope.W.jsx)(scope.u, { className: `size-4 animate-spin` }) : (0, scope.W.jsx)(scope.pt, { className: `size-4` }),
-                  h ? `保存中...` : `保存修改`
+                  saving ? (0, scope.W.jsx)(scope.u, { className: `size-4 animate-spin` }) : (0, scope.W.jsx)(scope.pt, { className: `size-4` }),
+                  saving ? `保存中...` : `保存修改`
                 ]
               }) : (0, scope.W.jsxs)(`div`, {
                 className: `grid gap-2 sm:grid-cols-2`,
@@ -12435,7 +12622,7 @@ var appRuntime3 = createUiModuleRuntime({
                   (0, scope.W.jsxs)(scope.w.button, {
                     whileTap: { scale: 0.98 },
                     type: `button`,
-                    disabled: !O || h || C2,
+                    disabled: !hasLoginUrl || saving || probingSite,
                     onClick: () => void M(),
                     className: `inline-flex items-center justify-center gap-1.5 rounded-xl bg-ink-50 px-4 py-2.5 text-sm font-medium text-ink-800 ring-1 ring-black/5 transition-colors hover:bg-ink-100 disabled:opacity-40 dark:bg-white/5 dark:text-ink-100 dark:ring-white/10 dark:hover:bg-white/10`,
                     children: [
@@ -12446,12 +12633,12 @@ var appRuntime3 = createUiModuleRuntime({
                   (0, scope.W.jsxs)(scope.w.button, {
                     whileTap: { scale: 0.98 },
                     type: `button`,
-                    disabled: !O || h || C2,
+                    disabled: !hasLoginUrl || saving || probingSite,
                     onClick: () => void M(true),
                     className: `${scope.fo} inline-flex items-center justify-center gap-1.5`,
                     children: [
-                      h ? (0, scope.W.jsx)(scope.u, { className: `size-4 animate-spin` }) : (0, scope.W.jsx)(scope.Dt, { className: `size-4` }),
-                      h ? `保存中...` : r ? `保存并继续` : `保存并添加账号`
+                      saving ? (0, scope.W.jsx)(scope.u, { className: `size-4 animate-spin` }) : (0, scope.W.jsx)(scope.Dt, { className: `size-4` }),
+                      saving ? `保存中...` : accountSetupRequested ? `保存并继续` : `保存并添加账号`
                     ]
                   })
                 ]
@@ -12461,46 +12648,53 @@ var appRuntime3 = createUiModuleRuntime({
         })
       });
     };
-    scope.Vl = function Vl({ value: e, onChange: t, accountSortMode: n, onAccountSortChange: r }) {
-      let i = (0, scope.G.useId)(), a = (0, scope.G.useRef)(null), o = (0, scope.G.useRef)(null), [s, c2] = (0, scope.G.useState)(false), [l, u] = (0, scope.G.useState)(0);
+    scope.Vl = function Vl({
+      value: siteSortMode,
+      onChange: onSiteSortChange,
+      accountSortMode,
+      onAccountSortChange
+    }) {
+      let sortMenuId = (0, scope.G.useId)(), sortMenuRef = (0, scope.G.useRef)(null), sortButtonRef = (0, scope.G.useRef)(null), [sortMenuOpen, setSortMenuOpen] = (0, scope.G.useState)(false), [menuRightOffset, setMenuRightOffset] = (0, scope.G.useState)(0);
       return (0, scope.G.useEffect)(() => {
-        if (!s) return;
-        let e2 = (e3) => {
-          e3.target instanceof Node && !a.current?.contains(e3.target) && c2(false);
-        }, t2 = (e3) => {
-          e3.key === `Escape` && (c2(false), o.current?.focus());
-        }, n2 = () => c2(false);
-        return document.addEventListener(`pointerdown`, e2), document.addEventListener(`focusin`, e2), document.addEventListener(`keydown`, t2), window.addEventListener(`resize`, n2), () => {
-          document.removeEventListener(`pointerdown`, e2), document.removeEventListener(`focusin`, e2), document.removeEventListener(`keydown`, t2), window.removeEventListener(`resize`, n2);
+        if (!sortMenuOpen) return;
+        let handleOutsideInteraction = (event) => {
+          event.target instanceof Node && !sortMenuRef.current?.contains(event.target) && setSortMenuOpen(false);
+        }, handleEscape = (event) => {
+          event.key === `Escape` && (setSortMenuOpen(false), sortButtonRef.current?.focus());
+        }, closeMenu = () => setSortMenuOpen(false);
+        return document.addEventListener(`pointerdown`, handleOutsideInteraction), document.addEventListener(`focusin`, handleOutsideInteraction), document.addEventListener(`keydown`, handleEscape), window.addEventListener(`resize`, closeMenu), () => {
+          document.removeEventListener(`pointerdown`, handleOutsideInteraction), document.removeEventListener(`focusin`, handleOutsideInteraction), document.removeEventListener(`keydown`, handleEscape), window.removeEventListener(`resize`, closeMenu);
         };
-      }, [s]), (0, scope.W.jsxs)(`div`, {
-        ref: a,
+      }, [sortMenuOpen]), (0, scope.W.jsxs)(`div`, {
+        ref: sortMenuRef,
         className: `relative shrink-0`,
         children: [
           (0, scope.W.jsx)(scope.w.button, {
-            ref: o,
+            ref: sortButtonRef,
             type: `button`,
             "aria-label": `排序设置`,
-            "aria-expanded": s,
-            "aria-controls": s ? i : void 0,
-            title: `排序设置 · 站点：${scope.Bl.find((t2) => t2.value === e)?.name ?? `已微调`}`,
+            "aria-expanded": sortMenuOpen,
+            "aria-controls": sortMenuOpen ? sortMenuId : void 0,
+            title: `排序设置 · 站点：${scope.Bl.find((sortOption) => sortOption.value === siteSortMode)?.name ?? `已微调`}`,
             onClick: () => {
-              let e2 = o.current?.getBoundingClientRect().right ?? 0;
-              u(Math.min(0, e2 - Math.min(224, window.innerWidth - 16) - 8)), c2((e3) => !e3);
+              let buttonRight = sortButtonRef.current?.getBoundingClientRect().right ?? 0;
+              setMenuRightOffset(
+                Math.min(0, buttonRight - Math.min(224, window.innerWidth - 16) - 8)
+              ), setSortMenuOpen((wasOpen) => !wasOpen);
             },
             whileTap: { scale: 0.94 },
             className: (0, scope.R)(
               `grid size-8 place-items-center rounded-md border shadow-sm outline-none transition-colors focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2 motion-reduce:transition-none dark:focus-visible:ring-offset-slate-950`,
-              s ? `border-blue-600 bg-blue-600 text-white dark:border-blue-500 dark:bg-blue-500` : `border-slate-200 bg-white text-slate-500 hover:border-blue-300 hover:text-blue-600 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-400 dark:hover:text-blue-300`
+              sortMenuOpen ? `border-blue-600 bg-blue-600 text-white dark:border-blue-500 dark:bg-blue-500` : `border-slate-200 bg-white text-slate-500 hover:border-blue-300 hover:text-blue-600 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-400 dark:hover:text-blue-300`
             ),
             children: (0, scope.W.jsx)(scope.De, { className: `size-4`, "aria-hidden": `true` })
           }),
-          s && (0, scope.W.jsxs)(scope.w.div, {
-            id: i,
+          sortMenuOpen && (0, scope.W.jsxs)(scope.w.div, {
+            id: sortMenuId,
             initial: { opacity: 0, y: -4 },
             animate: { opacity: 1, y: 0 },
             transition: { duration: 0.16 },
-            style: { right: l },
+            style: { right: menuRightOffset },
             className: `absolute top-full z-50 mt-2 w-56 max-w-[calc(100vw-16px)] rounded-xl border border-slate-200 bg-white p-3 shadow-lg shadow-slate-900/10 dark:border-slate-700 dark:bg-slate-900 dark:shadow-black/30`,
             children: [
               (0, scope.W.jsxs)(`div`, {
@@ -12514,42 +12708,45 @@ var appRuntime3 = createUiModuleRuntime({
                   (0, scope.W.jsx)(`div`, {
                     className: `isolate flex rounded-lg bg-slate-100 p-1 dark:bg-slate-950`,
                     children: scope.Bl.map(
-                      (n2) => (0, scope.W.jsxs)(
+                      (sortOption) => (0, scope.W.jsxs)(
                         scope.w.button,
                         {
                           type: `button`,
-                          "aria-label": n2.name,
-                          "aria-pressed": e === n2.value,
-                          title: n2.hint,
-                          onClick: () => t(n2.value),
+                          "aria-label": sortOption.name,
+                          "aria-pressed": siteSortMode === sortOption.value,
+                          title: sortOption.hint,
+                          onClick: () => onSiteSortChange(sortOption.value),
                           whileTap: { scale: 0.96 },
                           className: (0, scope.R)(
                             `relative flex-1 whitespace-nowrap rounded-md px-2 py-1.5 text-[11px] font-semibold outline-none transition-colors focus-visible:ring-2 focus-visible:ring-blue-500 motion-reduce:transition-none`,
-                            e === n2.value ? `text-white` : `text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100`
+                            siteSortMode === sortOption.value ? `text-white` : `text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100`
                           ),
                           children: [
-                            e === n2.value && (0, scope.W.jsx)(scope.w.span, {
-                              layoutId: `${i}-selection`,
+                            siteSortMode === sortOption.value && (0, scope.W.jsx)(scope.w.span, {
+                              layoutId: `${sortMenuId}-selection`,
                               className: `absolute inset-0 -z-10 rounded-md bg-blue-600 shadow-sm dark:bg-blue-500`,
                               transition: { type: `spring`, stiffness: 430, damping: 34 },
                               "aria-hidden": `true`
                             }),
-                            n2.label
+                            sortOption.label
                           ]
                         },
-                        n2.value
+                        sortOption.value
                       )
                     )
                   }),
                   (0, scope.W.jsx)(`p`, {
                     className: `mt-2 text-[10px] leading-relaxed text-slate-500 dark:text-slate-400`,
-                    children: e === `manual` ? `当前是手动微调后的顺序（可继续用卡片箭头调整）· 选字母排序可恢复` : `中文按拼音，1、2、10 按数值 · 卡片箭头可随时微调`
+                    children: siteSortMode === `manual` ? `当前是手动微调后的顺序（可继续用卡片箭头调整）· 选字母排序可恢复` : `中文按拼音，1、2、10 按数值 · 卡片箭头可随时微调`
                   })
                 ]
               }),
               (0, scope.W.jsx)(`div`, {
                 className: `mt-3 border-t border-slate-100 pt-3 dark:border-slate-800`,
-                children: (0, scope.W.jsx)(scope.zl, { value: n, onChange: r })
+                children: (0, scope.W.jsx)(scope.zl, {
+                  value: accountSortMode,
+                  onChange: onAccountSortChange
+                })
               })
             ]
           })
@@ -12557,92 +12754,96 @@ var appRuntime3 = createUiModuleRuntime({
       });
     };
     scope.Wl = function Wl() {
-      let [e, t] = (0, scope.G.useState)(scope.Pl), n = (0, scope.G.useRef)(0);
+      let [siteSortMode, setSiteSortMode] = (0, scope.G.useState)(scope.Pl), storageChangeVersionRef = (0, scope.G.useRef)(0);
       return (0, scope.G.useEffect)(() => {
-        let e2 = false, r = n.current, i = (e3, r2) => {
-          r2 === `local` && `siteSortMode` in e3 && (n.current += 1, t((0, scope.Fl)(e3[scope.Hl].newValue)));
+        let disposed = false, initialChangeVersion = storageChangeVersionRef.current, handleStorageChange = (changes, storageArea) => {
+          storageArea === `local` && `siteSortMode` in changes && (storageChangeVersionRef.current += 1, setSiteSortMode((0, scope.Fl)(changes[scope.Hl].newValue)));
         };
-        return chrome.storage.onChanged.addListener(i), chrome.storage.local.get(scope.Hl).then((i2) => {
-          !e2 && n.current === r && t((0, scope.Fl)(i2[scope.Hl]));
+        return chrome.storage.onChanged.addListener(handleStorageChange), chrome.storage.local.get(scope.Hl).then((storedValues) => {
+          !disposed && storageChangeVersionRef.current === initialChangeVersion && setSiteSortMode((0, scope.Fl)(storedValues[scope.Hl]));
         }).catch(() => {
         }), () => {
-          e2 = true, chrome.storage.onChanged.removeListener(i);
+          disposed = true, chrome.storage.onChanged.removeListener(handleStorageChange);
         };
       }, []), [
-        e,
-        (0, scope.G.useCallback)((e2) => {
-          let r = (0, scope.Fl)(e2);
-          n.current += 1, t(r);
-          let i = scope.Ul.then(() => chrome.storage.local.set({ [scope.Hl]: r }));
-          return scope.Ul = i.catch(() => {
-          }), i;
+        siteSortMode,
+        (0, scope.G.useCallback)((requestedSortMode) => {
+          let nextSortMode = (0, scope.Fl)(requestedSortMode);
+          storageChangeVersionRef.current += 1, setSiteSortMode(nextSortMode);
+          let savePromise = scope.Ul.then(
+            () => chrome.storage.local.set({ [scope.Hl]: nextSortMode })
+          );
+          return scope.Ul = savePromise.catch(() => {
+          }), savePromise;
         }, [])
       ];
     };
     scope.ql = function ql() {
-      let [e, t] = (0, scope.G.useState)(scope.Qs), n = (0, scope.G.useRef)(0);
+      let [accountSortMode, setAccountSortMode] = (0, scope.G.useState)(scope.Qs), storageChangeVersionRef = (0, scope.G.useRef)(0);
       return (0, scope.G.useEffect)(() => {
-        let e2 = false, r = n.current, i = (e3, r2) => {
-          r2 === `local` && `accountSortMode` in e3 && (n.current += 1, t((0, scope.$s)(e3[scope.Gl].newValue)));
+        let disposed = false, initialChangeVersion = storageChangeVersionRef.current, handleStorageChange = (changes, storageArea) => {
+          storageArea === `local` && `accountSortMode` in changes && (storageChangeVersionRef.current += 1, setAccountSortMode((0, scope.$s)(changes[scope.Gl].newValue)));
         };
-        return chrome.storage.onChanged.addListener(i), chrome.storage.local.get(scope.Gl).then((i2) => {
-          !e2 && n.current === r && t((0, scope.$s)(i2[scope.Gl]));
+        return chrome.storage.onChanged.addListener(handleStorageChange), chrome.storage.local.get(scope.Gl).then((storedValues) => {
+          !disposed && storageChangeVersionRef.current === initialChangeVersion && setAccountSortMode((0, scope.$s)(storedValues[scope.Gl]));
         }).catch(() => {
         }), () => {
-          e2 = true, chrome.storage.onChanged.removeListener(i);
+          disposed = true, chrome.storage.onChanged.removeListener(handleStorageChange);
         };
       }, []), [
-        e,
-        (0, scope.G.useCallback)((e2) => {
-          let r = (0, scope.$s)(e2);
-          n.current += 1, t(r);
-          let i = scope.Kl.then(() => chrome.storage.local.set({ [scope.Gl]: r }));
-          return scope.Kl = i.catch(() => {
-          }), i;
+        accountSortMode,
+        (0, scope.G.useCallback)((requestedSortMode) => {
+          let nextSortMode = (0, scope.$s)(requestedSortMode);
+          storageChangeVersionRef.current += 1, setAccountSortMode(nextSortMode);
+          let savePromise = scope.Kl.then(
+            () => chrome.storage.local.set({ [scope.Gl]: nextSortMode })
+          );
+          return scope.Kl = savePromise.catch(() => {
+          }), savePromise;
         }, [])
       ];
     };
     scope.Jl = function Jl({
-      icon: e,
-      label: t,
-      onClick: n,
-      primary: r,
-      accent: i,
-      danger: a,
-      compact: o,
-      disabled: s
+      icon,
+      label,
+      onClick,
+      primary,
+      accent,
+      danger,
+      compact,
+      disabled
     }) {
       return (0, scope.W.jsxs)(scope.w.button, {
-        whileHover: { scale: s ? 1 : 1.04, y: s ? 0 : -1 },
-        whileTap: { scale: s ? 1 : 0.97 },
+        whileHover: { scale: disabled ? 1 : 1.04, y: disabled ? 0 : -1 },
+        whileTap: { scale: disabled ? 1 : 0.97 },
         type: `button`,
-        onClick: n,
-        disabled: s,
-        title: t,
-        "aria-label": t,
+        onClick,
+        disabled,
+        title: label,
+        "aria-label": label,
         className: (0, scope.R)(
           `action-btn inline-flex h-9 items-center gap-1.5 rounded-lg text-xs font-semibold transition-colors disabled:opacity-40`,
-          o ? `w-9 justify-center px-0` : `px-3`,
-          r && `action-btn-primary bg-mint-600 text-white shadow-lg shadow-mint-600/20 hover:bg-mint-700`,
-          i && `action-btn-accent bg-coral-500 text-white shadow-lg shadow-coral-500/20 hover:bg-coral-600`,
-          a && `action-btn-danger bg-rose-500 text-white shadow-lg shadow-rose-500/20 hover:bg-rose-600`,
-          !r && !i && !a && `bg-white text-ink-800 ring-1 ring-black/5 hover:bg-sun-100 dark:bg-white/5 dark:text-ink-100 dark:ring-white/10 dark:hover:bg-white/10`
+          compact ? `w-9 justify-center px-0` : `px-3`,
+          primary && `action-btn-primary bg-mint-600 text-white shadow-lg shadow-mint-600/20 hover:bg-mint-700`,
+          accent && `action-btn-accent bg-coral-500 text-white shadow-lg shadow-coral-500/20 hover:bg-coral-600`,
+          danger && `action-btn-danger bg-rose-500 text-white shadow-lg shadow-rose-500/20 hover:bg-rose-600`,
+          !primary && !accent && !danger && `bg-white text-ink-800 ring-1 ring-black/5 hover:bg-sun-100 dark:bg-white/5 dark:text-ink-100 dark:ring-white/10 dark:hover:bg-white/10`
         ),
         children: [
           (0, scope.W.jsx)(`span`, { className: `action-btn-energy`, "aria-hidden": `true` }),
           (0, scope.W.jsx)(`span`, {
             className: `action-btn-icon`,
             "aria-hidden": `true`,
-            children: e
+            children: icon
           }),
           (0, scope.W.jsx)(`span`, {
-            className: (0, scope.R)(`action-label relative z-[2]`, o && `sr-only`),
-            children: t
+            className: (0, scope.R)(`action-label relative z-[2]`, compact && `sr-only`),
+            children: label
           })
         ]
       });
     };
-    scope.Yl = function Yl({ onAdd: e, onImport: t }) {
+    scope.Yl = function Yl({ onAdd, onImport }) {
       return (0, scope.W.jsxs)(scope.w.div, {
         initial: { opacity: 0, y: 12 },
         animate: { opacity: 1, y: 0 },
@@ -12660,7 +12861,7 @@ var appRuntime3 = createUiModuleRuntime({
                 whileHover: { scale: 1.04 },
                 whileTap: { scale: 0.97 },
                 type: `button`,
-                onClick: e,
+                onClick: onAdd,
                 className: `inline-flex items-center gap-1.5 rounded-lg bg-brand-500 px-4 py-2 text-xs font-medium text-white shadow-lg shadow-brand-500/25`,
                 children: [(0, scope.W.jsx)(scope.yt, { className: `size-4` }), `添加第一个站点`]
               }),
@@ -12668,7 +12869,7 @@ var appRuntime3 = createUiModuleRuntime({
                 whileHover: { scale: 1.04 },
                 whileTap: { scale: 0.97 },
                 type: `button`,
-                onClick: t,
+                onClick: onImport,
                 className: `inline-flex items-center gap-1.5 rounded-lg bg-white px-4 py-2 text-xs font-medium text-ink-800 ring-1 ring-black/10 hover:bg-ink-50 dark:bg-white/5 dark:text-ink-100 dark:ring-white/10 dark:hover:bg-white/10`,
                 children: [(0, scope.W.jsx)(scope.Ue, { className: `size-4` }), `从书签导入`]
               })
@@ -13395,7 +13596,7 @@ var appRuntime3 = createUiModuleRuntime({
               selectors: [`#email + *, input#email`],
               endpoint: {
                 path: `/api/v1/auth/me`,
-                match: (e) => (0, scope.Vt)(e) && typeof e.code == `string`
+                match: (response) => (0, scope.Vt)(response) && typeof response.code == `string`
               }
             },
             preset: {
@@ -13434,7 +13635,7 @@ var appRuntime3 = createUiModuleRuntime({
               selectors: [`.semi-modal-close`, `.semi-button`, `#username`],
               endpoint: {
                 path: `/api/user/self`,
-                match: (e) => (0, scope.Vt)(e) && e.success === false
+                match: (response) => (0, scope.Vt)(response) && response.success === false
               }
             },
             preset: {
@@ -13475,7 +13676,9 @@ var appRuntime3 = createUiModuleRuntime({
         break;
       }
       case 31: {
-        scope.li = new Set((scope.J.fingerprints.hostnames ?? []).map((e) => e.toLowerCase()));
+        scope.li = new Set(
+          (scope.J.fingerprints.hostnames ?? []).map((hostname) => hostname.toLowerCase())
+        );
         break;
       }
       case 32: {
@@ -13578,22 +13781,33 @@ var appRuntime3 = createUiModuleRuntime({
   storeProperties: {
     store_Li_moveSite(scope) {
       return {
-        async moveSite(e, t, n) {
+        async moveSite(siteId, direction, orderedIds) {
           return (0, scope.X)(async () => {
-            let r = await scope.z.get(scope.M.sites, []), i = scope.pn.filter((e2) => !r.some((t2) => t2.id === e2.id)), a = [...r, ...i], o;
-            if (n?.length) {
-              let e2 = /* @__PURE__ */ new Map();
-              for (let [t2, r2] of n.entries()) e2.has(r2) || e2.set(r2, t2);
-              o = a.map((t2, r2) => ({ site: t2, key: e2.get(t2.id) ?? n.length + r2 })).sort((e3, t2) => e3.key - t2.key).map(({ site: e3 }) => e3);
+            let savedSites = await scope.z.get(scope.M.sites, []), unsavedBuiltinSites = scope.pn.filter(
+              (builtinSite) => !savedSites.some((savedSite) => savedSite.id === builtinSite.id)
+            ), sites = [...savedSites, ...unsavedBuiltinSites], orderedSites;
+            if (orderedIds?.length) {
+              let orderBySiteId = /* @__PURE__ */ new Map();
+              for (let [orderIndex, orderedSiteId] of orderedIds.entries())
+                orderBySiteId.has(orderedSiteId) || orderBySiteId.set(orderedSiteId, orderIndex);
+              orderedSites = sites.map((site, siteIndex) => ({
+                site,
+                key: orderBySiteId.get(site.id) ?? orderedIds.length + siteIndex
+              })).sort((leftEntry, rightEntry) => leftEntry.key - rightEntry.key).map(({ site }) => site);
             } else {
-              o = a.map((e2, t2) => ({ ...e2, sortOrder: e2.sortOrder ?? t2 })).sort((e2, t2) => e2.sortOrder - t2.sortOrder || e2.name.localeCompare(t2.name));
-              let n2 = o.findIndex((t2) => t2.id === e), r2 = t === `up` ? n2 - 1 : n2 + 1;
-              if (n2 < 0 || r2 < 0 || r2 >= o.length) return;
-              [o[n2], o[r2]] = [o[r2], o[n2]];
+              orderedSites = sites.map((site, siteIndex2) => ({ ...site, sortOrder: site.sortOrder ?? siteIndex2 })).sort(
+                (leftSite, rightSite) => leftSite.sortOrder - rightSite.sortOrder || leftSite.name.localeCompare(rightSite.name)
+              );
+              let siteIndex = orderedSites.findIndex((site) => site.id === siteId), targetIndex = direction === `up` ? siteIndex - 1 : siteIndex + 1;
+              if (siteIndex < 0 || targetIndex < 0 || targetIndex >= orderedSites.length) return;
+              [orderedSites[siteIndex], orderedSites[targetIndex]] = [
+                orderedSites[targetIndex],
+                orderedSites[siteIndex]
+              ];
             }
             await scope.z.set(
               scope.M.sites,
-              o.map((e2, t2) => ({ ...e2, sortOrder: t2 }))
+              orderedSites.map((site, sortOrder) => ({ ...site, sortOrder }))
             );
           });
         }
@@ -13601,94 +13815,106 @@ var appRuntime3 = createUiModuleRuntime({
     },
     store_Li_addSite(scope) {
       return {
-        addSite(e) {
+        addSite(siteInput) {
           return (0, scope.X)(async () => {
-            (0, scope.or)(e);
-            let [t, n] = await Promise.all([
+            (0, scope.or)(siteInput);
+            let [savedSites, proxies] = await Promise.all([
               scope.z.get(scope.M.sites, []),
               scope.z.get(scope.M.proxies, [])
             ]);
-            (0, scope.Fi)(e.proxyId, (0, scope.Ni)(n)), await scope.z.set(scope.M.sites, t.concat({ ...e, id: (0, scope.Ft)(`site`) }));
+            (0, scope.Fi)(siteInput.proxyId, (0, scope.Ni)(proxies)), await scope.z.set(
+              scope.M.sites,
+              savedSites.concat({ ...siteInput, id: (0, scope.Ft)(`site`) })
+            );
           });
         }
       };
     },
     store_Li_addSites(scope) {
       return {
-        addSites(e, t, n = false) {
+        addSites(siteInputs, knownLoginUrls, preserveDuplicates = false) {
           return (0, scope.X)(async () => {
-            e.forEach(scope.or);
-            let [r, i] = await Promise.all([
+            siteInputs.forEach(scope.or);
+            let [savedSites, proxies] = await Promise.all([
               scope.z.get(scope.M.sites, []),
               scope.z.get(scope.M.proxies, [])
-            ]), a = (0, scope.Ni)(i), o = new Set(t);
-            r.forEach((e2) => o.add(e2.loginUrl.trim()));
-            let s = [];
-            for (let t2 of e) {
-              let e2 = t2.loginUrl.trim();
-              !e2 || !n && o.has(e2) || t2.proxyId && !a.has(t2.proxyId) || (o.add(e2), s.push({ ...t2, id: (0, scope.Ft)(`site`) }));
+            ]), availableProxyIds = (0, scope.Ni)(proxies), existingLoginUrls = new Set(knownLoginUrls);
+            savedSites.forEach((site) => existingLoginUrls.add(site.loginUrl.trim()));
+            let addedSites = [];
+            for (let siteInput of siteInputs) {
+              let loginUrl = siteInput.loginUrl.trim();
+              !loginUrl || !preserveDuplicates && existingLoginUrls.has(loginUrl) || siteInput.proxyId && !availableProxyIds.has(siteInput.proxyId) || (existingLoginUrls.add(loginUrl), addedSites.push({ ...siteInput, id: (0, scope.Ft)(`site`) }));
             }
-            return s.length && await scope.z.set(scope.M.sites, r.concat(s)), s.length;
+            return addedSites.length && await scope.z.set(scope.M.sites, savedSites.concat(addedSites)), addedSites.length;
           });
         }
       };
     },
     store_Li_updateSite(scope) {
       return {
-        updateSite(e, t) {
+        updateSite(siteId, patch) {
           return (0, scope.X)(async () => {
-            let [n, r] = await Promise.all([
+            let [savedSites, proxies] = await Promise.all([
               scope.z.get(scope.M.sites, []),
               scope.z.get(scope.M.proxies, [])
-            ]), i = scope.pn.find((t2) => t2.id === e), a = n.find((t2) => t2.id === e) ?? i;
-            `proxyId` in t && t.proxyId !== a?.proxyId && (0, scope.Fi)(t.proxyId, (0, scope.Ni)(r));
-            let o = false, s = n.map((n2) => {
-              if (n2.id !== e) return n2;
-              o = true;
-              let r2 = { ...n2, ...t, ...i ? { builtin: true } : {} };
-              return (0, scope.or)(r2), r2;
+            ]), builtinSite = scope.pn.find((site) => site.id === siteId), currentSite = savedSites.find((site) => site.id === siteId) ?? builtinSite;
+            `proxyId` in patch && patch.proxyId !== currentSite?.proxyId && (0, scope.Fi)(patch.proxyId, (0, scope.Ni)(proxies));
+            let siteFound = false, updatedSites = savedSites.map((site) => {
+              if (site.id !== siteId) return site;
+              siteFound = true;
+              let updatedSite = { ...site, ...patch, ...builtinSite ? { builtin: true } : {} };
+              return (0, scope.or)(updatedSite), updatedSite;
             });
-            if (!o && i) {
-              let e2 = { ...i, ...t, builtin: true };
-              (0, scope.or)(e2), s.push(e2);
+            if (!siteFound && builtinSite) {
+              let updatedSite = { ...builtinSite, ...patch, builtin: true };
+              (0, scope.or)(updatedSite), updatedSites.push(updatedSite);
             }
-            await scope.z.set(scope.M.sites, s);
+            await scope.z.set(scope.M.sites, updatedSites);
           });
         }
       };
     },
-    store_Ui_addSite(scope, e, t) {
+    store_Ui_addSite(scope, setState, getState) {
       return {
-        async addSite(e2) {
-          await (0, scope.Vi)({ action: `add-site`, input: e2 }), await t().load();
+        async addSite(siteInput) {
+          await (0, scope.Vi)({ action: `add-site`, input: siteInput }), await getState().load();
         }
       };
     },
-    store_Ui_addSites(scope, e, t) {
+    store_Ui_addSites(scope, setState, getState) {
       return {
-        async addSites(e2, n = false) {
-          e2.length !== 0 && (await (0, scope.Vi)({ action: `add-sites`, inputs: e2, preserveDuplicates: n })).added && await t().load();
+        async addSites(siteInputs, preserveDuplicates = false) {
+          siteInputs.length !== 0 && (await (0, scope.Vi)({
+            action: `add-sites`,
+            inputs: siteInputs,
+            preserveDuplicates
+          })).added && await getState().load();
         }
       };
     },
-    store_Ui_updateSite(scope, e, t) {
+    store_Ui_updateSite(scope, setState, getState) {
       return {
-        async updateSite(e2, n) {
-          await (0, scope.Vi)({ action: `update-site`, siteId: e2, patch: n }), await t().load();
+        async updateSite(siteId, patch) {
+          await (0, scope.Vi)({ action: `update-site`, siteId, patch }), await getState().load();
         }
       };
     },
-    store_Ui_moveSite(scope, e, t) {
+    store_Ui_moveSite(scope, setState, getState) {
       return {
-        async moveSite(e2, n, r) {
-          await (0, scope.Vi)({ action: `move-site`, siteId: e2, direction: n, orderedIds: r }), await t().load();
+        async moveSite(siteId, direction, orderedIds) {
+          await (0, scope.Vi)({
+            action: `move-site`,
+            siteId,
+            direction,
+            orderedIds
+          }), await getState().load();
         }
       };
     },
-    store_Ui_removeSite(scope, e, t) {
+    store_Ui_removeSite(scope, setState, getState) {
       return {
-        async removeSite(e2) {
-          await t().removeMany([e2], []);
+        async removeSite(siteId) {
+          await getState().removeMany([siteId], []);
         }
       };
     }
@@ -13711,83 +13937,110 @@ var sharedUiRuntime4 = createUiModuleRuntime({
     }
   },
   register(scope) {
-    scope.fd = function fd({ quotaPerUnit: e, family: t }) {
-      return e && e > 0 ? e : t === `new-api` ? scope.dd : 1;
+    scope.fd = function fd({ quotaPerUnit, family }) {
+      return quotaPerUnit && quotaPerUnit > 0 ? quotaPerUnit : family === `new-api` ? scope.dd : 1;
     };
-    scope.pd = function pd(e, t) {
-      return e / (0, scope.fd)(t);
+    scope.pd = function pd(quota, quotaScale) {
+      return quota / (0, scope.fd)(quotaScale);
     };
-    scope.md = function md(e) {
-      return e.toFixed(2).replace(/\.00$/, ``).replace(/(\.\d)0$/, `$1`);
+    scope.md = function md(amount) {
+      return amount.toFixed(2).replace(/\.00$/, ``).replace(/(\.\d)0$/, `$1`);
     };
-    scope.hd = function hd(e, t, n = `$`) {
-      return n === `积分` ? `积分 ${(0, scope.md)(e)}` : `${n}${(0, scope.pd)(e, t).toFixed(4)}`;
+    scope.hd = function hd(quota, quotaScale, currencySymbol = `$`) {
+      return currencySymbol === `积分` ? `积分 ${(0, scope.md)(quota)}` : `${currencySymbol}${(0, scope.pd)(quota, quotaScale).toFixed(4)}`;
     };
-    scope.gd = function gd(e, t, n = `$`) {
-      return n === `积分` ? `${(0, scope.md)(e)} 积分` : (0, scope.hd)(e, t, n);
+    scope.gd = function gd(quota, quotaScale, currencySymbol = `$`) {
+      return currencySymbol === `积分` ? `${(0, scope.md)(quota)} 积分` : (0, scope.hd)(quota, quotaScale, currencySymbol);
     };
-    scope._d = function _d(e) {
-      let t = 0, n = 0, r = /* @__PURE__ */ new Map();
-      for (let { balance: i2, scale: a2 } of e) {
-        if (!i2 || i2.error) {
-          n += 1;
+    scope._d = function _d(balanceEntries) {
+      let countedBalanceCount = 0, missingBalanceCount = 0, totalsByCurrency = /* @__PURE__ */ new Map();
+      for (let { balance, scale: quotaScale } of balanceEntries) {
+        if (!balance || balance.error) {
+          missingBalanceCount += 1;
           continue;
         }
-        let e2 = i2.symbol ?? `$`, o = e2 === `$` ? `dollar` : e2 === `积分` ? `points` : `yuan`, s = r.get(o);
-        r.set(o, {
-          symbol: s?.symbol ?? e2,
-          amount: (s?.amount ?? 0) + (e2 === `积分` ? i2.quota : (0, scope.pd)(i2.quota, a2)),
-          counted: (s?.counted ?? 0) + 1
-        }), t += 1;
+        let currencySymbol = balance.symbol ?? `$`, currencyKind = currencySymbol === `$` ? `dollar` : currencySymbol === `积分` ? `points` : `yuan`, currencyTotal = totalsByCurrency.get(currencyKind);
+        totalsByCurrency.set(currencyKind, {
+          symbol: currencyTotal?.symbol ?? currencySymbol,
+          amount: (currencyTotal?.amount ?? 0) + (currencySymbol === `积分` ? balance.quota : (0, scope.pd)(balance.quota, quotaScale)),
+          counted: (currencyTotal?.counted ?? 0) + 1
+        }), countedBalanceCount += 1;
       }
-      let i = (e2) => e2 === `$` ? 0 : e2 === `积分` ? 2 : 1, a = [...r.values()].sort((e2, t2) => i(e2.symbol) - i(t2.symbol));
-      return { dollars: r.get(`dollar`)?.amount ?? 0, counted: t, missing: n, currencies: a };
+      let getCurrencySortOrder = (currencySymbol) => currencySymbol === `$` ? 0 : currencySymbol === `积分` ? 2 : 1, currencyTotals = [...totalsByCurrency.values()].sort(
+        (leftCurrency, rightCurrency) => getCurrencySortOrder(leftCurrency.symbol) - getCurrencySortOrder(rightCurrency.symbol)
+      );
+      return {
+        dollars: totalsByCurrency.get(`dollar`)?.amount ?? 0,
+        counted: countedBalanceCount,
+        missing: missingBalanceCount,
+        currencies: currencyTotals
+      };
     };
-    scope.vd = function vd(e) {
-      return e.counted === 0 ? `未获取` : e.currencies.map(({ symbol: e2, amount: t }) => (0, scope.hd)(t, {}, e2)).join(` + `);
+    scope.vd = function vd(balanceSummary) {
+      return balanceSummary.counted === 0 ? `未获取` : balanceSummary.currencies.map(
+        ({ symbol: currencySymbol, amount }) => (0, scope.hd)(amount, {}, currencySymbol)
+      ).join(` + `);
     };
-    scope.yd = function yd(e, t, n = Date.now()) {
-      if (e && !e.error) return { balance: e, fromCheckinResult: false };
-      let r = t?.metrics?.quotaAfter;
-      if (r == null) return { balance: e, fromCheckinResult: false };
-      let i = t?.metrics?.balanceSymbol ?? e?.symbol;
+    scope.yd = function yd(balance, checkinResult, timestamp = Date.now()) {
+      if (balance && !balance.error) return { balance, fromCheckinResult: false };
+      let quotaAfterCheckin = checkinResult?.metrics?.quotaAfter;
+      if (quotaAfterCheckin == null) return { balance, fromCheckinResult: false };
+      let currencySymbol = checkinResult?.metrics?.balanceSymbol ?? balance?.symbol;
       return {
         balance: {
-          quota: r,
-          usedQuota: e?.usedQuota ?? 0,
-          ...i ? { symbol: i } : {},
-          at: n,
+          quota: quotaAfterCheckin,
+          usedQuota: balance?.usedQuota ?? 0,
+          ...currencySymbol ? { symbol: currencySymbol } : {},
+          at: timestamp,
           source: `api`
         },
         fromCheckinResult: true
       };
     };
-    scope.bd = function bd(e, t = Date.now()) {
-      let n = Math.max(0, Math.round((t - e) / 1e3));
-      if (n < 60) return `刚刚更新`;
-      let r = Math.round(n / 60);
-      if (r < 60) return `${r} 分钟前`;
-      let i = Math.round(r / 60);
-      return i < 24 ? `${i} 小时前` : `${Math.round(i / 24)} 天前`;
+    scope.bd = function bd(updatedAt, currentTime = Date.now()) {
+      let elapsedSeconds = Math.max(0, Math.round((currentTime - updatedAt) / 1e3));
+      if (elapsedSeconds < 60) return `刚刚更新`;
+      let elapsedMinutes = Math.round(elapsedSeconds / 60);
+      if (elapsedMinutes < 60) return `${elapsedMinutes} 分钟前`;
+      let elapsedHours = Math.round(elapsedMinutes / 60);
+      return elapsedHours < 24 ? `${elapsedHours} 小时前` : `${Math.round(elapsedHours / 24)} 天前`;
     };
-    scope.xd = function xd(e) {
-      return e.nameOnly === true;
+    scope.xd = function xd(proxy) {
+      return proxy.nameOnly === true;
     };
-    scope.Sd = function Sd(e) {
-      let t = e.trim().toLowerCase();
-      return t === `localhost` || t === `127.0.0.1` || t === `::1` || t === `[::1]`;
+    scope.Sd = function Sd(hostname) {
+      let normalizedHostname = hostname.trim().toLowerCase();
+      return normalizedHostname === `localhost` || normalizedHostname === `127.0.0.1` || normalizedHostname === `::1` || normalizedHostname === `[::1]`;
     };
-    scope.Cd = function Cd(e) {
-      let t = String(e.scheme).trim().toLowerCase(), n = t === `socks` ? `socks5` : t === `mixed` ? `http` : t === `https` || t === `socks4` || t === `socks5` ? t : `http`;
-      return n === `https` && (0, scope.Sd)(e.host) ? `http` : n;
+    scope.Cd = function Cd(proxy) {
+      let configuredScheme = String(proxy.scheme).trim().toLowerCase(), connectionScheme = configuredScheme === `socks` ? `socks5` : configuredScheme === `mixed` ? `http` : configuredScheme === `https` || configuredScheme === `socks4` || configuredScheme === `socks5` ? configuredScheme : `http`;
+      return connectionScheme === `https` && (0, scope.Sd)(proxy.host) ? `http` : connectionScheme;
     };
-    scope.Nm = function Nm({ sites: e, accounts: n, resultOf: i, statusOf: a }) {
-      let [s, c2] = (0, scope.k.useState)(`全部`), l = (0, scope.k.useMemo)(() => new Map(e.map((e2) => [e2.id, e2.name])), [e]), u = (0, scope.k.useMemo)(
-        () => n.map((e2) => ({ account: e2, result: i(e2.id), status: a(e2.id) })).filter((e2) => e2.result != null).sort((e2, t) => (t.result?.at ?? 0) - (e2.result?.at ?? 0)),
-        [n, i, a]
-      ), d = u.filter(
-        (e2) => s === `成功` ? e2.result?.ok === true : s !== `失败` || e2.result?.ok === false
-      ), f2 = u.filter((e2) => e2.result?.ok === true).length, p = u.filter((e2) => e2.result?.ok === false).length, m = u.length ? Math.round(f2 / u.length * 100) : 0;
+    scope.Nm = function Nm({
+      sites,
+      accounts,
+      resultOf,
+      statusOf
+    }) {
+      let [resultFilter, setResultFilter] = (0, scope.k.useState)(`全部`), siteNamesById = (0, scope.k.useMemo)(
+        () => new Map(sites.map((site) => [site.id, site.name])),
+        [sites]
+      ), executionRecords = (0, scope.k.useMemo)(
+        () => accounts.map((account) => ({
+          account,
+          result: resultOf(account.id),
+          status: statusOf(account.id)
+        })).filter((executionRecord) => executionRecord.result != null).sort(
+          (leftRecord, rightRecord) => (rightRecord.result?.at ?? 0) - (leftRecord.result?.at ?? 0)
+        ),
+        [accounts, resultOf, statusOf]
+      ), filteredExecutionRecords = executionRecords.filter(
+        (executionRecord) => resultFilter === `成功` ? executionRecord.result?.ok === true : resultFilter !== `失败` || executionRecord.result?.ok === false
+      ), successCount = executionRecords.filter(
+        (executionRecord) => executionRecord.result?.ok === true
+      ).length, failureCount = executionRecords.filter(
+        (executionRecord) => executionRecord.result?.ok === false
+      ).length, successRate = executionRecords.length ? Math.round(successCount / executionRecords.length * 100) : 0;
       return (0, scope.O.jsxs)(`div`, {
         className: `space-y-4`,
         children: [
@@ -13809,28 +14062,28 @@ var sharedUiRuntime4 = createUiModuleRuntime({
             children: [
               (0, scope.O.jsx)(scope.jm, {
                 label: `有记录账号`,
-                value: u.length,
-                detail: `共 ${n.length} 个账号`,
+                value: executionRecords.length,
+                detail: `共 ${accounts.length} 个账号`,
                 tone: `blue`,
                 icon: scope.o
               }),
               (0, scope.O.jsx)(scope.jm, {
                 label: `成功率`,
-                value: `${m}%`,
-                detail: `成功 ${f2} 条`,
+                value: `${successRate}%`,
+                detail: `成功 ${successCount} 条`,
                 tone: `mint`,
                 icon: scope.t
               }),
               (0, scope.O.jsx)(scope.jm, {
                 label: `失败`,
-                value: p,
+                value: failureCount,
                 detail: `最近一次未成功`,
                 tone: `coral`,
                 icon: scope.b
               }),
               (0, scope.O.jsx)(scope.jm, {
                 label: `需处理`,
-                value: n.filter((e2) => a(e2.id) === `attention`).length,
+                value: accounts.filter((account) => statusOf(account.id) === `attention`).length,
                 detail: `等待人工验证`,
                 tone: `amber`,
                 icon: scope._
@@ -13844,19 +14097,19 @@ var sharedUiRuntime4 = createUiModuleRuntime({
               role: `tablist`,
               "aria-label": `执行结果筛选`,
               children: [`全部`, `成功`, `失败`].map(
-                (e2) => (0, scope.O.jsx)(
+                (filterOption) => (0, scope.O.jsx)(
                   `button`,
                   {
                     type: `button`,
-                    "aria-selected": s === e2,
-                    onClick: () => c2(e2),
+                    "aria-selected": resultFilter === filterOption,
+                    onClick: () => setResultFilter(filterOption),
                     className: (0, scope.$)(
                       `h-7 rounded-md px-3 text-[11px] font-medium transition-colors`,
-                      s === e2 ? `bg-white text-blue-700 shadow-sm dark:bg-slate-800 dark:text-blue-300` : `text-ink-800/55 hover:text-ink-900 dark:text-ink-100/50`
+                      resultFilter === filterOption ? `bg-white text-blue-700 shadow-sm dark:bg-slate-800 dark:text-blue-300` : `text-ink-800/55 hover:text-ink-900 dark:text-ink-100/50`
                     ),
-                    children: e2
+                    children: filterOption
                   },
-                  e2
+                  filterOption
                 )
               )
             })
@@ -13865,94 +14118,96 @@ var sharedUiRuntime4 = createUiModuleRuntime({
             className: `space-y-2`,
             "aria-label": `执行流水`,
             children: [
-              d.map(({ account: e2, result: t, status: n2 }) => {
-                let r = t?.ok === true, i2 = t?.steps ?? [];
-                return (0, scope.O.jsxs)(
-                  `article`,
-                  {
-                    className: `overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-950`,
-                    children: [
-                      (0, scope.O.jsxs)(`header`, {
-                        className: `flex flex-wrap items-center gap-3 px-4 py-3`,
-                        children: [
-                          (0, scope.O.jsx)(`span`, {
-                            className: (0, scope.$)(
-                              `grid size-7 shrink-0 place-items-center rounded-lg`,
-                              r ? `bg-mint-50 text-mint-700 dark:bg-mint-600/15 dark:text-mint-300` : `bg-rose-50 text-rose-700 dark:bg-rose-950/40 dark:text-rose-300`
-                            ),
-                            children: r ? (0, scope.O.jsx)(scope.o, { className: `size-3.5` }) : (0, scope.O.jsx)(scope.b, { className: `size-3.5` })
-                          }),
-                          (0, scope.O.jsxs)(`span`, {
-                            className: `min-w-0 flex-1`,
-                            children: [
-                              (0, scope.O.jsxs)(`strong`, {
-                                className: `block truncate text-xs font-semibold text-ink-900 dark:text-ink-50`,
-                                children: [
-                                  e2.label || e2.username,
-                                  (0, scope.O.jsx)(`em`, {
-                                    className: `ml-1.5 rounded bg-slate-100 px-1.5 py-0.5 text-[9px] font-medium not-italic text-ink-800/55 dark:bg-slate-800 dark:text-ink-100/50`,
-                                    children: l.get(e2.siteId) ?? `未知站点`
-                                  })
-                                ]
-                              }),
-                              (0, scope.O.jsx)(`span`, {
-                                className: `mt-0.5 block truncate text-[11px] text-ink-800/55 dark:text-ink-100/50`,
-                                children: t?.message || `无附加说明`
-                              })
-                            ]
-                          }),
-                          (0, scope.O.jsx)(`span`, {
-                            className: (0, scope.$)(
-                              `inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold`,
-                              scope.Am[n2]
-                            ),
-                            children: scope.km[n2]
-                          })
-                        ]
-                      }),
-                      i2.length > 0 && (0, scope.O.jsx)(`ol`, {
-                        className: `divide-y divide-slate-100 border-t border-slate-100 dark:divide-slate-800/70 dark:border-slate-800/70`,
-                        children: i2.map((n3, r2) => {
-                          let a2 = r2 === i2.length - 1, s2 = a2 && t?.ok === false;
-                          return (0, scope.O.jsxs)(
-                            `li`,
-                            {
-                              className: `flex items-start gap-2.5 px-4 py-2`,
+              filteredExecutionRecords.map(
+                ({ account, result, status }) => {
+                  let succeeded = result?.ok === true, executionSteps = result?.steps ?? [];
+                  return (0, scope.O.jsxs)(
+                    `article`,
+                    {
+                      className: `overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-950`,
+                      children: [
+                        (0, scope.O.jsxs)(`header`, {
+                          className: `flex flex-wrap items-center gap-3 px-4 py-3`,
+                          children: [
+                            (0, scope.O.jsx)(`span`, {
+                              className: (0, scope.$)(
+                                `grid size-7 shrink-0 place-items-center rounded-lg`,
+                                succeeded ? `bg-mint-50 text-mint-700 dark:bg-mint-600/15 dark:text-mint-300` : `bg-rose-50 text-rose-700 dark:bg-rose-950/40 dark:text-rose-300`
+                              ),
+                              children: succeeded ? (0, scope.O.jsx)(scope.o, { className: `size-3.5` }) : (0, scope.O.jsx)(scope.b, { className: `size-3.5` })
+                            }),
+                            (0, scope.O.jsxs)(`span`, {
+                              className: `min-w-0 flex-1`,
                               children: [
-                                (0, scope.O.jsx)(`span`, {
-                                  className: (0, scope.$)(
-                                    `mt-0.5 grid size-4 shrink-0 place-items-center rounded-full`,
-                                    s2 ? `bg-rose-50 text-rose-600 dark:bg-rose-950/40` : `bg-mint-50 text-mint-700 dark:bg-mint-600/15`
-                                  ),
-                                  children: s2 ? (0, scope.O.jsx)(scope.b, { className: `size-2.5` }) : (0, scope.O.jsx)(scope.o, { className: `size-2.5` })
+                                (0, scope.O.jsxs)(`strong`, {
+                                  className: `block truncate text-xs font-semibold text-ink-900 dark:text-ink-50`,
+                                  children: [
+                                    account.label || account.username,
+                                    (0, scope.O.jsx)(`em`, {
+                                      className: `ml-1.5 rounded bg-slate-100 px-1.5 py-0.5 text-[9px] font-medium not-italic text-ink-800/55 dark:bg-slate-800 dark:text-ink-100/50`,
+                                      children: siteNamesById.get(account.siteId) ?? `未知站点`
+                                    })
+                                  ]
                                 }),
                                 (0, scope.O.jsx)(`span`, {
-                                  className: `min-w-0 flex-1 text-[11px] text-ink-800/75 dark:text-ink-100/65`,
-                                  children: n3
-                                }),
-                                a2 && (0, scope.O.jsx)(`span`, {
-                                  className: (0, scope.$)(
-                                    `shrink-0 text-[10px]`,
-                                    s2 ? `text-rose-600 dark:text-rose-400` : `text-mint-700 dark:text-mint-300`
-                                  ),
-                                  children: s2 ? `中断` : `完成`
+                                  className: `mt-0.5 block truncate text-[11px] text-ink-800/55 dark:text-ink-100/50`,
+                                  children: result?.message || `无附加说明`
                                 })
                               ]
-                            },
-                            `${e2.id}-${r2}`
-                          );
+                            }),
+                            (0, scope.O.jsx)(`span`, {
+                              className: (0, scope.$)(
+                                `inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold`,
+                                scope.Am[status]
+                              ),
+                              children: scope.km[status]
+                            })
+                          ]
+                        }),
+                        executionSteps.length > 0 && (0, scope.O.jsx)(`ol`, {
+                          className: `divide-y divide-slate-100 border-t border-slate-100 dark:divide-slate-800/70 dark:border-slate-800/70`,
+                          children: executionSteps.map((stepMessage, stepIndex) => {
+                            let isLastStep = stepIndex === executionSteps.length - 1, isFailedStep = isLastStep && result?.ok === false;
+                            return (0, scope.O.jsxs)(
+                              `li`,
+                              {
+                                className: `flex items-start gap-2.5 px-4 py-2`,
+                                children: [
+                                  (0, scope.O.jsx)(`span`, {
+                                    className: (0, scope.$)(
+                                      `mt-0.5 grid size-4 shrink-0 place-items-center rounded-full`,
+                                      isFailedStep ? `bg-rose-50 text-rose-600 dark:bg-rose-950/40` : `bg-mint-50 text-mint-700 dark:bg-mint-600/15`
+                                    ),
+                                    children: isFailedStep ? (0, scope.O.jsx)(scope.b, { className: `size-2.5` }) : (0, scope.O.jsx)(scope.o, { className: `size-2.5` })
+                                  }),
+                                  (0, scope.O.jsx)(`span`, {
+                                    className: `min-w-0 flex-1 text-[11px] text-ink-800/75 dark:text-ink-100/65`,
+                                    children: stepMessage
+                                  }),
+                                  isLastStep && (0, scope.O.jsx)(`span`, {
+                                    className: (0, scope.$)(
+                                      `shrink-0 text-[10px]`,
+                                      isFailedStep ? `text-rose-600 dark:text-rose-400` : `text-mint-700 dark:text-mint-300`
+                                    ),
+                                    children: isFailedStep ? `中断` : `完成`
+                                  })
+                                ]
+                              },
+                              `${account.id}-${stepIndex}`
+                            );
+                          })
+                        }),
+                        result?.manual && (0, scope.O.jsx)(`p`, {
+                          className: `border-t border-amber-100 bg-amber-50/60 px-4 py-2 text-[10px] text-amber-800 dark:border-amber-900/50 dark:bg-amber-950/20 dark:text-amber-300`,
+                          children: `用户手动标记的结果：这条没有扩展的守恒差分证据，仅作记录。`
                         })
-                      }),
-                      t?.manual && (0, scope.O.jsx)(`p`, {
-                        className: `border-t border-amber-100 bg-amber-50/60 px-4 py-2 text-[10px] text-amber-800 dark:border-amber-900/50 dark:bg-amber-950/20 dark:text-amber-300`,
-                        children: `用户手动标记的结果：这条没有扩展的守恒差分证据，仅作记录。`
-                      })
-                    ]
-                  },
-                  e2.id
-                );
-              }),
-              !d.length && (0, scope.O.jsxs)(`div`, {
+                      ]
+                    },
+                    account.id
+                  );
+                }
+              ),
+              !filteredExecutionRecords.length && (0, scope.O.jsxs)(`div`, {
                 className: `flex flex-col items-center gap-2 rounded-xl border border-dashed border-slate-300 px-4 py-14 text-center dark:border-slate-700`,
                 children: [
                   (0, scope.O.jsx)(scope.r, {
@@ -14030,174 +14285,195 @@ var appRuntime4 = createUiModuleRuntime({
     }
   },
   register(scope) {
-    scope.Sr = function Sr(e) {
+    scope.Sr = function Sr(balance) {
       return {
-        quota: e.quota,
-        usedQuota: e.usedQuota,
-        ...e.symbol ? { symbol: e.symbol } : {},
-        at: e.at,
-        source: e.source ?? `api`
+        quota: balance.quota,
+        usedQuota: balance.usedQuota,
+        ...balance.symbol ? { symbol: balance.symbol } : {},
+        at: balance.at,
+        source: balance.source ?? `api`
       };
     };
-    scope.Cr = function Cr(e) {
-      return (0, scope.q)(new Date(e));
+    scope.Cr = function Cr(timestamp) {
+      return (0, scope.q)(new Date(timestamp));
     };
-    scope.wr = function wr(e, t = 90) {
-      let n = Object.keys(e).sort().slice(-t);
-      return Object.fromEntries(n.map((t2) => [t2, e[t2]]));
+    scope.wr = function wr(dailyHistory, maxDays = 90) {
+      let retainedDays = Object.keys(dailyHistory).sort().slice(-maxDays);
+      return Object.fromEntries(retainedDays.map((day) => [day, dailyHistory[day]]));
     };
-    scope.Tr = function Tr(e, t, n = 90) {
-      let r = { ...e?.daily ?? {} };
-      if (e && !e.error && !e.daily && Number.isFinite(e.at)) {
-        let t2 = (0, scope.Sr)(e);
-        r[(0, scope.Cr)(t2.at)] = { first: t2, latest: t2 };
+    scope.Tr = function Tr(previousBalance, currentBalance, maxDays = 90) {
+      let dailyHistory = { ...previousBalance?.daily ?? {} };
+      if (previousBalance && !previousBalance.error && !previousBalance.daily && Number.isFinite(previousBalance.at)) {
+        let previousSnapshot = (0, scope.Sr)(previousBalance);
+        dailyHistory[(0, scope.Cr)(previousSnapshot.at)] = {
+          first: previousSnapshot,
+          latest: previousSnapshot
+        };
       }
-      let i = (0, scope.Sr)(t), a = (0, scope.Cr)(i.at), o = r[a] ?? {}, s = !o.first || i.at < o.first.at ? i : o.first, c2 = !o.latest || i.at >= o.latest.at ? i : o.latest;
-      return r[a] = { ...o, first: s, latest: c2 }, (0, scope.wr)(r, n);
+      let currentSnapshot = (0, scope.Sr)(currentBalance), currentDay = (0, scope.Cr)(currentSnapshot.at), dayHistory = dailyHistory[currentDay] ?? {}, firstSnapshot = !dayHistory.first || currentSnapshot.at < dayHistory.first.at ? currentSnapshot : dayHistory.first, latestSnapshot = !dayHistory.latest || currentSnapshot.at >= dayHistory.latest.at ? currentSnapshot : dayHistory.latest;
+      return dailyHistory[currentDay] = {
+        ...dayHistory,
+        first: firstSnapshot,
+        latest: latestSnapshot
+      }, (0, scope.wr)(dailyHistory, maxDays);
     };
-    scope.Er = function Er(e, t, n, r, i = 90, a) {
-      let o = e?.[t], s = a ?? (o?.checkinReward === n ? o.checkinRewardSymbol : void 0), c2 = { ...o ?? {}, checkinReward: n, checkinRewardAt: r };
-      return s ? c2.checkinRewardSymbol = s : delete c2.checkinRewardSymbol, (0, scope.wr)({ ...e ?? {}, [t]: c2 }, i);
+    scope.Er = function Er(dailyHistory, rewardDay, checkinReward, rewardAt, maxDays = 90, rewardSymbol) {
+      let dayHistory = dailyHistory?.[rewardDay], checkinRewardSymbol = rewardSymbol ?? (dayHistory?.checkinReward === checkinReward ? dayHistory.checkinRewardSymbol : void 0), updatedDayHistory = {
+        ...dayHistory ?? {},
+        checkinReward,
+        checkinRewardAt: rewardAt
+      };
+      return checkinRewardSymbol ? updatedDayHistory.checkinRewardSymbol = checkinRewardSymbol : delete updatedDayHistory.checkinRewardSymbol, (0, scope.wr)({ ...dailyHistory ?? {}, [rewardDay]: updatedDayHistory }, maxDays);
     };
-    scope.Or = function Or(e, t = 7) {
-      if (!e?.daily) return [];
-      let n = Object.entries(e.daily).filter((e2) => !!e2[1].first && !!e2[1].latest).sort(([e2], [t2]) => e2.localeCompare(t2));
-      return n.map(([e2, t2], r) => {
-        let i = n[r - 1], a = t2.latest.at > t2.first.at ? (0, scope.Dr)(t2.latest) - (0, scope.Dr)(t2.first) : void 0;
+    scope.Or = function Or(balance, maxDays = 7) {
+      if (!balance?.daily) return [];
+      let sortedDailyEntries = Object.entries(balance.daily).filter((dayEntry) => !!dayEntry[1].first && !!dayEntry[1].latest).sort(([leftDay], [rightDay]) => leftDay.localeCompare(rightDay));
+      return sortedDailyEntries.map(([day, dayHistory], dayIndex) => {
+        let previousDayEntry = sortedDailyEntries[dayIndex - 1], withinDayDelta = dayHistory.latest.at > dayHistory.first.at ? (0, scope.Dr)(dayHistory.latest) - (0, scope.Dr)(dayHistory.first) : void 0;
         return {
-          day: e2,
-          first: t2.first,
-          latest: t2.latest,
-          ...a == null ? {} : { withinDayDelta: a },
-          ...i ? {
-            previousDay: i[0],
-            previousDayDelta: (0, scope.Dr)(t2.latest) - (0, scope.Dr)(i[1].latest)
+          day,
+          first: dayHistory.first,
+          latest: dayHistory.latest,
+          ...withinDayDelta == null ? {} : { withinDayDelta },
+          ...previousDayEntry ? {
+            previousDay: previousDayEntry[0],
+            previousDayDelta: (0, scope.Dr)(dayHistory.latest) - (0, scope.Dr)(previousDayEntry[1].latest)
           } : {},
-          ...t2.checkinReward == null ? {} : {
-            checkinReward: t2.checkinReward,
-            ...t2.checkinRewardSymbol ? { checkinRewardSymbol: t2.checkinRewardSymbol } : {}
+          ...dayHistory.checkinReward == null ? {} : {
+            checkinReward: dayHistory.checkinReward,
+            ...dayHistory.checkinRewardSymbol ? { checkinRewardSymbol: dayHistory.checkinRewardSymbol } : {}
           }
         };
-      }).slice(-t).reverse();
+      }).slice(-maxDays).reverse();
     };
-    scope.jr = function jr(e, t) {
-      let n = t.quota + t.usedQuota - (e.quota + e.usedQuota), r = t.usedQuota - e.usedQuota;
+    scope.jr = function jr(previousBalance, currentBalance) {
+      let reward = currentBalance.quota + currentBalance.usedQuota - (previousBalance.quota + previousBalance.usedQuota), usageDelta = currentBalance.usedQuota - previousBalance.usedQuota;
       return {
-        reward: n,
-        usageDelta: r,
-        balanceDelta: t.quota - e.quota,
-        verdict: n > scope.Ar ? `rewarded` : r > scope.Ar ? `already-used` : `unchanged`,
+        reward,
+        usageDelta,
+        balanceDelta: currentBalance.quota - previousBalance.quota,
+        verdict: reward > scope.Ar ? `rewarded` : usageDelta > scope.Ar ? `already-used` : `unchanged`,
         source: `balance-diff`,
-        quotaAfter: t.quota,
-        ...t.symbol ? { balanceSymbol: t.symbol } : {}
+        quotaAfter: currentBalance.quota,
+        ...currentBalance.symbol ? { balanceSymbol: currentBalance.symbol } : {}
       };
     };
-    scope.Mr = function Mr(e, t = (0, scope.q)()) {
-      let n = e?.daily;
-      if (!n) return null;
-      let r = n[t];
-      if (!r?.latest) return null;
-      let i = [];
-      r.first && r.latest.at > r.first.at && i.push({
-        metrics: (0, scope.jr)(r.first, r.latest),
-        baselineDay: t,
-        currentDay: t,
+    scope.Mr = function Mr(balance, currentDay = (0, scope.q)()) {
+      let dailyHistory = balance?.daily;
+      if (!dailyHistory) return null;
+      let currentDayHistory = dailyHistory[currentDay];
+      if (!currentDayHistory?.latest) return null;
+      let balanceComparisons = [];
+      currentDayHistory.first && currentDayHistory.latest.at > currentDayHistory.first.at && balanceComparisons.push({
+        metrics: (0, scope.jr)(currentDayHistory.first, currentDayHistory.latest),
+        baselineDay: currentDay,
+        currentDay,
         basis: `within-day`
       });
-      let a = Object.keys(n).filter((e2) => e2 < t && !!n[e2]?.latest).sort().pop(), o = a ? n[a]?.latest : void 0;
-      return a && o && i.push({
-        metrics: (0, scope.jr)(o, r.latest),
-        baselineDay: a,
-        currentDay: t,
+      let previousDay = Object.keys(dailyHistory).filter((day) => day < currentDay && !!dailyHistory[day]?.latest).sort().pop(), previousSnapshot = previousDay ? dailyHistory[previousDay]?.latest : void 0;
+      return previousDay && previousSnapshot && balanceComparisons.push({
+        metrics: (0, scope.jr)(previousSnapshot, currentDayHistory.latest),
+        baselineDay: previousDay,
+        currentDay,
         basis: `previous-day`
-      }), i.find((e2) => e2.metrics.verdict === `rewarded`) ?? i[0] ?? null;
+      }), balanceComparisons.find((comparison) => comparison.metrics.verdict === `rewarded`) ?? balanceComparisons[0] ?? null;
     };
-    scope.Nr = function Nr(e, t, n = (0, scope.q)()) {
-      let r = (0, scope.Mr)(t, n), i = r?.metrics.verdict === `rewarded`, a = r?.basis === `within-day` ? `今天首次与最新余额快照` : r ? `${r.baselineDay} 与今天的余额快照` : null;
+    scope.Nr = function Nr(accountId, balance, currentDay = (0, scope.q)()) {
+      let balanceComparison = (0, scope.Mr)(balance, currentDay), hasRewardIncrease = balanceComparison?.metrics.verdict === `rewarded`, comparisonDescription = balanceComparison?.basis === `within-day` ? `今天首次与最新余额快照` : balanceComparison ? `${balanceComparison.baselineDay} 与今天的余额快照` : null;
       return {
-        accountId: e,
+        accountId,
         ok: true,
         manual: true,
-        message: i ? `${scope.kr}，已按余额差值计算增加量` : r ? `${scope.kr}，余额差值未增加` : scope.kr,
+        message: hasRewardIncrease ? `${scope.kr}，已按余额差值计算增加量` : balanceComparison ? `${scope.kr}，余额差值未增加` : scope.kr,
         steps: [
           `用户在管理页手动标记本次签到已完成`,
-          ...a ? [`已按${a}计算总额度差值`] : [`没有可用的历史余额基线，无法计算增加量`],
-          ...i ? [`该增加量是余额期间差值，可能包含同期间充值或其它入账`] : []
+          ...comparisonDescription ? [`已按${comparisonDescription}计算总额度差值`] : [`没有可用的历史余额基线，无法计算增加量`],
+          ...hasRewardIncrease ? [`该增加量是余额期间差值，可能包含同期间充值或其它入账`] : []
         ],
-        ...r ? { metrics: r.metrics } : {}
+        ...balanceComparison ? { metrics: balanceComparison.metrics } : {}
       };
     };
-    scope.Qi = function Qi({ status: e, evidence: t, method: n }) {
-      let r = (0, scope.Ki)(n), i = e === `done` && t ? scope.Zi[t] : scope.Yi[e], a = scope.Xi[e], o = {
-        label: e === `attention` ? `需处理` : e === `failed` ? `失败` : e === `done` ? t === `manual` ? `手动标记` : !t || t === `unverified` ? `${r.done}?` : r.done : (0, scope.Ji)(e, n),
-        cls: i
-      }, s = e === `done` ? `done-${t ?? `none`}` : e;
+    scope.Qi = function Qi({ status, evidence, method: checkinMethod }) {
+      let methodLabels = (0, scope.Ki)(checkinMethod), badgeToneClass = status === `done` && evidence ? scope.Zi[evidence] : scope.Yi[status], animationState = scope.Xi[status], badgePresentation = {
+        label: status === `attention` ? `需处理` : status === `failed` ? `失败` : status === `done` ? evidence === `manual` ? `手动标记` : !evidence || evidence === `unverified` ? `${methodLabels.done}?` : methodLabels.done : (0, scope.Ji)(status, checkinMethod),
+        cls: badgeToneClass
+      }, animationKey = status === `done` ? `done-${evidence ?? `none`}` : status;
       return (0, scope.W.jsx)(scope.O, {
         mode: `wait`,
         initial: false,
         children: (0, scope.W.jsxs)(
           scope.w.span,
           {
-            "data-status": e,
-            "data-comic-state": a,
+            "data-status": status,
+            "data-comic-state": animationState,
             initial: { opacity: 0, scale: 0.8, y: -2 },
             animate: { opacity: 1, scale: 1, y: 0 },
             exit: { opacity: 0, scale: 0.8, y: 2 },
             transition: { type: `spring`, stiffness: 500, damping: 28 },
             className: (0, scope.R)(
               `status-badge`,
-              `status-badge-${e}`,
-              `status-badge-${a}`,
+              `status-badge-${status}`,
+              `status-badge-${animationState}`,
               `inline-flex min-w-[76px] select-none items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-1`,
               `text-[11px] font-medium ring-1 ring-inset`,
-              o.cls
+              badgePresentation.cls
             ),
-            children: [(0, scope.W.jsx)(scope.$i, { status: e, evidence: t }), o.label]
+            children: [
+              (0, scope.W.jsx)(scope.$i, { status, evidence }),
+              badgePresentation.label
+            ]
           },
-          s
+          animationKey
         )
       });
     };
-    scope.$i = function $i({ status: e, evidence: t }) {
-      let n = scope.Xi[e], r = (0, scope.R)(`status-badge-indicator`, `status-badge-indicator-${n}`);
-      return e === `running` ? (0, scope.W.jsx)(scope.u, { className: (0, scope.R)(r, `size-3 animate-spin`) }) : e === `attention` ? (0, scope.W.jsx)(scope.p, { className: (0, scope.R)(r, `size-3`) }) : e === `failed` ? (0, scope.W.jsx)(scope.g, { className: (0, scope.R)(r, `size-3`) }) : e === `done` ? t === `manual` ? (0, scope.W.jsx)(scope.w.span, {
-        className: r,
+    scope.$i = function $i({ status, evidence }) {
+      let animationState = scope.Xi[status], indicatorClassName = (0, scope.R)(
+        `status-badge-indicator`,
+        `status-badge-indicator-${animationState}`
+      );
+      return status === `running` ? (0, scope.W.jsx)(scope.u, {
+        className: (0, scope.R)(indicatorClassName, `size-3 animate-spin`)
+      }) : status === `attention` ? (0, scope.W.jsx)(scope.p, { className: (0, scope.R)(indicatorClassName, `size-3`) }) : status === `failed` ? (0, scope.W.jsx)(scope.g, { className: (0, scope.R)(indicatorClassName, `size-3`) }) : status === `done` ? evidence === `manual` ? (0, scope.W.jsx)(scope.w.span, {
+        className: indicatorClassName,
         initial: { scale: 0, rotate: -30 },
         animate: { scale: 1, rotate: 0 },
         transition: { type: `spring`, stiffness: 600, damping: 18 },
         children: (0, scope.W.jsx)(scope.Tt, { className: `size-3` })
-      }) : t === `unverified` || !t ? (0, scope.W.jsx)(scope.Se, { className: (0, scope.R)(r, `size-3`) }) : t === `verified` ? (0, scope.W.jsx)(scope.w.span, {
-        className: r,
+      }) : evidence === `unverified` || !evidence ? (0, scope.W.jsx)(scope.Se, {
+        className: (0, scope.R)(indicatorClassName, `size-3`)
+      }) : evidence === `verified` ? (0, scope.W.jsx)(scope.w.span, {
+        className: indicatorClassName,
         initial: { scale: 0, rotate: -30 },
         animate: { scale: 1, rotate: 0 },
         transition: { type: `spring`, stiffness: 600, damping: 18 },
         children: (0, scope.W.jsx)(scope.U, { className: `size-3 stroke-[3]` })
       }) : (0, scope.W.jsx)(scope.w.span, {
-        className: r,
+        className: indicatorClassName,
         initial: { scale: 0, rotate: -30 },
         animate: { scale: 1, rotate: 0 },
         transition: { type: `spring`, stiffness: 600, damping: 18 },
         children: (0, scope.W.jsx)(scope.o, { className: `size-3 stroke-[3]` })
       }) : (0, scope.W.jsx)(`span`, {
-        className: (0, scope.R)(r, `size-1.5 rounded-full bg-current`)
+        className: (0, scope.R)(indicatorClassName, `size-1.5 rounded-full bg-current`)
       });
     };
-    scope.ea = function ea(e) {
-      if (!e?.ok) return null;
-      if (e.manual) return `manual`;
-      let t = e.metrics?.verdict;
-      return t === `rewarded` ? e.metrics?.source === `visible-reward` || e.metrics?.source === `checkin-ledger` ? `reported` : `verified` : t === `unchanged` || t === `already-used` ? `observed` : `unverified`;
+    scope.ea = function ea(checkinResult) {
+      if (!checkinResult?.ok) return null;
+      if (checkinResult.manual) return `manual`;
+      let verdict = checkinResult.metrics?.verdict;
+      return verdict === `rewarded` ? checkinResult.metrics?.source === `visible-reward` || checkinResult.metrics?.source === `checkin-ledger` ? `reported` : `verified` : verdict === `unchanged` || verdict === `already-used` ? `observed` : `unverified`;
     };
-    scope.ta = function ta(e, t) {
-      return e === `verified` ? `额度确实增加了，签到成功可确认` : e === `reported` && t?.metrics?.source === `checkin-ledger` ? `签到卡记录了今天的奖励，余额差分未确认本轮增加` : e === `reported` ? `签到卡显示本次奖励，余额接口尚未同步` : e === `observed` && t?.metrics?.source === `checkin-ledger` ? `站点明确显示今日已签到，本次未重复点击，余额未变化` : e === `observed` ? `读到了签到前后的额度，但额度没有变化` : e === `unverified` ? `读不到额度变化，「成功」仅来自站点提示，扩展无法确认` : e === `manual` && t?.metrics?.verdict === `rewarded` ? `你手动标记的；增加量按已保存余额的总额度差值估算，可能包含同期间其它入账` : e === `manual` && t?.metrics ? `你手动标记的；已比较历史余额，但总额度没有增加` : e === `manual` ? `你手动标记的；没有历史余额基线，无法计算增加量` : null;
+    scope.ta = function ta(evidence, checkinResult) {
+      return evidence === `verified` ? `额度确实增加了，签到成功可确认` : evidence === `reported` && checkinResult?.metrics?.source === `checkin-ledger` ? `签到卡记录了今天的奖励，余额差分未确认本轮增加` : evidence === `reported` ? `签到卡显示本次奖励，余额接口尚未同步` : evidence === `observed` && checkinResult?.metrics?.source === `checkin-ledger` ? `站点明确显示今日已签到，本次未重复点击，余额未变化` : evidence === `observed` ? `读到了签到前后的额度，但额度没有变化` : evidence === `unverified` ? `读不到额度变化，「成功」仅来自站点提示，扩展无法确认` : evidence === `manual` && checkinResult?.metrics?.verdict === `rewarded` ? `你手动标记的；增加量按已保存余额的总额度差值估算，可能包含同期间其它入账` : evidence === `manual` && checkinResult?.metrics ? `你手动标记的；已比较历史余额，但总额度没有增加` : evidence === `manual` ? `你手动标记的；没有历史余额基线，无法计算增加量` : null;
     };
-    scope.aa = function aa({ code: e }) {
-      let t = scope.ia[e];
-      return t ? (0, scope.W.jsx)(scope.w.div, {
+    scope.aa = function aa({ code: failureCode }) {
+      let failureGuidance = scope.ia[failureCode];
+      return failureGuidance ? (0, scope.W.jsx)(scope.w.div, {
         initial: { opacity: 0, y: -4 },
         animate: { opacity: 1, y: 0 },
         transition: { duration: 0.18 },
-        "data-diagnosis-code": e,
+        "data-diagnosis-code": failureCode,
         className: (0, scope.R)(
           `rounded-lg px-2.5 py-2 ring-1 ring-inset`,
           `bg-amber-500/[0.07] ring-amber-500/20 dark:bg-amber-400/[0.06]`
@@ -14214,11 +14490,11 @@ var appRuntime4 = createUiModuleRuntime({
                 (0, scope.W.jsx)(`p`, {
                   "data-diagnosis-title": true,
                   className: `text-[11px] font-semibold text-amber-900 dark:text-amber-100`,
-                  children: t.title
+                  children: failureGuidance.title
                 }),
                 (0, scope.W.jsx)(`p`, {
                   className: `text-[11px] leading-relaxed text-ink-800/70 dark:text-ink-100/60`,
-                  children: t.detail
+                  children: failureGuidance.detail
                 }),
                 (0, scope.W.jsxs)(`div`, {
                   className: `space-y-0.5`,
@@ -14233,20 +14509,20 @@ var appRuntime4 = createUiModuleRuntime({
                     (0, scope.W.jsx)(`ul`, {
                       "data-diagnosis-actions": true,
                       className: `space-y-0.5`,
-                      children: t.nextActions.map(
-                        (e2, t2) => (0, scope.W.jsxs)(
+                      children: failureGuidance.nextActions.map(
+                        (nextAction, actionIndex) => (0, scope.W.jsxs)(
                           `li`,
                           {
                             className: `flex gap-1.5 text-[11px] leading-relaxed text-ink-800/60 dark:text-ink-100/50`,
                             children: [
                               (0, scope.W.jsxs)(`span`, {
                                 className: `shrink-0 opacity-45`,
-                                children: [t2 + 1, `.`]
+                                children: [actionIndex + 1, `.`]
                               }),
-                              (0, scope.W.jsx)(`span`, { children: e2 })
+                              (0, scope.W.jsx)(`span`, { children: nextAction })
                             ]
                           },
-                          t2
+                          actionIndex
                         )
                       )
                     })
@@ -14258,8 +14534,8 @@ var appRuntime4 = createUiModuleRuntime({
         })
       }) : null;
     };
-    scope.Ba = function Ba({ rows: e, quotaPerUnit: t, family: n }) {
-      let r = { quotaPerUnit: t, family: n };
+    scope.Ba = function Ba({ rows: historyRows, quotaPerUnit, family }) {
+      let quotaScale = { quotaPerUnit, family };
       return (0, scope.W.jsxs)(`section`, {
         "aria-label": `余额历史`,
         children: [
@@ -14270,20 +14546,20 @@ var appRuntime4 = createUiModuleRuntime({
                 className: `inline-flex items-center gap-1 font-semibold text-slate-700 dark:text-slate-200`,
                 children: [(0, scope.W.jsx)(scope.a, { className: `size-3` }), `余额记录`]
               }),
-              (0, scope.W.jsxs)(`span`, { children: [`最近 `, e.length, ` 个日期`] })
+              (0, scope.W.jsxs)(`span`, { children: [`最近 `, historyRows.length, ` 个日期`] })
             ]
           }),
           (0, scope.W.jsx)(`div`, {
             className: `mt-1 divide-y divide-slate-200 dark:divide-slate-700`,
-            children: e.map((e2) => {
-              let t2 = (0, scope.Va)(e2.day), n2 = e2.withinDayDelta == null ? e2.previousDay && e2.previousDayDelta != null ? {
-                label: `较${(0, scope.Va)(e2.previousDay).label}`,
-                value: e2.previousDayDelta
-              } : null : { label: `当天`, value: e2.withinDayDelta }, i = e2.latest.source === `visible` ? `页面可见余额；页面未提供累计消耗时，差额证据较弱` : `结构化余额接口`;
+            children: historyRows.map((historyRow) => {
+              let dayLabel = (0, scope.Va)(historyRow.day), balanceChange = historyRow.withinDayDelta == null ? historyRow.previousDay && historyRow.previousDayDelta != null ? {
+                label: `较${(0, scope.Va)(historyRow.previousDay).label}`,
+                value: historyRow.previousDayDelta
+              } : null : { label: `当天`, value: historyRow.withinDayDelta }, balanceSourceDescription = historyRow.latest.source === `visible` ? `页面可见余额；页面未提供累计消耗时，差额证据较弱` : `结构化余额接口`;
               return (0, scope.W.jsxs)(
                 `div`,
                 {
-                  "data-balance-day": e2.day,
+                  "data-balance-day": historyRow.day,
                   className: `grid min-w-0 grid-cols-[minmax(82px,0.8fr)_minmax(100px,1fr)] items-center gap-x-3 gap-y-1 py-1.5 text-[10px] sm:grid-cols-[minmax(100px,0.8fr)_minmax(110px,1fr)_minmax(150px,1.3fr)]`,
                   children: [
                     (0, scope.W.jsxs)(`div`, {
@@ -14291,11 +14567,11 @@ var appRuntime4 = createUiModuleRuntime({
                       children: [
                         (0, scope.W.jsx)(`span`, {
                           className: `font-semibold text-slate-700 dark:text-slate-200`,
-                          children: t2.label
+                          children: dayLabel.label
                         }),
-                        t2.detail && (0, scope.W.jsx)(`span`, {
+                        dayLabel.detail && (0, scope.W.jsx)(`span`, {
                           className: `ml-1 text-slate-400`,
-                          children: t2.detail
+                          children: dayLabel.detail
                         })
                       ]
                     }),
@@ -14304,35 +14580,43 @@ var appRuntime4 = createUiModuleRuntime({
                       children: [
                         (0, scope.W.jsx)(`span`, {
                           className: `font-semibold tabular-nums text-slate-800 dark:text-slate-100`,
-                          children: (0, scope.ae)(e2.latest.quota, r, e2.latest.symbol)
+                          children: (0, scope.ae)(
+                            historyRow.latest.quota,
+                            quotaScale,
+                            historyRow.latest.symbol
+                          )
                         }),
                         (0, scope.W.jsx)(`span`, {
-                          title: i,
+                          title: balanceSourceDescription,
                           className: (0, scope.R)(
                             `shrink-0 font-medium`,
-                            e2.latest.source === `visible` ? `text-amber-600 dark:text-amber-400` : `text-blue-600 dark:text-blue-400`
+                            historyRow.latest.source === `visible` ? `text-amber-600 dark:text-amber-400` : `text-blue-600 dark:text-blue-400`
                           ),
-                          children: e2.latest.source === `visible` ? `页面` : `API`
+                          children: historyRow.latest.source === `visible` ? `页面` : `API`
                         })
                       ]
                     }),
                     (0, scope.W.jsxs)(`div`, {
                       className: `col-span-2 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-slate-500 sm:col-span-1 sm:justify-end`,
                       children: [
-                        n2 && (0, scope.W.jsxs)(`span`, {
+                        balanceChange && (0, scope.W.jsxs)(`span`, {
                           children: [
-                            n2.label,
+                            balanceChange.label,
                             ` `,
                             (0, scope.W.jsx)(`strong`, {
                               className: (0, scope.R)(
                                 `tabular-nums`,
-                                n2.value > 0 ? `text-emerald-600 dark:text-emerald-400` : n2.value < 0 ? `text-rose-600 dark:text-rose-400` : `text-slate-600 dark:text-slate-300`
+                                balanceChange.value > 0 ? `text-emerald-600 dark:text-emerald-400` : balanceChange.value < 0 ? `text-rose-600 dark:text-rose-400` : `text-slate-600 dark:text-slate-300`
                               ),
-                              children: (0, scope.Ha)(n2.value, r, e2.latest.symbol)
+                              children: (0, scope.Ha)(
+                                balanceChange.value,
+                                quotaScale,
+                                historyRow.latest.symbol
+                              )
                             })
                           ]
                         }),
-                        e2.checkinReward != null && (0, scope.W.jsxs)(`span`, {
+                        historyRow.checkinReward != null && (0, scope.W.jsxs)(`span`, {
                           className: `text-emerald-700 dark:text-emerald-300`,
                           children: [
                             `奖励 `,
@@ -14340,7 +14624,11 @@ var appRuntime4 = createUiModuleRuntime({
                               className: `tabular-nums`,
                               children: [
                                 `+`,
-                                (0, scope.ne)(e2.checkinReward, r, e2.checkinRewardSymbol)
+                                (0, scope.ne)(
+                                  historyRow.checkinReward,
+                                  quotaScale,
+                                  historyRow.checkinRewardSymbol
+                                )
                               ]
                             })
                           ]
@@ -14349,34 +14637,34 @@ var appRuntime4 = createUiModuleRuntime({
                     })
                   ]
                 },
-                e2.day
+                historyRow.day
               );
             })
           })
         ]
       });
     };
-    scope.Va = function Va(e, t = /* @__PURE__ */ new Date()) {
-      let n = /^(\d{4})-(\d{2})-(\d{2})$/.exec(e);
-      if (!n) return { label: e };
-      let r = Number(n[1]), i = Number(n[2]), a = Number(n[3]), o = /^(\d{4})-(\d{2})-(\d{2})$/.exec((0, scope.q)(t));
-      if (!o) return { label: e };
-      let s = Number(o[1]), c2 = Date.UTC(s, Number(o[2]) - 1, Number(o[3])) / 864e5 - Date.UTC(r, i - 1, a) / 864e5, l = `${i}月${a}日`;
-      return c2 === 0 ? { label: `今天`, detail: l } : c2 === 1 ? { label: `昨天`, detail: l } : c2 === 2 ? { label: `前天`, detail: l } : r === s ? { label: l } : { label: `${r}年${l}` };
+    scope.Va = function Va(day, currentDate = /* @__PURE__ */ new Date()) {
+      let dayMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(day);
+      if (!dayMatch) return { label: day };
+      let year = Number(dayMatch[1]), month = Number(dayMatch[2]), dayOfMonth = Number(dayMatch[3]), currentDayMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec((0, scope.q)(currentDate));
+      if (!currentDayMatch) return { label: day };
+      let currentYear = Number(currentDayMatch[1]), daysAgo = Date.UTC(currentYear, Number(currentDayMatch[2]) - 1, Number(currentDayMatch[3])) / 864e5 - Date.UTC(year, month - 1, dayOfMonth) / 864e5, monthDayLabel = `${month}月${dayOfMonth}日`;
+      return daysAgo === 0 ? { label: `今天`, detail: monthDayLabel } : daysAgo === 1 ? { label: `昨天`, detail: monthDayLabel } : daysAgo === 2 ? { label: `前天`, detail: monthDayLabel } : year === currentYear ? { label: monthDayLabel } : { label: `${year}年${monthDayLabel}` };
     };
-    scope.Ha = function Ha(e, t, n) {
-      let r = (0, scope.ne)(Math.abs(e), t, n);
-      return e > 0 ? `+${r}` : e < 0 ? `-${r}` : r;
+    scope.Ha = function Ha(delta, quotaScale, currencySymbol) {
+      let formattedAmount = (0, scope.ne)(Math.abs(delta), quotaScale, currencySymbol);
+      return delta > 0 ? `+${formattedAmount}` : delta < 0 ? `-${formattedAmount}` : formattedAmount;
     };
-    scope.Ua = function Ua(e, t, n) {
-      let r = e?.rewardSymbol ?? e?.balanceSymbol;
-      return e?.verdict === `rewarded` && e.reward ? `+${(0, scope.ne)(e.reward, { quotaPerUnit: t, family: n }, r)}` : null;
+    scope.Ua = function Ua(metrics, quotaPerUnit, family) {
+      let rewardSymbol = metrics?.rewardSymbol ?? metrics?.balanceSymbol;
+      return metrics?.verdict === `rewarded` && metrics.reward ? `+${(0, scope.ne)(metrics.reward, { quotaPerUnit, family }, rewardSymbol)}` : null;
     };
   },
   initialize(scope, step, modules) {
     switch (step) {
       case 0: {
-        scope.Dr = (e) => e.quota + e.usedQuota;
+        scope.Dr = (balance) => balance.quota + balance.usedQuota;
         break;
       }
       case 1: {
@@ -14922,88 +15210,118 @@ var appRuntime4 = createUiModuleRuntime({
   storeProperties: {
     store_Li_saveBalance(scope) {
       return {
-        async saveBalance(e, t) {
+        async saveBalance(accountId, balance) {
           return (0, scope.X)(async () => {
-            let n = await scope.z.get(scope.M.balances, {}), r = n[e], i = t.symbol ?? r?.symbol, a = i ? { ...t, symbol: i } : t, o = { ...r ?? {}, ...a, daily: (0, scope.Tr)(r, a) };
-            delete o.error, await scope.z.set(scope.M.balances, { ...n, [e]: o });
+            let balancesByAccountId = await scope.z.get(scope.M.balances, {}), previousBalance = balancesByAccountId[accountId], currencySymbol = balance.symbol ?? previousBalance?.symbol, currentBalance = currencySymbol ? { ...balance, symbol: currencySymbol } : balance, updatedBalance = {
+              ...previousBalance ?? {},
+              ...currentBalance,
+              daily: (0, scope.Tr)(previousBalance, currentBalance)
+            };
+            delete updatedBalance.error, await scope.z.set(scope.M.balances, {
+              ...balancesByAccountId,
+              [accountId]: updatedBalance
+            });
           });
         }
       };
     },
     store_Li_saveCheckinReward(scope) {
       return {
-        async saveCheckinReward(e, t, n, r = Date.now(), i) {
+        async saveCheckinReward(accountId, checkinReward, rewardDay, rewardAt = Date.now(), rewardSymbol) {
           return (0, scope.X)(async () => {
-            let a = await scope.z.get(scope.M.balances, {}), o = a[e], s = o ?? { quota: 0, usedQuota: 0, at: r, error: `余额尚未读取` }, c2 = i ?? (o?.checkinRewardDay === n && o.checkinReward === t ? o.checkinRewardSymbol : void 0), l = {
-              ...s,
-              checkinReward: t,
-              checkinRewardDay: n,
-              checkinRewardAt: r,
-              daily: (0, scope.Er)(s.daily, n, t, r, void 0, c2)
+            let balancesByAccountId = await scope.z.get(scope.M.balances, {}), previousBalance = balancesByAccountId[accountId], balance = previousBalance ?? {
+              quota: 0,
+              usedQuota: 0,
+              at: rewardAt,
+              error: `余额尚未读取`
+            }, checkinRewardSymbol = rewardSymbol ?? (previousBalance?.checkinRewardDay === rewardDay && previousBalance.checkinReward === checkinReward ? previousBalance.checkinRewardSymbol : void 0), updatedBalance = {
+              ...balance,
+              checkinReward,
+              checkinRewardDay: rewardDay,
+              checkinRewardAt: rewardAt,
+              daily: (0, scope.Er)(
+                balance.daily,
+                rewardDay,
+                checkinReward,
+                rewardAt,
+                void 0,
+                checkinRewardSymbol
+              )
             };
-            c2 ? l.checkinRewardSymbol = c2 : delete l.checkinRewardSymbol, await scope.z.set(scope.M.balances, { ...a, [e]: l });
+            checkinRewardSymbol ? updatedBalance.checkinRewardSymbol = checkinRewardSymbol : delete updatedBalance.checkinRewardSymbol, await scope.z.set(scope.M.balances, {
+              ...balancesByAccountId,
+              [accountId]: updatedBalance
+            });
           });
         }
       };
     },
     store_Li_clearBalance(scope) {
       return {
-        async clearBalance(e) {
+        async clearBalance(accountId) {
           return (0, scope.X)(async () => {
-            let t = await scope.z.get(scope.M.balances, {});
-            if (!(e in t)) return;
-            let n = { ...t };
-            delete n[e], await scope.z.set(scope.M.balances, n);
+            let balancesByAccountId = await scope.z.get(scope.M.balances, {});
+            if (!(accountId in balancesByAccountId)) return;
+            let remainingBalances = { ...balancesByAccountId };
+            delete remainingBalances[accountId], await scope.z.set(scope.M.balances, remainingBalances);
           });
         }
       };
     },
     store_Li_saveBalanceError(scope) {
       return {
-        async saveBalanceError(e, t) {
+        async saveBalanceError(accountId, errorMessage) {
           return (0, scope.X)(async () => {
-            let n = await scope.z.get(scope.M.balances, {}), r = n[e];
+            let balancesByAccountId = await scope.z.get(scope.M.balances, {}), previousBalance = balancesByAccountId[accountId];
             await scope.z.set(scope.M.balances, {
-              ...n,
-              [e]: {
-                ...r ?? {},
-                quota: r?.quota ?? 0,
-                usedQuota: r?.usedQuota ?? 0,
+              ...balancesByAccountId,
+              [accountId]: {
+                ...previousBalance ?? {},
+                quota: previousBalance?.quota ?? 0,
+                usedQuota: previousBalance?.usedQuota ?? 0,
                 at: Date.now(),
-                error: t
+                error: errorMessage
               }
             });
           });
         }
       };
     },
-    store_Ui_resultOf(scope, e, t) {
+    store_Ui_resultOf(scope, setState, getState) {
       return {
-        resultOf(e2) {
-          return t().results[e2];
+        resultOf(accountId) {
+          return getState().results[accountId];
         }
       };
     },
-    store_Ui_balanceOf(scope, e, t) {
+    store_Ui_balanceOf(scope, setState, getState) {
       return {
-        balanceOf(e2) {
-          return t().balances[e2];
+        balanceOf(accountId) {
+          return getState().balances[accountId];
         }
       };
     },
-    store_Ui_refreshBalances(scope, e, t) {
+    store_Ui_refreshBalances(scope, setState, getState) {
       return {
-        async refreshBalances(n) {
-          if (n.length === 0) return { refreshed: 0, failed: 0 };
-          e({ refreshingBalances: /* @__PURE__ */ new Set([...t().refreshingBalances, ...n]) });
+        async refreshBalances(accountIds) {
+          if (accountIds.length === 0) return { refreshed: 0, failed: 0 };
+          setState({
+            refreshingBalances: /* @__PURE__ */ new Set([...getState().refreshingBalances, ...accountIds])
+          });
           try {
-            let e2 = await (0, scope.H)({ type: `REFRESH_BALANCE`, accountIds: n });
-            if (!e2.ok) throw Error(e2.error);
-            return await t().load(), { refreshed: e2.feature?.refreshed ?? 0, failed: e2.feature?.failed ?? 0 };
+            let refreshResponse = await (0, scope.H)({
+              type: `REFRESH_BALANCE`,
+              accountIds
+            });
+            if (!refreshResponse.ok) throw Error(refreshResponse.error);
+            return await getState().load(), {
+              refreshed: refreshResponse.feature?.refreshed ?? 0,
+              failed: refreshResponse.feature?.failed ?? 0
+            };
           } finally {
-            let r = new Set(t().refreshingBalances);
-            for (let e2 of n) r.delete(e2);
-            e({ refreshingBalances: r });
+            let refreshingAccountIds = new Set(getState().refreshingBalances);
+            for (let accountId of accountIds) refreshingAccountIds.delete(accountId);
+            setState({ refreshingBalances: refreshingAccountIds });
           }
         }
       };
@@ -15121,194 +15439,214 @@ var sharedUiRuntime5 = createUiModuleRuntime({
     }
   },
   register(scope) {
-    scope.wd = function wd(e, t, n) {
-      let r = e.proxyMode ?? `inherit`;
-      if (r === `none`) return { kind: `direct` };
-      if (r === `custom`) {
-        let t2 = e.customProxy;
-        return !t2?.host || !t2.port ? { kind: `invalid`, label: `自定义代理未填完` } : { kind: `proxy`, label: `${t2.host}:${t2.port}`, inherited: false };
+    scope.wd = function wd(account, site, proxies) {
+      let proxyMode = account.proxyMode ?? `inherit`;
+      if (proxyMode === `none`) return { kind: `direct` };
+      if (proxyMode === `custom`) {
+        let customProxy = account.customProxy;
+        return !customProxy?.host || !customProxy.port ? { kind: `invalid`, label: `自定义代理未填完` } : { kind: `proxy`, label: `${customProxy.host}:${customProxy.port}`, inherited: false };
       }
-      let i = r === `pool` ? e.proxyId : t.proxyId;
-      if (!i)
-        return r === `pool` ? { kind: `invalid`, label: `未选择代理池节点` } : { kind: `direct` };
-      let a = n.find((e2) => e2.id === i);
-      return a ? (0, scope.xd)(a) ? { kind: `name-only`, label: a.name } : { kind: `proxy`, label: a.name || `${a.host}:${a.port}`, inherited: r === `inherit` } : { kind: `invalid`, label: `代理已被删除` };
+      let proxyId = proxyMode === `pool` ? account.proxyId : site.proxyId;
+      if (!proxyId)
+        return proxyMode === `pool` ? { kind: `invalid`, label: `未选择代理池节点` } : { kind: `direct` };
+      let proxy = proxies.find((proxy2) => proxy2.id === proxyId);
+      return proxy ? (0, scope.xd)(proxy) ? { kind: `name-only`, label: proxy.name } : {
+        kind: `proxy`,
+        label: proxy.name || `${proxy.host}:${proxy.port}`,
+        inherited: proxyMode === `inherit`
+      } : { kind: `invalid`, label: `代理已被删除` };
     };
-    scope.Td = function Td(e, t, n) {
-      let r = e.proxyMode ?? `inherit`;
-      if (r === `none`) return;
-      if (r === `custom`) {
-        let t2 = e.customProxy;
-        return t2?.host && t2.port ? `${(0, scope.Cd)(t2)}://${t2.host}:${t2.port}` : void 0;
+    scope.Td = function Td(account, site, proxies) {
+      let proxyMode = account.proxyMode ?? `inherit`;
+      if (proxyMode === `none`) return;
+      if (proxyMode === `custom`) {
+        let customProxy = account.customProxy;
+        return customProxy?.host && customProxy.port ? `${(0, scope.Cd)(customProxy)}://${customProxy.host}:${customProxy.port}` : void 0;
       }
-      let i = r === `pool` ? e.proxyId : t.proxyId;
-      if (!i) return;
-      let a = n.find((e2) => e2.id === i);
-      if (a && !(0, scope.xd)(a)) return `${(0, scope.Cd)(a)}://${a.host}:${a.port}`;
+      let proxyId = proxyMode === `pool` ? account.proxyId : site.proxyId;
+      if (!proxyId) return;
+      let proxy = proxies.find((proxy2) => proxy2.id === proxyId);
+      if (proxy && !(0, scope.xd)(proxy))
+        return `${(0, scope.Cd)(proxy)}://${proxy.host}:${proxy.port}`;
     };
-    scope.$ = function $(...e) {
-      return (0, scope.Qf)((0, scope.Dd)(e));
+    scope.$ = function $(...classNames) {
+      return (0, scope.Qf)((0, scope.Dd)(classNames));
     };
-    scope.tp = function tp(e) {
-      return typeof e == `string` && Object.values(scope.nd).includes(e);
+    scope.tp = function tp(adapterFamily) {
+      return typeof adapterFamily == `string` && Object.values(scope.nd).includes(adapterFamily);
     };
-    scope.np = function np(e) {
-      return e === scope.td.SUB2API ? scope.nd.SUB2API : e === scope.td.VO_API_V2 ? scope.nd.VO_API_V2 : e && scope.ep.has(e) ? scope.nd.NEW_API : scope.nd.UNSUPPORTED;
+    scope.np = function np(siteType) {
+      return siteType === scope.td.SUB2API ? scope.nd.SUB2API : siteType === scope.td.VO_API_V2 ? scope.nd.VO_API_V2 : siteType && scope.ep.has(siteType) ? scope.nd.NEW_API : scope.nd.UNSUPPORTED;
     };
-    scope.rp = function rp(e) {
-      let t = e?.trim();
-      if (t) return t.startsWith(`/`) ? t : `/${t}`;
+    scope.rp = function rp(path) {
+      let trimmedPath = path?.trim();
+      if (trimmedPath) return trimmedPath.startsWith(`/`) ? trimmedPath : `/${trimmedPath}`;
     };
-    scope.ip = function ip(e) {
-      let t = e.adapter, n = (0, scope.tp)(t?.family) ? t.family : (0, scope.np)(t?.siteType), r = t && Object.prototype.hasOwnProperty.call(t, `checkinPath`) ? (0, scope.rp)(t?.checkinPath) : scope.$f[n].checkinPath, i = (t?.checkin?.pathPatterns ?? []).map((e2) => (0, scope.rp)(e2.replace(/\*$/, ``))).filter((e2) => !!e2), a = (t?.checkin?.titleWords ?? []).map((e2) => e2.trim()).filter(Boolean);
+    scope.ip = function ip(site) {
+      let adapter = site.adapter, adapterFamily = (0, scope.tp)(adapter?.family) ? adapter.family : (0, scope.np)(adapter?.siteType), checkinPath = adapter && Object.prototype.hasOwnProperty.call(adapter, `checkinPath`) ? (0, scope.rp)(adapter?.checkinPath) : scope.$f[adapterFamily].checkinPath, checkinPathPatterns = (adapter?.checkin?.pathPatterns ?? []).map((pathPattern) => (0, scope.rp)(pathPattern.replace(/\*$/, ``))).filter((pathPattern) => !!pathPattern), checkinTitleWords = (adapter?.checkin?.titleWords ?? []).map((titleWord) => titleWord.trim()).filter(Boolean);
       return {
-        family: n,
-        ...t?.siteType ? { siteType: t.siteType } : {},
-        ...r ? { checkinPath: r } : {},
-        checkinPathPatterns: i,
-        checkinTitleWords: a
+        family: adapterFamily,
+        ...adapter?.siteType ? { siteType: adapter.siteType } : {},
+        ...checkinPath ? { checkinPath } : {},
+        checkinPathPatterns,
+        checkinTitleWords
       };
     };
-    scope.sp = function sp(e) {
-      let t = e.replace(/^\uFEFF/, ``).split(/\r?\n/), n = (0, scope.cp)(t, `listeners`), r = (0, scope.cp)(t, `proxies`), i = (0, scope.cp)(t, `proxy-groups`), a = new Set(r.map((e2) => e2.name?.trim()).filter(Boolean)), o = new Set([...a].filter(scope.fp)), s = new Set([...a].filter((e2) => !o.has(e2))), c2 = new Set(i.map((e2) => e2.name?.trim()).filter(Boolean)), l = r.length > 0, u = [], d = /* @__PURE__ */ new Set(), f2 = /* @__PURE__ */ new Set(), p = 0, m = 0, h = 0;
-      for (let e2 of n) {
-        let t2 = scope.op[e2.type?.toLowerCase() ?? ``], n2 = Number(e2.port), r2 = e2.proxy?.trim();
-        if (!t2 || !r2 || !Number.isInteger(n2) || n2 <= 0 || n2 > 65535) {
-          p += 1;
+    scope.sp = function sp(yamlText) {
+      let lines = yamlText.replace(/^\uFEFF/, ``).split(/\r?\n/), listeners = (0, scope.cp)(lines, `listeners`), proxyEntries = (0, scope.cp)(lines, `proxies`), proxyGroups = (0, scope.cp)(lines, `proxy-groups`), proxyNames = new Set(
+        proxyEntries.map((proxyEntry) => proxyEntry.name?.trim()).filter(Boolean)
+      ), noticeNames = new Set([...proxyNames].filter(scope.fp)), realNodeNames = new Set([...proxyNames].filter((proxyName) => !noticeNames.has(proxyName))), groupNames = new Set(
+        proxyGroups.map((proxyGroup) => proxyGroup.name?.trim()).filter(Boolean)
+      ), hasProxyCatalog = proxyEntries.length > 0, nodes = [], boundNodeNames = /* @__PURE__ */ new Set(), listenerAddresses = /* @__PURE__ */ new Set(), skippedCount = 0, groupListenerCount = 0, staleListenerCount = 0;
+      for (let listener of listeners) {
+        let scheme = scope.op[listener.type?.toLowerCase() ?? ``], port = Number(listener.port), nodeName = listener.proxy?.trim();
+        if (!scheme || !nodeName || !Number.isInteger(port) || port <= 0 || port > 65535) {
+          skippedCount += 1;
           continue;
         }
-        let i2 = `${t2}:${n2}`;
-        if (f2.has(i2)) p += 1;
+        let listenerAddress = `${scheme}:${port}`;
+        if (listenerAddresses.has(listenerAddress)) skippedCount += 1;
         else {
-          if (f2.add(i2), l) {
-            if (o.has(r2)) {
-              p += 1;
+          if (listenerAddresses.add(listenerAddress), hasProxyCatalog) {
+            if (noticeNames.has(nodeName)) {
+              skippedCount += 1;
               continue;
             }
-            if (c2.has(r2)) {
-              m += 1, p += 1;
+            if (groupNames.has(nodeName)) {
+              groupListenerCount += 1, skippedCount += 1;
               continue;
             }
-            if (!s.has(r2)) {
-              h += 1, p += 1;
+            if (!realNodeNames.has(nodeName)) {
+              staleListenerCount += 1, skippedCount += 1;
               continue;
             }
-            if (d.has(r2)) {
-              p += 1;
+            if (boundNodeNames.has(nodeName)) {
+              skippedCount += 1;
               continue;
             }
-            d.add(r2);
+            boundNodeNames.add(nodeName);
           }
-          u.push({ name: r2, scheme: t2, host: `127.0.0.1`, port: n2, sourceLabel: `Clash Verge` });
+          nodes.push({
+            name: nodeName,
+            scheme,
+            host: `127.0.0.1`,
+            port,
+            sourceLabel: `Clash Verge`
+          });
         }
       }
       return {
-        nodes: u,
-        skipped: p,
+        nodes,
+        skipped: skippedCount,
         catalog: {
-          detected: l,
-          totalEntries: a.size,
-          realNodes: s.size,
-          noticeEntries: o.size,
-          fixedNodes: l ? d.size : u.length,
-          missingListenerNames: l ? [...s].filter((e2) => !d.has(e2)) : [],
-          groupListeners: m,
-          staleListeners: h
+          detected: hasProxyCatalog,
+          totalEntries: proxyNames.size,
+          realNodes: realNodeNames.size,
+          noticeEntries: noticeNames.size,
+          fixedNodes: hasProxyCatalog ? boundNodeNames.size : nodes.length,
+          missingListenerNames: hasProxyCatalog ? [...realNodeNames].filter((nodeName) => !boundNodeNames.has(nodeName)) : [],
+          groupListeners: groupListenerCount,
+          staleListeners: staleListenerCount
         }
       };
     };
-    scope.cp = function cp(e, t) {
-      let n = [], r = null, i = false, a = RegExp(`^${(0, scope.pp)(t)}\\s*:\\s*(?:#.*)?$`), o = () => {
-        r && n.push(r), r = null;
+    scope.cp = function cp(lines, sectionName) {
+      let entries = [], currentEntry = null, isInSection = false, sectionPattern = RegExp(`^${(0, scope.pp)(sectionName)}\\s*:\\s*(?:#.*)?$`), appendCurrentEntry = () => {
+        currentEntry && entries.push(currentEntry), currentEntry = null;
       };
-      for (let t2 of e) {
-        if (!i) {
-          a.test(t2) && (i = true);
+      for (let line of lines) {
+        if (!isInSection) {
+          sectionPattern.test(line) && (isInSection = true);
           continue;
         }
-        if (/^[^\s#-][^:]*\s*:/.test(t2)) {
-          o();
+        if (/^[^\s#-][^:]*\s*:/.test(line)) {
+          appendCurrentEntry();
           break;
         }
-        let e2 = /^\s*-\s*(.*?)\s*$/.exec(t2);
-        if (e2) {
-          o();
-          let t3 = e2[1].trim(), n3 = /^([\w-]+)\s*:\s*(.*?)\s*$/.exec(t3);
-          n3 ? (r = {}, r[n3[1]] = (0, scope.mp)(n3[2])) : r = t3.startsWith(`{`) && t3.endsWith(`}`) ? (0, scope.lp)(t3) : null;
+        let listItemMatch = /^\s*-\s*(.*?)\s*$/.exec(line);
+        if (listItemMatch) {
+          appendCurrentEntry();
+          let itemText = listItemMatch[1].trim(), propertyMatch2 = /^([\w-]+)\s*:\s*(.*?)\s*$/.exec(itemText);
+          propertyMatch2 ? (currentEntry = {}, currentEntry[propertyMatch2[1]] = (0, scope.mp)(propertyMatch2[2])) : currentEntry = itemText.startsWith(`{`) && itemText.endsWith(`}`) ? (0, scope.lp)(itemText) : null;
           continue;
         }
-        let n2 = /^\s+([\w-]+)\s*:\s*(.*?)\s*$/.exec(t2);
-        r && n2 && (r[n2[1]] = (0, scope.mp)(n2[2]));
+        let propertyMatch = /^\s+([\w-]+)\s*:\s*(.*?)\s*$/.exec(line);
+        currentEntry && propertyMatch && (currentEntry[propertyMatch[1]] = (0, scope.mp)(propertyMatch[2]));
       }
-      return i && o(), n;
+      return isInSection && appendCurrentEntry(), entries;
     };
-    scope.lp = function lp(e) {
-      let t = e.trim().slice(1, -1), n = {};
-      for (let e2 of (0, scope.up)(t)) {
-        let t2 = (0, scope.dp)(e2);
-        if (t2 < 0) continue;
-        let r = e2.slice(0, t2).trim();
-        /^[\w-]+$/.test(r) && (n[r] = (0, scope.mp)(e2.slice(t2 + 1)));
+    scope.lp = function lp(inlineObject) {
+      let propertyText = inlineObject.trim().slice(1, -1), properties = {};
+      for (let property of (0, scope.up)(propertyText)) {
+        let colonIndex = (0, scope.dp)(property);
+        if (colonIndex < 0) continue;
+        let propertyName = property.slice(0, colonIndex).trim();
+        /^[\w-]+$/.test(propertyName) && (properties[propertyName] = (0, scope.mp)(property.slice(colonIndex + 1)));
       }
-      return n;
+      return properties;
     };
-    scope.up = function up(e) {
-      let t = [], n = 0, r = ``, i = false, a = 0;
-      for (let o = 0; o < e.length; o += 1) {
-        let s = e[o];
-        if (r) {
-          if (r === `"` && s === `\\` && !i) {
-            i = true;
+    scope.up = function up(text) {
+      let parts = [], partStartIndex = 0, quoteCharacter = ``, isEscaped = false, nestingDepth = 0;
+      for (let characterIndex = 0; characterIndex < text.length; characterIndex += 1) {
+        let character = text[characterIndex];
+        if (quoteCharacter) {
+          if (quoteCharacter === `"` && character === `\\` && !isEscaped) {
+            isEscaped = true;
             continue;
           }
-          s === r && !i && (r = ``), i = false;
+          character === quoteCharacter && !isEscaped && (quoteCharacter = ``), isEscaped = false;
         } else
-          s === `"` || s === `'` ? r = s : s === `{` || s === `[` ? a += 1 : s === `}` || s === `]` ? a = Math.max(0, a - 1) : s === `,` && a === 0 && (t.push(e.slice(n, o)), n = o + 1);
+          character === `"` || character === `'` ? quoteCharacter = character : character === `{` || character === `[` ? nestingDepth += 1 : character === `}` || character === `]` ? nestingDepth = Math.max(0, nestingDepth - 1) : character === `,` && nestingDepth === 0 && (parts.push(text.slice(partStartIndex, characterIndex)), partStartIndex = characterIndex + 1);
       }
-      return t.push(e.slice(n)), t;
+      return parts.push(text.slice(partStartIndex)), parts;
     };
-    scope.dp = function dp(e) {
-      let t = ``, n = false, r = 0;
-      for (let i = 0; i < e.length; i += 1) {
-        let a = e[i];
-        if (t) {
-          if (t === `"` && a === `\\` && !n) {
-            n = true;
+    scope.dp = function dp(text) {
+      let quoteCharacter = ``, isEscaped = false, nestingDepth = 0;
+      for (let characterIndex = 0; characterIndex < text.length; characterIndex += 1) {
+        let character = text[characterIndex];
+        if (quoteCharacter) {
+          if (quoteCharacter === `"` && character === `\\` && !isEscaped) {
+            isEscaped = true;
             continue;
           }
-          a === t && !n && (t = ``), n = false;
-        } else if (a === `"` || a === `'`) t = a;
-        else if (a === `{` || a === `[`) r += 1;
-        else if (a === `}` || a === `]`) r = Math.max(0, r - 1);
-        else if (a === `:` && r === 0) return i;
+          character === quoteCharacter && !isEscaped && (quoteCharacter = ``), isEscaped = false;
+        } else if (character === `"` || character === `'`) quoteCharacter = character;
+        else if (character === `{` || character === `[`) nestingDepth += 1;
+        else if (character === `}` || character === `]`)
+          nestingDepth = Math.max(0, nestingDepth - 1);
+        else if (character === `:` && nestingDepth === 0) return characterIndex;
       }
       return -1;
     };
-    scope.fp = function fp(e) {
-      let t = e.trim();
+    scope.fp = function fp(nodeName) {
+      let trimmedName = nodeName.trim();
       return /^(?:剩余流量|距离下次重置|套餐到期|有超过.*节点|每次使用前更新订阅|电报群|防失联)/u.test(
-        t
-      ) || /^(?:remaining\s+traffic|traffic\s+remaining|reset\s+in|expires?\s+(?:in|at|on))/iu.test(t);
+        trimmedName
+      ) || /^(?:remaining\s+traffic|traffic\s+remaining|reset\s+in|expires?\s+(?:in|at|on))/iu.test(
+        trimmedName
+      );
     };
-    scope.pp = function pp(e) {
-      return e.replace(/[.*+?^${}()|[\]\\]/g, `\\$&`);
+    scope.pp = function pp(text) {
+      return text.replace(/[.*+?^${}()|[\]\\]/g, `\\$&`);
     };
-    scope.mp = function mp(e) {
-      let t = (0, scope.hp)(e.trim()).trim(), n = /^(['"])([\s\S]*)\1$/.exec(t);
-      return n ? n[1] === `'` ? n[2].replace(/''/g, `'`) : n[2].replace(/\\"/g, `"`).replace(/\\\\/g, `\\`) : t;
+    scope.mp = function mp(scalarText) {
+      let uncommentedText = (0, scope.hp)(scalarText.trim()).trim(), quotedValueMatch = /^(['"])([\s\S]*)\1$/.exec(uncommentedText);
+      return quotedValueMatch ? quotedValueMatch[1] === `'` ? quotedValueMatch[2].replace(/''/g, `'`) : quotedValueMatch[2].replace(/\\"/g, `"`).replace(/\\\\/g, `\\`) : uncommentedText;
     };
-    scope.hp = function hp(e) {
-      let t = ``;
-      for (let n = 0; n < e.length; n += 1) {
-        let r = e[n];
-        if ((r === `"` || r === `'`) && e[n - 1] !== `\\`) t = t === r ? `` : t || r;
-        else if (r === `#` && !t && (n === 0 || /\s/.test(e[n - 1]))) return e.slice(0, n);
+    scope.hp = function hp(text) {
+      let quoteCharacter = ``;
+      for (let characterIndex = 0; characterIndex < text.length; characterIndex += 1) {
+        let character = text[characterIndex];
+        if ((character === `"` || character === `'`) && text[characterIndex - 1] !== `\\`)
+          quoteCharacter = quoteCharacter === character ? `` : quoteCharacter || character;
+        else if (character === `#` && !quoteCharacter && (characterIndex === 0 || /\s/.test(text[characterIndex - 1])))
+          return text.slice(0, characterIndex);
       }
-      return e;
+      return text;
     };
-    scope.gp = function gp(e) {
-      let t = e.length;
-      if (!t)
+    scope.gp = function gp(portResults) {
+      let totalCount = portResults.length;
+      if (!totalCount)
         return {
           kind: `no-local-ports`,
           title: `代理池里没有本机端口条目`,
@@ -15316,113 +15654,143 @@ var sharedUiRuntime5 = createUiModuleRuntime({
           passed: 0,
           total: 0
         };
-      let n = e.filter((e2) => e2.test.ok).length;
-      if (n === t) return { kind: `ok`, title: `${t} 个端口全部连通`, passed: n, total: t };
-      let r = e.filter((e2) => e2.probe === `closed`), i = e.filter((e2) => e2.probe === `listening` && !e2.test.ok);
-      if (n === 0 && r.length === t)
+      let passedCount = portResults.filter((portResult) => portResult.test.ok).length;
+      if (passedCount === totalCount)
+        return {
+          kind: `ok`,
+          title: `${totalCount} 个端口全部连通`,
+          passed: passedCount,
+          total: totalCount
+        };
+      let closedPorts = portResults.filter((portResult) => portResult.probe === `closed`), failedListeningPorts = portResults.filter(
+        (portResult) => portResult.probe === `listening` && !portResult.test.ok
+      );
+      if (passedCount === 0 && closedPorts.length === totalCount)
         return {
           kind: `listener-missing`,
-          title: `${t} 个端口没有一个在监听`,
+          title: `${totalCount} 个端口没有一个在监听`,
           hint: `说明 Clash Verge 还没用上这份配置:确认已「复制自动更新脚本」并且粘进了对应订阅的扩展配置 → Script,然后重载内核。若刚重载过,再等几秒。`,
-          passed: n,
-          total: t
+          passed: passedCount,
+          total: totalCount
         };
-      if (n === 0 && i.length === t)
+      if (passedCount === 0 && failedListeningPorts.length === totalCount)
         return {
           kind: `node-mismatch`,
-          title: `${t} 个端口都在监听,但全部连不通`,
+          title: `${totalCount} 个端口都在监听,但全部连不通`,
           hint: `端口本身是好的,失败在节点这一层。最常见的原因是 Clash Verge 当前激活的订阅不是生成脚本时用的那一份(节点名对不上会被内核拒绝),或这些节点确实已失效。先在「全部节点」逐个测活,并确认 Verge 里激活的是飞鸟云订阅。`,
-          passed: n,
-          total: t
+          passed: passedCount,
+          total: totalCount
         };
-      let a = r.length ? `${r.length} 个端口没人监听` : ``, o = i.length ? `${i.length} 个端口在监听但连不通` : ``, s = t - n - r.length - i.length;
+      let closedPortsMessage = closedPorts.length ? `${closedPorts.length} 个端口没人监听` : ``, failedListeningPortsMessage = failedListeningPorts.length ? `${failedListeningPorts.length} 个端口在监听但连不通` : ``, unknownPortCount = totalCount - passedCount - closedPorts.length - failedListeningPorts.length;
       return {
         kind: `partial`,
-        title: `${n}/${t} 个端口连通`,
+        title: `${passedCount}/${totalCount} 个端口连通`,
         hint: [
-          a && `${a}(脚本可能只生效了一部分,重载一次内核试试)`,
-          o && `${o}(节点失效或名字对不上)`,
-          s > 0 && `${s} 个非本机端口无法用这种方式判断`
+          closedPortsMessage && `${closedPortsMessage}(脚本可能只生效了一部分,重载一次内核试试)`,
+          failedListeningPortsMessage && `${failedListeningPortsMessage}(节点失效或名字对不上)`,
+          unknownPortCount > 0 && `${unknownPortCount} 个非本机端口无法用这种方式判断`
         ].filter(Boolean).join(`;`) || `对失败项逐个排查。`,
-        passed: n,
-        total: t
+        passed: passedCount,
+        total: totalCount
       };
     };
     scope._p = function _p({
-      open: e,
-      initialProxyId: t,
-      proxies: n,
-      accounts: r,
-      sites: i,
-      onAssign: a,
-      onSetAccountProxy: o,
-      onShowImport: s,
-      disabled: c2 = false,
-      onBusyChange: l,
-      onProxyChange: u
+      open,
+      initialProxyId,
+      proxies,
+      accounts,
+      sites,
+      onAssign,
+      onSetAccountProxy,
+      onShowImport,
+      disabled = false,
+      onBusyChange,
+      onProxyChange
     }) {
-      let f2 = (0, scope.k.useMemo)(() => n.filter((e2) => !(0, scope.xd)(e2)), [n]), [p, g] = (0, scope.k.useState)(t ?? ``), [_, v2] = (0, scope.k.useState)(/* @__PURE__ */ new Set()), [y, b] = (0, scope.k.useState)(``), [x, S] = (0, scope.k.useState)(false), [C2, w2] = (0, scope.k.useState)(null), [T, E] = (0, scope.k.useState)(null), ee = (0, scope.k.useRef)(false), D = c2 || x || C2 !== null;
+      let availableProxies = (0, scope.k.useMemo)(
+        () => proxies.filter((proxy) => !(0, scope.xd)(proxy)),
+        [proxies]
+      ), [selectedProxyId, setSelectedProxyId] = (0, scope.k.useState)(initialProxyId ?? ``), [selectedAccountIds, setSelectedAccountIds] = (0, scope.k.useState)(/* @__PURE__ */ new Set()), [searchText, setSearchText] = (0, scope.k.useState)(``), [isAssigning, setIsAssigning] = (0, scope.k.useState)(false), [releasingAccountId, setReleasingAccountId] = (0, scope.k.useState)(null), [statusMessage, setStatusMessage] = (0, scope.k.useState)(null), operationActiveRef = (0, scope.k.useRef)(false), isBusy = disabled || isAssigning || releasingAccountId !== null;
       (0, scope.k.useEffect)(() => {
-        e && g(t ?? ``);
-      }, [e, t]), (0, scope.k.useEffect)(() => {
-        e && (v2(/* @__PURE__ */ new Set()), b(``), E(null));
-      }, [e]), (0, scope.k.useEffect)(() => {
-        E(null);
-      }, [p]);
-      let A = f2.find((e2) => e2.id === p), j = (0, scope.k.useMemo)(() => new Map(i.map((e2) => [e2.id, e2])), [i]), M = r.filter((e2) => {
-        let t2 = j.get(e2.siteId);
-        return !y.trim() || `${e2.username} ${e2.label ?? ``} ${t2?.name ?? ``}`.toLowerCase().includes(y.trim().toLowerCase());
-      }), N = r.filter((e2) => _.has(e2.id)), P = M.length > 0 && M.every((e2) => _.has(e2.id)), ne = /* @__PURE__ */ new Map();
-      for (let e2 of M) {
-        let t2 = ne.get(e2.siteId) ?? {
-          siteId: e2.siteId,
-          siteName: j.get(e2.siteId)?.name ?? `未知站点`,
+        open && setSelectedProxyId(initialProxyId ?? ``);
+      }, [open, initialProxyId]), (0, scope.k.useEffect)(() => {
+        open && (setSelectedAccountIds(/* @__PURE__ */ new Set()), setSearchText(``), setStatusMessage(null));
+      }, [open]), (0, scope.k.useEffect)(() => {
+        setStatusMessage(null);
+      }, [selectedProxyId]);
+      let selectedProxy = availableProxies.find((proxy) => proxy.id === selectedProxyId), sitesById = (0, scope.k.useMemo)(
+        () => new Map(sites.map((site) => [site.id, site])),
+        [sites]
+      ), visibleAccounts = accounts.filter((account) => {
+        let site = sitesById.get(account.siteId);
+        return !searchText.trim() || `${account.username} ${account.label ?? ``} ${site?.name ?? ``}`.toLowerCase().includes(searchText.trim().toLowerCase());
+      }), selectedAccounts = accounts.filter((account) => selectedAccountIds.has(account.id)), allVisibleSelected = visibleAccounts.length > 0 && visibleAccounts.every((account) => selectedAccountIds.has(account.id)), accountsBySite = /* @__PURE__ */ new Map();
+      for (let account of visibleAccounts) {
+        let siteGroup = accountsBySite.get(account.siteId) ?? {
+          siteId: account.siteId,
+          siteName: sitesById.get(account.siteId)?.name ?? `未知站点`,
           accounts: []
         };
-        t2.accounts.push(e2), ne.set(e2.siteId, t2);
+        siteGroup.accounts.push(account), accountsBySite.set(account.siteId, siteGroup);
       }
-      let re = [...ne.values()];
-      function ie(e2) {
-        E(null), v2((t2) => {
-          let n2 = new Set(t2);
-          return n2.has(e2) ? n2.delete(e2) : n2.add(e2), n2;
+      let siteGroups = [...accountsBySite.values()];
+      function ie(accountId) {
+        setStatusMessage(null), setSelectedAccountIds((previousAccountIds) => {
+          let nextAccountIds = new Set(previousAccountIds);
+          return nextAccountIds.has(accountId) ? nextAccountIds.delete(accountId) : nextAccountIds.add(accountId), nextAccountIds;
         });
       }
       function ae() {
-        E(null), v2((e2) => {
-          let t2 = new Set(e2);
-          for (let e3 of M) P ? t2.delete(e3.id) : t2.add(e3.id);
-          return t2;
+        setStatusMessage(null), setSelectedAccountIds((previousAccountIds) => {
+          let nextAccountIds = new Set(previousAccountIds);
+          for (let account of visibleAccounts)
+            allVisibleSelected ? nextAccountIds.delete(account.id) : nextAccountIds.add(account.id);
+          return nextAccountIds;
         });
       }
       async function F() {
-        if (c2 || !A || ee.current || !_.size) return;
-        let e2 = N.map((e3) => ({ accountId: e3.id, proxyId: A.id, pinned: true }));
-        if (e2.length) {
-          ee.current = true, S(true), l?.(true), E(null);
+        if (disabled || !selectedProxy || operationActiveRef.current || !selectedAccountIds.size)
+          return;
+        let assignments = selectedAccounts.map((account) => ({
+          accountId: account.id,
+          proxyId: selectedProxy.id,
+          pinned: true
+        }));
+        if (assignments.length) {
+          operationActiveRef.current = true, setIsAssigning(true), onBusyChange?.(true), setStatusMessage(null);
           try {
-            let t2 = await a(e2);
-            v2(/* @__PURE__ */ new Set()), E({ text: `已为 ${t2} 个账号绑定到“${A.name}”。` });
-          } catch (e3) {
-            E({ text: e3 instanceof Error ? e3.message : `保存失败，请重试。`, error: true });
+            let assignedCount = await onAssign(assignments);
+            setSelectedAccountIds(/* @__PURE__ */ new Set()), setStatusMessage({
+              text: `已为 ${assignedCount} 个账号绑定到“${selectedProxy.name}”。`
+            });
+          } catch (error) {
+            setStatusMessage({
+              text: error instanceof Error ? error.message : `保存失败，请重试。`,
+              error: true
+            });
           } finally {
-            ee.current = false, S(false), l?.(false);
+            operationActiveRef.current = false, setIsAssigning(false), onBusyChange?.(false);
           }
         }
       }
-      async function I(e2) {
-        if (!(c2 || ee.current)) {
-          ee.current = true, w2(e2.id), l?.(true), E(null);
+      async function I(account) {
+        if (!(disabled || operationActiveRef.current)) {
+          operationActiveRef.current = true, setReleasingAccountId(account.id), onBusyChange?.(true), setStatusMessage(null);
           try {
-            await o(e2.id, { proxyMode: `inherit` }), E({ text: `${e2.label || e2.username} 已取消绑定，将跟随站点设置。` });
-          } catch (e3) {
-            E({ text: e3 instanceof Error ? e3.message : `取消绑定失败，请重试。`, error: true });
+            await onSetAccountProxy(account.id, { proxyMode: `inherit` }), setStatusMessage({
+              text: `${account.label || account.username} 已取消绑定，将跟随站点设置。`
+            });
+          } catch (error) {
+            setStatusMessage({
+              text: error instanceof Error ? error.message : `取消绑定失败，请重试。`,
+              error: true
+            });
           } finally {
-            ee.current = false, w2(null), l?.(false);
+            operationActiveRef.current = false, setReleasingAccountId(null), onBusyChange?.(false);
           }
         }
       }
-      return r.length ? (0, scope.O.jsxs)(`div`, {
+      return accounts.length ? (0, scope.O.jsxs)(`div`, {
         children: [
           (0, scope.O.jsxs)(`div`, {
             className: `grid gap-3 p-4 sm:grid-cols-[minmax(0,1fr)_minmax(0,0.8fr)]`,
@@ -15435,34 +15803,34 @@ var sharedUiRuntime5 = createUiModuleRuntime({
                     children: `绑定到`
                   }),
                   (0, scope.O.jsxs)(`select`, {
-                    value: A?.id ?? ``,
-                    onChange: (e2) => {
-                      g(e2.target.value), u?.(e2.target.value);
+                    value: selectedProxy?.id ?? ``,
+                    onChange: (event) => {
+                      setSelectedProxyId(event.target.value), onProxyChange?.(event.target.value);
                     },
-                    disabled: D || !f2.length,
+                    disabled: isBusy || !availableProxies.length,
                     "aria-label": `选择绑定代理`,
                     className: `h-9 w-full min-w-0 rounded-lg border border-slate-200 bg-white px-2 text-[13px] outline-none focus:border-blue-400 dark:border-slate-700 dark:bg-slate-900`,
                     children: [
                       (0, scope.O.jsx)(`option`, {
                         value: ``,
-                        children: f2.length ? `选择代理` : `暂无代理`
+                        children: availableProxies.length ? `选择代理` : `暂无代理`
                       }),
-                      f2.map(
-                        (e2) => (0, scope.O.jsxs)(
+                      availableProxies.map(
+                        (proxy) => (0, scope.O.jsxs)(
                           `option`,
                           {
-                            value: e2.id,
+                            value: proxy.id,
                             children: [
-                              e2.name,
+                              proxy.name,
                               ` · `,
-                              (0, scope.Cd)(e2),
+                              (0, scope.Cd)(proxy),
                               `://`,
-                              e2.host,
+                              proxy.host,
                               `:`,
-                              e2.port
+                              proxy.port
                             ]
                           },
-                          e2.id
+                          proxy.id
                         )
                       )
                     ]
@@ -15483,9 +15851,9 @@ var sharedUiRuntime5 = createUiModuleRuntime({
                         className: `pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-slate-400`
                       }),
                       (0, scope.O.jsx)(`input`, {
-                        value: y,
-                        onChange: (e2) => b(e2.target.value),
-                        disabled: D,
+                        value: searchText,
+                        onChange: (event) => setSearchText(event.target.value),
+                        disabled: isBusy,
                         "aria-label": `搜索绑定账号`,
                         placeholder: `账号或站点名称`,
                         className: `h-9 w-full rounded-lg border border-slate-200 bg-white pl-9 pr-3 text-[13px] outline-none placeholder:text-slate-400 focus:border-blue-400 dark:border-slate-700 dark:bg-slate-900`
@@ -15496,14 +15864,14 @@ var sharedUiRuntime5 = createUiModuleRuntime({
               })
             ]
           }),
-          !f2.length && (0, scope.O.jsxs)(`p`, {
+          !availableProxies.length && (0, scope.O.jsxs)(`p`, {
             className: `px-4 pb-3 text-xs text-slate-500 dark:text-slate-400`,
             children: [
               `尚无可绑定的代理。`,
               (0, scope.O.jsx)(`button`, {
                 type: `button`,
-                onClick: s,
-                disabled: D,
+                onClick: onShowImport,
+                disabled: isBusy,
                 className: `ml-1 font-medium text-blue-600 hover:underline disabled:opacity-40 dark:text-blue-400`,
                 children: `去添加代理`
               })
@@ -15519,9 +15887,9 @@ var sharedUiRuntime5 = createUiModuleRuntime({
                     type: `checkbox`,
                     "aria-label": `全选当前结果`,
                     className: `size-4 shrink-0 accent-blue-600`,
-                    checked: P,
+                    checked: allVisibleSelected,
                     onChange: ae,
-                    disabled: D || !M.length
+                    disabled: isBusy || !visibleAccounts.length
                   }),
                   `账号`
                 ]
@@ -15533,11 +15901,11 @@ var sharedUiRuntime5 = createUiModuleRuntime({
           (0, scope.O.jsxs)(`div`, {
             className: `max-h-[28rem] overflow-y-auto xl:max-h-[clamp(12rem,calc(100dvh_-_42rem),28rem)]`,
             children: [
-              re.map(
-                (e2) => (0, scope.O.jsxs)(
+              siteGroups.map(
+                (siteGroup) => (0, scope.O.jsxs)(
                   `section`,
                   {
-                    "aria-label": e2.siteName,
+                    "aria-label": siteGroup.siteName,
                     children: [
                       (0, scope.O.jsxs)(`header`, {
                         className: `sticky top-0 z-10 flex items-center gap-1.5 border-b border-slate-100 bg-slate-50/95 px-4 py-2 text-xs text-slate-500 backdrop-blur dark:border-slate-800 dark:bg-slate-900/95 dark:text-slate-400`,
@@ -15545,19 +15913,23 @@ var sharedUiRuntime5 = createUiModuleRuntime({
                           (0, scope.O.jsx)(scope.te, { className: `size-3.5 shrink-0` }),
                           (0, scope.O.jsx)(`strong`, {
                             className: `min-w-0 flex-1 truncate font-medium`,
-                            children: e2.siteName
+                            children: siteGroup.siteName
                           }),
                           (0, scope.O.jsxs)(`span`, {
-                            children: [e2.accounts.length, ` 个账号`]
+                            children: [siteGroup.accounts.length, ` 个账号`]
                           })
                         ]
                       }),
-                      e2.accounts.map((e3) => {
-                        let t2 = (0, scope.wd)(e3, j.get(e3.siteId) ?? {}, n), r2 = t2.kind === `direct` ? `直连` : t2.kind === `name-only` ? `${t2.label}（缺少地址）` : t2.label, i2 = t2.kind === `proxy` && t2.inherited ? `跟随站点` : e3.proxyMode === `pool` ? e3.proxyPinned ? `手动绑定` : `自动分配` : ``, a2 = _.has(e3.id), o2 = C2 === e3.id;
+                      siteGroup.accounts.map((account) => {
+                        let proxySummary = (0, scope.wd)(
+                          account,
+                          sitesById.get(account.siteId) ?? {},
+                          proxies
+                        ), proxyLabel = proxySummary.kind === `direct` ? `直连` : proxySummary.kind === `name-only` ? `${proxySummary.label}（缺少地址）` : proxySummary.label, assignmentLabel = proxySummary.kind === `proxy` && proxySummary.inherited ? `跟随站点` : account.proxyMode === `pool` ? account.proxyPinned ? `手动绑定` : `自动分配` : ``, isSelected = selectedAccountIds.has(account.id), isReleasing = releasingAccountId === account.id;
                         return (0, scope.O.jsxs)(
                           `div`,
                           {
-                            className: `grid grid-cols-[minmax(0,1fr)_minmax(0,0.8fr)_2.5rem] items-center gap-2 border-b border-slate-100 px-4 py-3 last:border-b-0 dark:border-slate-800 ${a2 ? `bg-blue-50/70 dark:bg-blue-950/25` : `hover:bg-slate-50/70 dark:hover:bg-slate-900/40`}`,
+                            className: `grid grid-cols-[minmax(0,1fr)_minmax(0,0.8fr)_2.5rem] items-center gap-2 border-b border-slate-100 px-4 py-3 last:border-b-0 dark:border-slate-800 ${isSelected ? `bg-blue-50/70 dark:bg-blue-950/25` : `hover:bg-slate-50/70 dark:hover:bg-slate-900/40`}`,
                             children: [
                               (0, scope.O.jsxs)(`label`, {
                                 className: `flex min-w-0 cursor-pointer items-center gap-2.5`,
@@ -15565,23 +15937,23 @@ var sharedUiRuntime5 = createUiModuleRuntime({
                                   (0, scope.O.jsx)(`input`, {
                                     type: `checkbox`,
                                     className: `size-4 shrink-0 accent-blue-600`,
-                                    checked: a2,
-                                    onChange: () => ie(e3.id),
-                                    disabled: D,
-                                    "aria-label": `选择 ${e3.label || e3.username}`
+                                    checked: isSelected,
+                                    onChange: () => ie(account.id),
+                                    disabled: isBusy,
+                                    "aria-label": `选择 ${account.label || account.username}`
                                   }),
                                   (0, scope.O.jsxs)(`span`, {
                                     className: `min-w-0`,
                                     children: [
                                       (0, scope.O.jsx)(`strong`, {
-                                        title: e3.label || e3.username,
+                                        title: account.label || account.username,
                                         className: `block truncate text-[13px] font-medium`,
-                                        children: e3.label || e3.username
+                                        children: account.label || account.username
                                       }),
-                                      e3.label && (0, scope.O.jsx)(`span`, {
-                                        title: e3.username,
+                                      account.label && (0, scope.O.jsx)(`span`, {
+                                        title: account.username,
                                         className: `mt-0.5 block truncate text-xs text-slate-500 dark:text-slate-400`,
-                                        children: e3.username
+                                        children: account.username
                                       })
                                     ]
                                   })
@@ -15591,23 +15963,23 @@ var sharedUiRuntime5 = createUiModuleRuntime({
                                 className: `min-w-0`,
                                 children: [
                                   (0, scope.O.jsx)(`span`, {
-                                    title: r2,
-                                    className: `block truncate text-[13px] ${t2.kind === `invalid` || t2.kind === `name-only` ? `text-amber-700 dark:text-amber-300` : `text-slate-600 dark:text-slate-300`}`,
-                                    children: r2
+                                    title: proxyLabel,
+                                    className: `block truncate text-[13px] ${proxySummary.kind === `invalid` || proxySummary.kind === `name-only` ? `text-amber-700 dark:text-amber-300` : `text-slate-600 dark:text-slate-300`}`,
+                                    children: proxyLabel
                                   }),
-                                  i2 && (0, scope.O.jsx)(`span`, {
+                                  assignmentLabel && (0, scope.O.jsx)(`span`, {
                                     className: `mt-0.5 block text-xs text-slate-500 dark:text-slate-400`,
-                                    children: i2
+                                    children: assignmentLabel
                                   })
                                 ]
                               }),
-                              e3.proxyMode === `pool` && e3.proxyId ? (0, scope.O.jsx)(`button`, {
+                              account.proxyMode === `pool` && account.proxyId ? (0, scope.O.jsx)(`button`, {
                                 type: `button`,
-                                onClick: () => void I(e3),
-                                disabled: D,
-                                "aria-label": `取消 ${e3.label || e3.username} 的绑定`,
+                                onClick: () => void I(account),
+                                disabled: isBusy,
+                                "aria-label": `取消 ${account.label || account.username} 的绑定`,
                                 className: `h-8 rounded-md text-right text-xs text-slate-500 hover:text-blue-600 disabled:opacity-40 dark:text-slate-400 dark:hover:text-blue-300`,
-                                children: o2 ? (0, scope.O.jsx)(scope.m, {
+                                children: isReleasing ? (0, scope.O.jsx)(scope.m, {
                                   className: `ml-auto size-3.5 animate-spin`
                                 }) : `解绑`
                               }) : (0, scope.O.jsx)(`span`, {
@@ -15616,15 +15988,15 @@ var sharedUiRuntime5 = createUiModuleRuntime({
                               })
                             ]
                           },
-                          e3.id
+                          account.id
                         );
                       })
                     ]
                   },
-                  e2.siteId
+                  siteGroup.siteId
                 )
               ),
-              !re.length && (0, scope.O.jsx)(`p`, {
+              !siteGroups.length && (0, scope.O.jsx)(`p`, {
                 className: `px-4 py-10 text-center text-[13px] text-slate-500 dark:text-slate-400`,
                 children: `没有匹配的账号。`
               })
@@ -15637,9 +16009,9 @@ var sharedUiRuntime5 = createUiModuleRuntime({
                 className: `min-w-0 text-xs text-slate-500 dark:text-slate-400`,
                 children: [
                   (0, scope.O.jsx)(`span`, {
-                    children: N.length ? `已选 ${N.length} 个账号` : `勾选要绑定的账号`
+                    children: selectedAccounts.length ? `已选 ${selectedAccounts.length} 个账号` : `勾选要绑定的账号`
                   }),
-                  N.length > 0 && !A && (0, scope.O.jsx)(`span`, {
+                  selectedAccounts.length > 0 && !selectedProxy && (0, scope.O.jsx)(`span`, {
                     className: `ml-2 text-amber-700 dark:text-amber-300`,
                     children: `请选择目标代理`
                   })
@@ -15647,20 +16019,20 @@ var sharedUiRuntime5 = createUiModuleRuntime({
               }),
               (0, scope.O.jsxs)(`button`, {
                 type: `button`,
-                disabled: D || !A || !N.length,
+                disabled: isBusy || !selectedProxy || !selectedAccounts.length,
                 onClick: () => void F(),
                 className: `inline-flex h-9 items-center justify-center gap-1.5 rounded-lg bg-blue-600 px-4 text-[13px] font-medium text-white hover:bg-blue-700 disabled:opacity-40`,
                 children: [
-                  x ? (0, scope.O.jsx)(scope.m, { className: `size-3.5 animate-spin` }) : (0, scope.O.jsx)(scope.h, { className: `size-3.5` }),
-                  x ? `保存中…` : `保存绑定`
+                  isAssigning ? (0, scope.O.jsx)(scope.m, { className: `size-3.5 animate-spin` }) : (0, scope.O.jsx)(scope.h, { className: `size-3.5` }),
+                  isAssigning ? `保存中…` : `保存绑定`
                 ]
               })
             ]
           }),
-          T && (0, scope.O.jsx)(`p`, {
-            role: T.error ? `alert` : `status`,
-            className: `border-t border-slate-100 px-4 py-3 text-[13px] dark:border-slate-800 ${T.error ? `text-rose-600 dark:text-rose-400` : `text-emerald-700 dark:text-emerald-400`}`,
-            children: T.text
+          statusMessage && (0, scope.O.jsx)(`p`, {
+            role: statusMessage.error ? `alert` : `status`,
+            className: `border-t border-slate-100 px-4 py-3 text-[13px] dark:border-slate-800 ${statusMessage.error ? `text-rose-600 dark:text-rose-400` : `text-emerald-700 dark:text-emerald-400`}`,
+            children: statusMessage.text
           })
         ]
       }) : (0, scope.O.jsx)(`p`, {
@@ -15668,152 +16040,184 @@ var sharedUiRuntime5 = createUiModuleRuntime({
         children: `还没有账号，添加账号后即可分配代理。`
       });
     };
-    scope.vp = function vp(e) {
-      let t = e.proxyMode ?? `inherit`;
-      return t === `pool` ? !!e.proxyId && e.proxyPinned === true : t === `custom` || t === `none`;
+    scope.vp = function vp(account) {
+      let proxyMode = account.proxyMode ?? `inherit`;
+      return proxyMode === `pool` ? !!account.proxyId && account.proxyPinned === true : proxyMode === `custom` || proxyMode === `none`;
     };
-    scope.yp = function yp(e, t, n = `unassigned`) {
-      if (!t.length) return { assignments: [], skipped: 0, unusedProxies: 0 };
-      let r = n === `all` ? [...e] : e.filter((e2) => !(0, scope.vp)(e2));
+    scope.yp = function yp(accounts, proxyIds, assignmentMode = `unassigned`) {
+      if (!proxyIds.length) return { assignments: [], skipped: 0, unusedProxies: 0 };
+      let eligibleAccounts = assignmentMode === `all` ? [...accounts] : accounts.filter((account) => !(0, scope.vp)(account));
       return {
-        assignments: r.map((e2, n2) => ({ accountId: e2.id, proxyId: t[n2 % t.length] })),
-        skipped: e.length - r.length,
-        unusedProxies: Math.max(0, t.length - r.length)
+        assignments: eligibleAccounts.map((account, accountIndex) => ({
+          accountId: account.id,
+          proxyId: proxyIds[accountIndex % proxyIds.length]
+        })),
+        skipped: accounts.length - eligibleAccounts.length,
+        unusedProxies: Math.max(0, proxyIds.length - eligibleAccounts.length)
       };
     };
-    scope.Sp = function Sp(e) {
-      let t = e.trim();
-      if (!t) return { ...scope.xp };
-      for (let e2 of [0, 1])
-        for (let n of scope.bp) {
-          let r = n.patterns[e2];
-          if (r && r.test(t)) return { key: n.key, label: n.label };
+    scope.Sp = function Sp(nodeName) {
+      let trimmedName = nodeName.trim();
+      if (!trimmedName) return { ...scope.xp };
+      for (let patternIndex of [0, 1])
+        for (let region of scope.bp) {
+          let regionPattern = region.patterns[patternIndex];
+          if (regionPattern && regionPattern.test(trimmedName))
+            return { key: region.key, label: region.label };
         }
       return { ...scope.xp };
     };
-    scope.Cp = function Cp(e, t) {
-      let n = /* @__PURE__ */ new Map();
-      for (let r of e) {
-        let e2 = (0, scope.Sp)(t(r)), i = n.get(e2.key);
-        i ? i.items.push(r) : n.set(e2.key, { key: e2.key, label: e2.label, items: [r] });
+    scope.Cp = function Cp(items, getNodeName) {
+      let groupsByRegion = /* @__PURE__ */ new Map();
+      for (let item of items) {
+        let region = (0, scope.Sp)(getNodeName(item)), regionGroup = groupsByRegion.get(region.key);
+        regionGroup ? regionGroup.items.push(item) : groupsByRegion.set(region.key, { key: region.key, label: region.label, items: [item] });
       }
-      return [...n.values()].sort(
-        (e2, t2) => e2.key === scope.xp.key ? 1 : t2.key === scope.xp.key ? -1 : t2.items.length - e2.items.length || e2.label.localeCompare(t2.label, `zh-Hans-CN`)
+      return [...groupsByRegion.values()].sort(
+        (leftGroup, rightGroup) => leftGroup.key === scope.xp.key ? 1 : rightGroup.key === scope.xp.key ? -1 : rightGroup.items.length - leftGroup.items.length || leftGroup.label.localeCompare(rightGroup.label, `zh-Hans-CN`)
       );
     };
-    scope.wp = function wp(e, t, n) {
-      let r = /* @__PURE__ */ new Map();
-      for (let e2 of t)
-        n.has(e2.id) || (e2.proxyMode ?? `inherit`) === `pool` && e2.proxyId && r.set(e2.proxyId, (r.get(e2.proxyId) ?? 0) + 1);
-      let i = /* @__PURE__ */ new Map(), a = [];
-      return e.filter((e2) => !(0, scope.xd)(e2)).forEach((e2, t2) => {
-        let n2 = { id: e2.id, used: r.get(e2.id) ?? 0, order: t2 };
-        a.push(n2);
-        let o = (0, scope.Sp)(e2.name).key, s = i.get(o);
-        s ? s.push(n2) : i.set(o, [n2]);
-      }), { byRegion: i, all: a };
+    scope.wp = function wp(proxies, accounts, excludedAccountIds) {
+      let usageByProxyId = /* @__PURE__ */ new Map();
+      for (let account of accounts)
+        excludedAccountIds.has(account.id) || (account.proxyMode ?? `inherit`) === `pool` && account.proxyId && usageByProxyId.set(account.proxyId, (usageByProxyId.get(account.proxyId) ?? 0) + 1);
+      let candidatesByRegion = /* @__PURE__ */ new Map(), allCandidates = [];
+      return proxies.filter((proxy) => !(0, scope.xd)(proxy)).forEach((proxy, proxyIndex) => {
+        let candidate = {
+          id: proxy.id,
+          used: usageByProxyId.get(proxy.id) ?? 0,
+          order: proxyIndex
+        };
+        allCandidates.push(candidate);
+        let regionKey = (0, scope.Sp)(proxy.name).key, regionCandidates = candidatesByRegion.get(regionKey);
+        regionCandidates ? regionCandidates.push(candidate) : candidatesByRegion.set(regionKey, [candidate]);
+      }), { byRegion: candidatesByRegion, all: allCandidates };
     };
-    scope.Tp = function Tp(e) {
-      return e.reduce(
-        (e2, t) => !e2 || t.used < e2.used || t.used === e2.used && t.order < e2.order ? t : e2,
+    scope.Tp = function Tp(candidates) {
+      return candidates.reduce(
+        (leastUsedCandidate, candidate) => !leastUsedCandidate || candidate.used < leastUsedCandidate.used || candidate.used === leastUsedCandidate.used && candidate.order < leastUsedCandidate.order ? candidate : leastUsedCandidate,
         void 0
       );
     };
-    scope.Ep = function Ep(e, t, n) {
-      let r = (0, scope.Tp)(e.byRegion.get(t) ?? []);
-      if (r) return { candidate: r, crossRegion: false };
-      if (!n) return;
-      let i = (0, scope.Tp)(e.all);
-      return i ? { candidate: i, crossRegion: true } : void 0;
+    scope.Ep = function Ep(candidatePool, regionKey, allowCrossRegion) {
+      let regionCandidate = (0, scope.Tp)(candidatePool.byRegion.get(regionKey) ?? []);
+      if (regionCandidate) return { candidate: regionCandidate, crossRegion: false };
+      if (!allowCrossRegion) return;
+      let fallbackCandidate = (0, scope.Tp)(candidatePool.all);
+      return fallbackCandidate ? { candidate: fallbackCandidate, crossRegion: true } : void 0;
     };
-    scope.Dp = function Dp(e, t) {
-      let n = new Map(t.map((e2) => [e2.id, e2]));
-      return e.filter((e2) => {
-        if ((e2.proxyMode ?? `inherit`) !== `pool` || !e2.proxyId) return false;
-        let t2 = n.get(e2.proxyId);
-        return !!t2 && (0, scope.xd)(t2);
+    scope.Dp = function Dp(accounts, proxies) {
+      let proxiesById = new Map(proxies.map((proxy) => [proxy.id, proxy]));
+      return accounts.filter((account) => {
+        if ((account.proxyMode ?? `inherit`) !== `pool` || !account.proxyId) return false;
+        let proxy = proxiesById.get(account.proxyId);
+        return !!proxy && (0, scope.xd)(proxy);
       });
     };
-    scope.Op = function Op(e, t, n = true) {
-      let r = new Map(t.map((e2) => [e2.id, e2])), i = (0, scope.Dp)(e, t);
-      if (!i.length) return { assignments: [], crossRegion: 0, unresolved: [] };
-      let a = (0, scope.wp)(t, e, new Set(i.map((e2) => e2.id))), o = [], s = [], c2 = 0;
-      for (let e2 of i) {
-        let t2 = r.get(e2.proxyId), i2 = (0, scope.Ep)(a, (0, scope.Sp)(t2.name).key, n);
-        i2 ? (i2.crossRegion && (c2 += 1), i2.candidate.used += 1, o.push({ accountId: e2.id, proxyId: i2.candidate.id })) : s.push({ accountId: e2.id, proxyName: t2.name });
+    scope.Op = function Op(accounts, proxies, allowCrossRegion = true) {
+      let proxiesById = new Map(proxies.map((proxy) => [proxy.id, proxy])), nameOnlyAccounts = (0, scope.Dp)(accounts, proxies);
+      if (!nameOnlyAccounts.length) return { assignments: [], crossRegion: 0, unresolved: [] };
+      let candidatePool = (0, scope.wp)(
+        proxies,
+        accounts,
+        new Set(nameOnlyAccounts.map((account) => account.id))
+      ), assignments = [], unresolvedAccounts = [], crossRegionCount = 0;
+      for (let account of nameOnlyAccounts) {
+        let currentProxy = proxiesById.get(account.proxyId), replacement = (0, scope.Ep)(
+          candidatePool,
+          (0, scope.Sp)(currentProxy.name).key,
+          allowCrossRegion
+        );
+        replacement ? (replacement.crossRegion && (crossRegionCount += 1), replacement.candidate.used += 1, assignments.push({ accountId: account.id, proxyId: replacement.candidate.id })) : unresolvedAccounts.push({ accountId: account.id, proxyName: currentProxy.name });
       }
-      return { assignments: o, crossRegion: c2, unresolved: s };
+      return {
+        assignments,
+        crossRegion: crossRegionCount,
+        unresolved: unresolvedAccounts
+      };
     };
     scope.Ap = function Ap({
-      proxies: e,
-      pool: t,
-      accounts: n,
-      onAssign: r,
-      disabled: i = false,
-      onBusyChange: a,
-      onTestProxy: o
+      proxies,
+      pool,
+      accounts,
+      onAssign,
+      disabled = false,
+      onBusyChange,
+      onTestProxy
     }) {
-      let s = t ?? e, c2 = (0, scope.k.useMemo)(() => e.filter((e2) => !(0, scope.xd)(e2)), [e]), l = (0, scope.k.useRef)(false), [d, f2] = (0, scope.k.useState)(`unassigned`), [p, h] = (0, scope.k.useState)(false), [g, _] = (0, scope.k.useState)(null), [v2, y] = (0, scope.k.useState)(null), [b, x] = (0, scope.k.useState)(false), [S, C2] = (0, scope.k.useState)(null), w2 = (0, scope.yp)(
-        n,
-        c2.map((e2) => e2.id),
-        d
-      ).assignments.length, T = (0, scope.k.useMemo)(() => (0, scope.Dp)(n, s), [n, s]);
+      let proxyPool = pool ?? proxies, availableProxies = (0, scope.k.useMemo)(
+        () => proxies.filter((proxy) => !(0, scope.xd)(proxy)),
+        [proxies]
+      ), operationActiveRef = (0, scope.k.useRef)(false), [assignmentMode, setAssignmentMode] = (0, scope.k.useState)(`unassigned`), [isAssigning, setIsAssigning] = (0, scope.k.useState)(false), [testProgress, setTestProgress] = (0, scope.k.useState)(null), [assignmentMessage, setAssignmentMessage] = (0, scope.k.useState)(null), [isRepairing, setIsRepairing] = (0, scope.k.useState)(false), [repairMessage, setRepairMessage] = (0, scope.k.useState)(null), eligibleAccountCount = (0, scope.yp)(
+        accounts,
+        availableProxies.map((proxy) => proxy.id),
+        assignmentMode
+      ).assignments.length, nameOnlyAccounts = (0, scope.k.useMemo)(
+        () => (0, scope.Dp)(accounts, proxyPool),
+        [accounts, proxyPool]
+      );
       async function E() {
-        if (i || l.current) return;
-        let e2 = (0, scope.Op)(n, s);
-        if (!e2.assignments.length)
-          C2(
-            e2.unresolved.length ? `没有可匹配的代理，${e2.unresolved.length} 个账号尚未换绑。请先添加代理。` : `没有需要换绑的账号。`
+        if (disabled || operationActiveRef.current) return;
+        let repairPlan = (0, scope.Op)(accounts, proxyPool);
+        if (!repairPlan.assignments.length)
+          setRepairMessage(
+            repairPlan.unresolved.length ? `没有可匹配的代理，${repairPlan.unresolved.length} 个账号尚未换绑。请先添加代理。` : `没有需要换绑的账号。`
           );
         else {
-          l.current = true, x(true), a?.(true), C2(null);
+          operationActiveRef.current = true, setIsRepairing(true), onBusyChange?.(true), setRepairMessage(null);
           try {
-            let t2 = await r(e2.assignments);
-            C2(
+            let assignedCount = await onAssign(repairPlan.assignments);
+            setRepairMessage(
               [
-                `已把 ${t2} 个账号换到真实出口`,
-                e2.crossRegion ? `其中 ${e2.crossRegion} 个只能跨区顶上（同地区没有可用出口），出口国家已改变` : ``,
-                e2.unresolved.length ? `${e2.unresolved.length} 个账号尚未找到可匹配的代理` : ``
+                `已把 ${assignedCount} 个账号换到真实出口`,
+                repairPlan.crossRegion ? `其中 ${repairPlan.crossRegion} 个只能跨区顶上（同地区没有可用出口），出口国家已改变` : ``,
+                repairPlan.unresolved.length ? `${repairPlan.unresolved.length} 个账号尚未找到可匹配的代理` : ``
               ].filter(Boolean).join(` · `)
             );
-          } catch (e3) {
-            C2(e3 instanceof Error ? `换绑失败：${e3.message}` : `换绑失败，请重试。`);
+          } catch (error) {
+            setRepairMessage(
+              error instanceof Error ? `换绑失败：${error.message}` : `换绑失败，请重试。`
+            );
           } finally {
-            l.current = false, x(false), a?.(false);
+            operationActiveRef.current = false, setIsRepairing(false), onBusyChange?.(false);
           }
         }
       }
       async function ee() {
-        if (!(i || !w2 || l.current)) {
-          l.current = true, h(true), a?.(true), y(null);
+        if (!(disabled || !eligibleAccountCount || operationActiveRef.current)) {
+          operationActiveRef.current = true, setIsAssigning(true), onBusyChange?.(true), setAssignmentMessage(null);
           try {
-            let e2 = [];
-            for (let [t3, n2] of c2.entries())
-              _(`测活 ${t3 + 1}/${c2.length} · ${n2.name}`), (o ? await o(n2) : await (0, scope.cd)({ type: `TEST_PROXY`, proxy: n2 }).then(
-                (e3) => e3.ok && e3.test?.ok === true
-              )) && e2.push(n2.id);
-            if (_(null), !e2.length) {
-              y(`池里 ${c2.length} 个已配置出口全部不通，没有写入任何绑定`);
+            let workingProxyIds = [];
+            for (let [proxyIndex, proxy] of availableProxies.entries())
+              setTestProgress(`测活 ${proxyIndex + 1}/${availableProxies.length} · ${proxy.name}`), (onTestProxy ? await onTestProxy(proxy) : await (0, scope.cd)({ type: `TEST_PROXY`, proxy }).then(
+                (response) => response.ok && response.test?.ok === true
+              )) && workingProxyIds.push(proxy.id);
+            if (setTestProgress(null), !workingProxyIds.length) {
+              setAssignmentMessage(
+                `池里 ${availableProxies.length} 个已配置出口全部不通，没有写入任何绑定`
+              );
               return;
             }
-            let t2 = (0, scope.yp)(n, e2, d);
-            if (!t2.assignments.length) {
-              y(`所有账号均有手动代理设置，没有需要分配的账号`);
+            let assignmentPlan = (0, scope.yp)(accounts, workingProxyIds, assignmentMode);
+            if (!assignmentPlan.assignments.length) {
+              setAssignmentMessage(`所有账号均有手动代理设置，没有需要分配的账号`);
               return;
             }
-            let i2 = await r(t2.assignments);
-            y(
+            let assignedCount = await onAssign(assignmentPlan.assignments);
+            setAssignmentMessage(
               [
-                `已为 ${i2} 个账号绑定节点`,
-                e2.length < c2.length ? `排除不通节点 ${c2.length - e2.length} 个` : ``,
-                t2.skipped ? `保留手动设置 ${t2.skipped} 个` : ``,
-                t2.unusedProxies ? `剩余未使用节点 ${t2.unusedProxies} 个` : ``
+                `已为 ${assignedCount} 个账号绑定节点`,
+                workingProxyIds.length < availableProxies.length ? `排除不通节点 ${availableProxies.length - workingProxyIds.length} 个` : ``,
+                assignmentPlan.skipped ? `保留手动设置 ${assignmentPlan.skipped} 个` : ``,
+                assignmentPlan.unusedProxies ? `剩余未使用节点 ${assignmentPlan.unusedProxies} 个` : ``
               ].filter(Boolean).join(` · `)
             );
-          } catch (e2) {
-            y(e2 instanceof Error ? `测活或分配失败：${e2.message}` : `测活或分配失败，请重试。`);
+          } catch (error) {
+            setAssignmentMessage(
+              error instanceof Error ? `测活或分配失败：${error.message}` : `测活或分配失败，请重试。`
+            );
           } finally {
-            l.current = false, _(null), h(false), a?.(false);
+            operationActiveRef.current = false, setTestProgress(null), setIsAssigning(false), onBusyChange?.(false);
           }
         }
       }
@@ -15836,7 +16240,7 @@ var sharedUiRuntime5 = createUiModuleRuntime({
               }),
               (0, scope.O.jsxs)(`span`, {
                 className: `text-xs text-slate-500 dark:text-slate-400`,
-                children: [c2.length, ` 个代理 · `, n.length, ` 个账号`]
+                children: [availableProxies.length, ` 个代理 · `, accounts.length, ` 个账号`]
               })
             ]
           }),
@@ -15845,7 +16249,7 @@ var sharedUiRuntime5 = createUiModuleRuntime({
             children: [
               (0, scope.O.jsxs)(`fieldset`, {
                 className: `min-w-0`,
-                disabled: i || p || b,
+                disabled: disabled || isAssigning || isRepairing,
                 children: [
                   (0, scope.O.jsx)(`legend`, {
                     className: `mb-2 text-xs font-medium text-slate-600 dark:text-slate-300`,
@@ -15854,45 +16258,47 @@ var sharedUiRuntime5 = createUiModuleRuntime({
                   (0, scope.O.jsx)(`div`, {
                     className: `grid grid-cols-2 gap-2`,
                     children: scope.kp.map(
-                      (e2) => (0, scope.O.jsxs)(
+                      (assignmentOption) => (0, scope.O.jsxs)(
                         `label`,
                         {
                           className: (0, scope.$)(
                             `flex cursor-pointer items-start gap-2.5 rounded-lg border px-3 py-2.5 text-[13px] transition-colors`,
-                            d === e2.value ? `border-blue-400 bg-blue-50/70 text-blue-800 dark:border-blue-500 dark:bg-blue-950/30 dark:text-blue-200` : `border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200 dark:hover:bg-slate-900`
+                            assignmentMode === assignmentOption.value ? `border-blue-400 bg-blue-50/70 text-blue-800 dark:border-blue-500 dark:bg-blue-950/30 dark:text-blue-200` : `border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200 dark:hover:bg-slate-900`
                           ),
                           children: [
                             (0, scope.O.jsx)(`input`, {
                               type: `radio`,
                               name: `assign-mode`,
                               className: `mt-0.5 size-4 shrink-0 accent-blue-600`,
-                              "aria-label": e2.label,
-                              value: e2.value,
-                              checked: d === e2.value,
-                              disabled: i || p || b,
-                              onChange: () => f2(e2.value)
+                              "aria-label": assignmentOption.label,
+                              value: assignmentOption.value,
+                              checked: assignmentMode === assignmentOption.value,
+                              disabled: disabled || isAssigning || isRepairing,
+                              onChange: () => setAssignmentMode(assignmentOption.value)
                             }),
                             (0, scope.O.jsxs)(`span`, {
                               children: [
                                 (0, scope.O.jsx)(`span`, {
                                   className: `block font-medium`,
-                                  children: e2.label
+                                  children: assignmentOption.label
                                 }),
                                 (0, scope.O.jsx)(`span`, {
                                   className: `mt-0.5 hidden text-xs leading-relaxed text-slate-500 sm:block dark:text-slate-400`,
-                                  children: e2.hint
+                                  children: assignmentOption.hint
                                 })
                               ]
                             })
                           ]
                         },
-                        e2.value
+                        assignmentOption.value
                       )
                     )
                   }),
                   (0, scope.O.jsx)(`p`, {
                     className: `mt-2 text-xs leading-relaxed text-slate-500 sm:hidden dark:text-slate-400`,
-                    children: scope.kp.find((e2) => e2.value === d)?.hint
+                    children: scope.kp.find(
+                      (assignmentOption) => assignmentOption.value === assignmentMode
+                    )?.hint
                   })
                 ]
               }),
@@ -15902,17 +16308,17 @@ var sharedUiRuntime5 = createUiModuleRuntime({
                   (0, scope.O.jsxs)(scope.Mu.button, {
                     whileTap: { scale: 0.98 },
                     type: `button`,
-                    disabled: i || !w2 || p || b,
+                    disabled: disabled || !eligibleAccountCount || isAssigning || isRepairing,
                     onClick: ee,
                     className: `flex h-11 w-full items-center justify-center gap-2 rounded-lg bg-blue-600 px-4 text-sm font-semibold text-white transition-colors hover:bg-blue-700 disabled:opacity-45`,
                     children: [
-                      p ? (0, scope.O.jsx)(scope.m, { className: `size-4 animate-spin` }) : (0, scope.O.jsx)(scope.u, { className: `size-4` }),
-                      p ? `正在测活并分配…` : `测活并分配`
+                      isAssigning ? (0, scope.O.jsx)(scope.m, { className: `size-4 animate-spin` }) : (0, scope.O.jsx)(scope.u, { className: `size-4` }),
+                      isAssigning ? `正在测活并分配…` : `测活并分配`
                     ]
                   }),
                   (0, scope.O.jsxs)(`p`, {
                     className: `text-center text-xs text-slate-500 dark:text-slate-400`,
-                    children: [`本次分配 `, w2, ` 个账号`]
+                    children: [`本次分配 `, eligibleAccountCount, ` 个账号`]
                   })
                 ]
               })
@@ -15922,95 +16328,105 @@ var sharedUiRuntime5 = createUiModuleRuntime({
             className: `text-xs leading-relaxed text-slate-500 dark:text-slate-400`,
             children: `先检查连接，再把通过测活的代理按顺序分给账号；代理不足时循环使用。`
           }),
-          g && (0, scope.O.jsx)(`p`, {
+          testProgress && (0, scope.O.jsx)(`p`, {
             role: `status`,
             className: `break-words rounded-lg bg-blue-50 px-3 py-2 text-xs text-blue-700 dark:bg-blue-950/40 dark:text-blue-300`,
-            children: g
+            children: testProgress
           }),
-          !c2.length && (0, scope.O.jsx)(`p`, {
+          !availableProxies.length && (0, scope.O.jsx)(`p`, {
             className: `text-xs text-amber-700 dark:text-amber-300`,
             children: `请先添加代理。`
           }),
-          !!c2.length && !w2 && (0, scope.O.jsx)(`p`, {
+          !!availableProxies.length && !eligibleAccountCount && (0, scope.O.jsx)(`p`, {
             className: `text-xs text-slate-500 dark:text-slate-400`,
-            children: n.length ? `当前账号均有手动设置。如需覆盖，请选择“全部重新分配”。` : `请先添加账号。`
+            children: accounts.length ? `当前账号均有手动设置。如需覆盖，请选择“全部重新分配”。` : `请先添加账号。`
           }),
-          v2 && (0, scope.O.jsx)(`p`, {
+          assignmentMessage && (0, scope.O.jsx)(`p`, {
             role: `status`,
             className: `rounded-lg bg-slate-50 px-3 py-2.5 text-[13px] leading-relaxed text-slate-700 dark:bg-slate-900 dark:text-slate-200`,
-            children: v2
+            children: assignmentMessage
           }),
-          T.length > 0 && (0, scope.O.jsxs)(`div`, {
+          nameOnlyAccounts.length > 0 && (0, scope.O.jsxs)(`div`, {
             className: `space-y-2 rounded-lg bg-amber-50 p-2.5 ring-1 ring-amber-500/20 dark:bg-amber-950/30`,
             children: [
               (0, scope.O.jsxs)(`p`, {
                 className: `text-[11px] leading-relaxed text-amber-800 dark:text-amber-200`,
-                children: [T.length, ` 个账号绑定的节点缺少代理地址，可尝试匹配同地区的代理。`]
+                children: [
+                  nameOnlyAccounts.length,
+                  ` 个账号绑定的节点缺少代理地址，可尝试匹配同地区的代理。`
+                ]
               }),
               (0, scope.O.jsxs)(scope.Mu.button, {
                 whileTap: { scale: 0.98 },
                 type: `button`,
-                disabled: i || p || b,
+                disabled: disabled || isAssigning || isRepairing,
                 onClick: E,
                 className: `flex w-full items-center justify-center gap-1.5 rounded-xl bg-amber-500 px-3 py-2 text-[11px] font-medium text-white transition-colors hover:bg-amber-600 disabled:opacity-40`,
                 children: [
-                  b ? (0, scope.O.jsx)(scope.m, { className: `size-3.5 animate-spin` }) : (0, scope.O.jsx)(scope.ed, { className: `size-3.5` }),
-                  b ? `换绑中...` : `换到同地区的真实出口（${T.length} 个）`
+                  isRepairing ? (0, scope.O.jsx)(scope.m, { className: `size-3.5 animate-spin` }) : (0, scope.O.jsx)(scope.ed, { className: `size-3.5` }),
+                  isRepairing ? `换绑中...` : `换到同地区的真实出口（${nameOnlyAccounts.length} 个）`
                 ]
               })
             ]
           }),
-          S && (0, scope.O.jsx)(`p`, {
+          repairMessage && (0, scope.O.jsx)(`p`, {
             className: `rounded-lg bg-amber-50 p-2.5 text-[11px] leading-relaxed text-amber-800 ring-1 ring-amber-500/20 dark:bg-amber-950/30 dark:text-amber-200`,
-            children: S
+            children: repairMessage
           })
         ]
       });
     };
-    scope.jp = function jp({ onSync: e, onMissingNames: t }) {
-      let n = (0, scope.k.useRef)(null), [r, i] = (0, scope.k.useState)(false), [a, o] = (0, scope.k.useState)(null);
-      async function s(n2) {
-        i(true), o(null), t?.([]);
+    scope.jp = function jp({ onSync, onMissingNames }) {
+      let fileInputRef = (0, scope.k.useRef)(null), [isSyncing, setIsSyncing] = (0, scope.k.useState)(false), [syncMessage, setSyncMessage] = (0, scope.k.useState)(null);
+      async function s(configFile) {
+        setIsSyncing(true), setSyncMessage(null), onMissingNames?.([]);
         try {
-          let r2 = (0, scope.sp)(await n2.text());
-          if (!r2.nodes.length && !r2.catalog.missingListenerNames.length) {
-            let e2 = r2.catalog.detected ? `已读到 ${r2.catalog.realNodes} 个真实节点，但` : ``;
-            o({ ok: false, text: `${e2}没有节点配置独立 HTTP/SOCKS listener` });
+          let parsedConfig = (0, scope.sp)(await configFile.text());
+          if (!parsedConfig.nodes.length && !parsedConfig.catalog.missingListenerNames.length) {
+            let catalogMessage = parsedConfig.catalog.detected ? `已读到 ${parsedConfig.catalog.realNodes} 个真实节点，但` : ``;
+            setSyncMessage({
+              ok: false,
+              text: `${catalogMessage}没有节点配置独立 HTTP/SOCKS listener`
+            });
             return;
           }
-          t?.(r2.catalog.missingListenerNames);
-          let i2 = r2.catalog.missingListenerNames.map((e2) => ({
-            name: e2,
+          onMissingNames?.(parsedConfig.catalog.missingListenerNames);
+          let nameOnlyProxies = parsedConfig.catalog.missingListenerNames.map((nodeName) => ({
+            name: nodeName,
             scheme: `http`,
             host: `-`,
             port: 0,
             nameOnly: true,
             sourceLabel: `Clash Verge`
-          })), a2 = await e(r2.nodes.concat(i2));
-          if (r2.catalog.detected) {
-            let e2 = [
-              n2.name ? n2.name : ``,
-              `真实节点 ${r2.catalog.realNodes}`,
-              `可绑定 ${r2.catalog.fixedNodes}/${r2.catalog.realNodes}`,
-              r2.catalog.missingListenerNames.length ? `缺 listener ${r2.catalog.missingListenerNames.length}` : ``,
-              r2.catalog.groupListeners ? `忽略策略组 ${r2.catalog.groupListeners}` : ``,
-              r2.catalog.staleListeners ? `忽略失效项 ${r2.catalog.staleListeners}` : ``,
-              a2.removed ? `清理旧出口 ${a2.removed}` : ``,
-              a2.keptInUse ? `保留仍在使用的旧出口 ${a2.keptInUse}（账号绑定不受影响）` : ``
+          })), syncResult = await onSync(parsedConfig.nodes.concat(nameOnlyProxies));
+          if (parsedConfig.catalog.detected) {
+            let summaryParts = [
+              configFile.name ? configFile.name : ``,
+              `真实节点 ${parsedConfig.catalog.realNodes}`,
+              `可绑定 ${parsedConfig.catalog.fixedNodes}/${parsedConfig.catalog.realNodes}`,
+              parsedConfig.catalog.missingListenerNames.length ? `缺 listener ${parsedConfig.catalog.missingListenerNames.length}` : ``,
+              parsedConfig.catalog.groupListeners ? `忽略策略组 ${parsedConfig.catalog.groupListeners}` : ``,
+              parsedConfig.catalog.staleListeners ? `忽略失效项 ${parsedConfig.catalog.staleListeners}` : ``,
+              syncResult.removed ? `清理旧出口 ${syncResult.removed}` : ``,
+              syncResult.keptInUse ? `保留仍在使用的旧出口 ${syncResult.keptInUse}（账号绑定不受影响）` : ``
             ].filter(Boolean);
-            o({ ok: true, text: e2.join(` · `), missingNames: r2.catalog.missingListenerNames });
-          } else
-            o({
+            setSyncMessage({
               ok: true,
-              text: `同步 ${r2.nodes.length} 个固定出口${a2.keptInUse ? ` · 保留仍在使用的旧出口 ${a2.keptInUse}` : ``}`
+              text: summaryParts.join(` · `),
+              missingNames: parsedConfig.catalog.missingListenerNames
             });
-        } catch (e2) {
-          o({
+          } else
+            setSyncMessage({
+              ok: true,
+              text: `同步 ${parsedConfig.nodes.length} 个固定出口${syncResult.keptInUse ? ` · 保留仍在使用的旧出口 ${syncResult.keptInUse}` : ``}`
+            });
+        } catch (error) {
+          setSyncMessage({
             ok: false,
-            text: e2 instanceof Error ? `读取失败：${e2.message}` : `读取 Clash 配置失败`
+            text: error instanceof Error ? `读取失败：${error.message}` : `读取 Clash 配置失败`
           });
         } finally {
-          i(false);
+          setIsSyncing(false);
         }
       }
       return (0, scope.O.jsxs)(`div`, {
@@ -16019,7 +16435,7 @@ var sharedUiRuntime5 = createUiModuleRuntime({
           (0, scope.O.jsx)(`span`, {
             className: `grid size-9 shrink-0 place-items-center rounded-lg bg-brand-500 text-white`,
             children: (0, scope.O.jsx)(scope.f, {
-              className: (0, scope.$)(`size-4`, r && `animate-spin`)
+              className: (0, scope.$)(`size-4`, isSyncing && `animate-spin`)
             })
           }),
           (0, scope.O.jsxs)(`div`, {
@@ -16032,124 +16448,132 @@ var sharedUiRuntime5 = createUiModuleRuntime({
               (0, scope.O.jsx)(`p`, {
                 className: (0, scope.$)(
                   `mt-0.5 text-[10px] leading-relaxed`,
-                  a?.ok === false ? `text-rose-600 dark:text-rose-400` : `text-ink-800/55 dark:text-ink-100/45`
+                  syncMessage?.ok === false ? `text-rose-600 dark:text-rose-400` : `text-ink-800/55 dark:text-ink-100/45`
                 ),
-                children: a?.text ?? `选择当前运行的 clash-verge.yaml；profiles 配置也能读取，缺少 listener 时会在下方生成配置`
+                children: syncMessage?.text ?? `选择当前运行的 clash-verge.yaml；profiles 配置也能读取，缺少 listener 时会在下方生成配置`
               }),
-              !a && (0, scope.O.jsx)(`p`, {
+              !syncMessage && (0, scope.O.jsx)(`p`, {
                 className: `mt-1 break-all font-mono text-[10px] text-ink-800/40 dark:text-ink-100/30`,
                 children: `%APPDATA%\\io.github.clash-verge-rev.clash-verge-rev\\clash-verge.yaml`
               }),
-              a?.missingNames?.length ? (0, scope.O.jsxs)(`p`, {
+              syncMessage?.missingNames?.length ? (0, scope.O.jsxs)(`p`, {
                 className: `mt-0.5 truncate text-[10px] text-amber-700 dark:text-amber-300`,
-                title: a.missingNames.join(`、`),
-                children: [`无固定端口：`, a.missingNames.join(`、`)]
+                title: syncMessage.missingNames.join(`、`),
+                children: [`无固定端口：`, syncMessage.missingNames.join(`、`)]
               }) : null
             ]
           }),
           (0, scope.O.jsxs)(`button`, {
             type: `button`,
-            disabled: r,
-            onClick: () => n.current?.click(),
+            disabled: isSyncing,
+            onClick: () => fileInputRef.current?.click(),
             className: `flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-lg bg-brand-500 px-3 text-xs font-semibold text-white transition-colors hover:bg-brand-600 disabled:opacity-40`,
             children: [
-              r ? (0, scope.O.jsx)(scope.m, { className: `size-3.5 animate-spin` }) : (0, scope.O.jsx)(scope.Wu, { className: `size-3.5` }),
-              r ? `同步中` : `同步节点`
+              isSyncing ? (0, scope.O.jsx)(scope.m, { className: `size-3.5 animate-spin` }) : (0, scope.O.jsx)(scope.Wu, { className: `size-3.5` }),
+              isSyncing ? `同步中` : `同步节点`
             ]
           }),
           (0, scope.O.jsx)(`input`, {
-            ref: n,
+            ref: fileInputRef,
             type: `file`,
             accept: `.yaml,.yml,text/yaml,text/x-yaml,text/plain`,
             "aria-label": `选择 Clash Verge 配置文件`,
             className: `hidden`,
-            onChange: (e2) => {
-              let t2 = e2.target.files?.[0];
-              t2 && s(t2), e2.target.value = ``;
+            onChange: (event) => {
+              let configFile = event.target.files?.[0];
+              configFile && s(configFile), event.target.value = ``;
             }
           })
         ]
       });
     };
-    scope.Fp = function Fp(e) {
-      if (typeof e != `string` && typeof e != `number`) return null;
-      let t = String(e).trim();
-      if (!t) return null;
-      /^\d+$/.test(t) && (t = `127.0.0.1:${t}`), /^[a-z][a-z\d+.-]*:\/\//i.test(t) || (t = `http://${t}`);
+    scope.Fp = function Fp(address) {
+      if (typeof address != `string` && typeof address != `number`) return null;
+      let normalizedAddress = String(address).trim();
+      if (!normalizedAddress) return null;
+      /^\d+$/.test(normalizedAddress) && (normalizedAddress = `127.0.0.1:${normalizedAddress}`), /^[a-z][a-z\d+.-]*:\/\//i.test(normalizedAddress) || (normalizedAddress = `http://${normalizedAddress}`);
       try {
-        let e2 = new URL(t);
-        if (!scope.Pp.has(e2.protocol) || !e2.hostname || e2.username || e2.password) return null;
-        let n = e2.hostname.toLowerCase().replace(/^\[|\]$/g, ``);
-        return n !== `localhost` && n !== `127.0.0.1` && n !== `::1` ? null : e2.origin;
+        let controllerUrl = new URL(normalizedAddress);
+        if (!scope.Pp.has(controllerUrl.protocol) || !controllerUrl.hostname || controllerUrl.username || controllerUrl.password)
+          return null;
+        let hostname = controllerUrl.hostname.toLowerCase().replace(/^\[|\]$/g, ``);
+        return hostname !== `localhost` && hostname !== `127.0.0.1` && hostname !== `::1` ? null : controllerUrl.origin;
       } catch {
         return null;
       }
     };
-    scope.Vp = function Vp(e, t, n) {
-      let r = /* @__PURE__ */ new Set([...t, ...n]);
-      for (let t2 = Math.max(1, e); t2 <= scope.Bp; t2++) if (!r.has(t2)) return t2;
+    scope.Vp = function Vp(startPort, usedPorts, reservedPorts) {
+      let unavailablePorts = /* @__PURE__ */ new Set([...usedPorts, ...reservedPorts]);
+      for (let port = Math.max(1, startPort); port <= scope.Bp; port++)
+        if (!unavailablePorts.has(port)) return port;
       return NaN;
     };
-    scope.Hp = function Hp(e, t = scope.Rp, n = scope.Lp, r = []) {
-      let i = Number.isInteger(t) && t > 0 && t <= scope.Bp ? t : scope.Rp, a = [];
-      for (let t2 of e) {
-        let e2 = String(t2 ?? ``).trim();
-        e2 && !a.includes(e2) && a.push(e2);
+    scope.Hp = function Hp(nodeNames, startPort = scope.Rp, reservedPorts = scope.Lp, existingEntries = []) {
+      let firstPort = Number.isInteger(startPort) && startPort > 0 && startPort <= scope.Bp ? startPort : scope.Rp, uniqueNodeNames = [];
+      for (let nodeName of nodeNames) {
+        let trimmedName = String(nodeName ?? ``).trim();
+        trimmedName && !uniqueNodeNames.includes(trimmedName) && uniqueNodeNames.push(trimmedName);
       }
-      if (!a.length) return { entries: [], yaml: ``, script: ``, poolEntries: [], dropped: 0 };
-      let o = /* @__PURE__ */ new Map(), s = new Set(n);
-      for (let e2 of r) {
-        let t2 = String(e2?.nodeName ?? ``).trim(), n2 = Number(e2?.port);
-        !t2 || !Number.isInteger(n2) || n2 < 1 || n2 > scope.Bp || (o.has(t2) || o.set(t2, n2), s.add(n2));
+      if (!uniqueNodeNames.length)
+        return { entries: [], yaml: ``, script: ``, poolEntries: [], dropped: 0 };
+      let existingPortsByName = /* @__PURE__ */ new Map(), usedPorts = new Set(reservedPorts);
+      for (let existingEntry of existingEntries) {
+        let nodeName = String(existingEntry?.nodeName ?? ``).trim(), port = Number(existingEntry?.port);
+        !nodeName || !Number.isInteger(port) || port < 1 || port > scope.Bp || (existingPortsByName.has(nodeName) || existingPortsByName.set(nodeName, port), usedPorts.add(port));
       }
-      let c2 = new Set(n), l = [], u = 0;
-      for (let e2 of a) {
-        let t2 = o.get(e2);
-        if (t2 != null && !c2.has(t2)) {
-          l.push({ nodeName: e2, port: t2, listenerName: `hub-${t2}` });
+      let reservedPortSet = new Set(reservedPorts), entries = [], droppedCount = 0;
+      for (let nodeName of uniqueNodeNames) {
+        let existingPort = existingPortsByName.get(nodeName);
+        if (existingPort != null && !reservedPortSet.has(existingPort)) {
+          entries.push({
+            nodeName,
+            port: existingPort,
+            listenerName: `hub-${existingPort}`
+          });
           continue;
         }
-        let r2 = (0, scope.Vp)(i, s, n);
-        !Number.isInteger(r2) || r2 > scope.Bp ? u += 1 : (s.add(r2), l.push({ nodeName: e2, port: r2, listenerName: `hub-${r2}` }));
+        let port = (0, scope.Vp)(firstPort, usedPorts, reservedPorts);
+        !Number.isInteger(port) || port > scope.Bp ? droppedCount += 1 : (usedPorts.add(port), entries.push({ nodeName, port, listenerName: `hub-${port}` }));
       }
-      return l.sort((e2, t2) => e2.port - t2.port), {
-        entries: l,
-        yaml: (0, scope.Up)(l),
-        script: (0, scope.Wp)(l),
-        poolEntries: l.map((e2) => ({
-          name: e2.nodeName,
+      return entries.sort((leftEntry, rightEntry) => leftEntry.port - rightEntry.port), {
+        entries,
+        yaml: (0, scope.Up)(entries),
+        script: (0, scope.Wp)(entries),
+        poolEntries: entries.map((entry) => ({
+          name: entry.nodeName,
           scheme: `http`,
           host: scope.zp,
-          port: e2.port
+          port: entry.port
         })),
-        dropped: u
+        dropped: droppedCount
       };
     };
-    scope.Up = function Up(e) {
-      if (!e.length) return ``;
-      let t = [`listeners:`];
-      for (let n of e)
-        t.push(
-          `  - name: ${n.listenerName}`,
+    scope.Up = function Up(entries) {
+      if (!entries.length) return ``;
+      let yamlLines = [`listeners:`];
+      for (let entry of entries)
+        yamlLines.push(
+          `  - name: ${entry.listenerName}`,
           `    type: mixed`,
-          `    port: ${n.port}`,
+          `    port: ${entry.port}`,
           `    listen: ${scope.zp}`,
-          `    proxy: ${(0, scope.Kp)(n.nodeName)}`
+          `    proxy: ${(0, scope.Kp)(entry.nodeName)}`
         );
-      return t.join(`
+      return yamlLines.join(`
 `);
     };
-    scope.Wp = function Wp(e) {
-      if (!e.length) return ``;
-      let t = [
+    scope.Wp = function Wp(entries) {
+      if (!entries.length) return ``;
+      let scriptLines = [
         `// 由「自助签到中转站」扩展生成 —— 一节点一本地端口，按名字锁定端口不漂移。`,
         `// 粘到 Clash Verge 对应订阅的「扩展配置 → Script」里；想完全回滚就清空这个文件再重载。`,
         `function main(config) {`,
         `  if (!config) return config;`,
         `  var map = {`
       ];
-      for (let n of e) t.push(`    ${(0, scope.Jp)(n.nodeName)}: ${n.port},`);
-      return t.push(
+      for (let entry of entries)
+        scriptLines.push(`    ${(0, scope.Jp)(entry.nodeName)}: ${entry.port},`);
+      return scriptLines.push(
         `  };`,
         `  var listeners = [];`,
         `  for (var key in map) {`,
@@ -16165,118 +16589,145 @@ var sharedUiRuntime5 = createUiModuleRuntime({
         `  config.listeners = listeners;`,
         `  return config;`,
         `}`
-      ), t.join(`
+      ), scriptLines.join(`
 `);
     };
-    scope.Kp = function Kp(e) {
-      return `"${e.replace(/\\/g, `\\\\`).replace(/"/g, `\\"`).replace(/\t/g, `\\t`).replace(/\n/g, `\\n`).replace(/\r/g, `\\r`).replace(scope.Gp, (e2) => {
-        let t = e2.charCodeAt(0);
-        return t <= 255 ? `\\x${t.toString(16).toUpperCase().padStart(2, `0`)}` : `\\u${t.toString(16).toUpperCase().padStart(4, `0`)}`;
+    scope.Kp = function Kp(text) {
+      return `"${text.replace(/\\/g, `\\\\`).replace(/"/g, `\\"`).replace(/\t/g, `\\t`).replace(/\n/g, `\\n`).replace(/\r/g, `\\r`).replace(scope.Gp, (character) => {
+        let characterCode = character.charCodeAt(0);
+        return characterCode <= 255 ? `\\x${characterCode.toString(16).toUpperCase().padStart(2, `0`)}` : `\\u${characterCode.toString(16).toUpperCase().padStart(4, `0`)}`;
       })}"`;
     };
-    scope.qp = function qp(e) {
+    scope.qp = function qp(listenerExit) {
       return {
-        name: e.nodeName,
-        scheme: e.listenerType === `socks` ? `socks5` : `http`,
+        name: listenerExit.nodeName,
+        scheme: listenerExit.listenerType === `socks` ? `socks5` : `http`,
         host: scope.zp,
-        port: e.port,
+        port: listenerExit.port,
         sourceLabel: `Clash Verge`
       };
     };
-    scope.Jp = function Jp(e) {
-      return `"` + e.replace(/\\/g, `\\\\`).replace(/"/g, `\\"`).replace(/'/g, `\\'`).replace(/`/g, "\\`").replace(/\t/g, `\\t`).replace(/\n/g, `\\n`).replace(/\r/g, `\\r`).replace(scope.Gp, ``) + `"`;
+    scope.Jp = function Jp(text) {
+      return `"` + text.replace(/\\/g, `\\\\`).replace(/"/g, `\\"`).replace(/'/g, `\\'`).replace(/`/g, "\\`").replace(/\t/g, `\\t`).replace(/\n/g, `\\n`).replace(/\r/g, `\\r`).replace(scope.Gp, ``) + `"`;
     };
-    scope.Yp = function Yp({ onNamesRead: e, onUseLocalProxy: t, onSync: n }) {
-      let [r, i] = (0, scope.k.useState)({ address: scope.Np, secret: `` }), [a, o] = (0, scope.k.useState)(false), [s, c2] = (0, scope.k.useState)(null), [u, d] = (0, scope.k.useState)(null), f2 = !!(0, scope.Fp)(r.address);
+    scope.Yp = function Yp({
+      onNamesRead,
+      onUseLocalProxy,
+      onSync
+    }) {
+      let [controllerSettings, setControllerSettings] = (0, scope.k.useState)({
+        address: scope.Np,
+        secret: ``
+      }), [showSecret, setShowSecret] = (0, scope.k.useState)(false), [activeOperation, setActiveOperation] = (0, scope.k.useState)(null), [statusMessage, setStatusMessage] = (0, scope.k.useState)(null), isControllerAddressValid = !!(0, scope.Fp)(controllerSettings.address);
       (0, scope.k.useEffect)(() => {
-        let e2 = false;
-        return chrome.storage.local.get(scope.Mp).then((t2) => {
-          if (e2) return;
-          let n2 = t2[scope.Mp];
-          if (!n2 || typeof n2 != `object`) return;
-          let r2 = n2.address, a2 = n2.secret;
-          i((e3) => ({
-            address: typeof r2 == `string` && r2 ? r2 : e3.address,
-            secret: typeof a2 == `string` ? a2 : e3.secret
+        let isCancelled = false;
+        return chrome.storage.local.get(scope.Mp).then((storedValues) => {
+          if (isCancelled) return;
+          let savedSettings = storedValues[scope.Mp];
+          if (!savedSettings || typeof savedSettings != `object`) return;
+          let savedAddress = savedSettings.address, savedSecret = savedSettings.secret;
+          setControllerSettings((previousSettings) => ({
+            address: typeof savedAddress == `string` && savedAddress ? savedAddress : previousSettings.address,
+            secret: typeof savedSecret == `string` ? savedSecret : previousSettings.secret
           }));
         }).catch(() => {
         }), () => {
-          e2 = true;
+          isCancelled = true;
         };
       }, []);
-      let p = (0, scope.k.useRef)(false);
+      let hasMountedRef = (0, scope.k.useRef)(false);
       (0, scope.k.useEffect)(() => {
-        p.current ? chrome.storage.local.set({ [scope.Mp]: r }).catch(() => {
-        }) : p.current = true;
-      }, [r]);
+        hasMountedRef.current ? chrome.storage.local.set({ [scope.Mp]: controllerSettings }).catch(() => {
+        }) : hasMountedRef.current = true;
+      }, [controllerSettings]);
       function h() {
-        return { address: r.address, ...r.secret.trim() ? { secret: r.secret } : {} };
+        return {
+          address: controllerSettings.address,
+          ...controllerSettings.secret.trim() ? { secret: controllerSettings.secret } : {}
+        };
       }
       async function g() {
-        if (!s) {
-          c2(`detect`), d(null);
+        if (!activeOperation) {
+          setActiveOperation(`detect`), setStatusMessage(null);
           try {
-            let e2 = await (0, scope.cd)({ type: `DETECT_CLASH_CONTROLLER`, controller: h() });
-            if (!e2.ok) throw Error(e2.error);
-            let t2 = e2.feature?.clashControllerDetect;
-            if (!t2 || t2.status !== `found`) {
-              d({
+            let response = await (0, scope.cd)({
+              type: `DETECT_CLASH_CONTROLLER`,
+              controller: h()
+            });
+            if (!response.ok) throw Error(response.error);
+            let detectionResult = response.feature?.clashControllerDetect;
+            if (!detectionResult || detectionResult.status !== `found`) {
+              setStatusMessage({
                 tone: `info`,
-                text: t2?.message ?? `未连接到本机 HTTP 控制接口，这不代表 Clash Verge / mihomo 未启动。Clash Verge 可能只启用了 Windows 命名管道；如需同步节点，请在 Clash Verge 设置中启用外部控制器（HTTP），例如 127.0.0.1:9097，再填写地址和密钥。仅使用当前代理出口无需控制接口，可检测本机代理端口（Verge 默认 7897）。`
+                text: detectionResult?.message ?? `未连接到本机 HTTP 控制接口，这不代表 Clash Verge / mihomo 未启动。Clash Verge 可能只启用了 Windows 命名管道；如需同步节点，请在 Clash Verge 设置中启用外部控制器（HTTP），例如 127.0.0.1:9097，再填写地址和密钥。仅使用当前代理出口无需控制接口，可检测本机代理端口（Verge 默认 7897）。`
               });
               return;
             }
-            i((e3) => ({
-              address: t2.address,
-              secret: (0, scope.Fp)(e3.address) === t2.address ? e3.secret : ``
-            })), d(
-              t2.needsSecret ? {
+            setControllerSettings((previousSettings) => ({
+              address: detectionResult.address,
+              secret: (0, scope.Fp)(previousSettings.address) === detectionResult.address ? previousSettings.secret : ``
+            })), setStatusMessage(
+              detectionResult.needsSecret ? {
                 tone: `info`,
                 text: `该 HTTP 接口要求认证；请核对它是 Clash 控制接口，并填写正确密钥后再检测。接口可达不等于代理节点不可用。`
               } : { tone: `ok`, text: `已验证 Clash/Mihomo HTTP 控制接口，地址已填入` }
             );
-          } catch (e2) {
-            d({ tone: `err`, text: e2 instanceof Error ? e2.message : `自动检测失败` });
+          } catch (error) {
+            setStatusMessage({
+              tone: `err`,
+              text: error instanceof Error ? error.message : `自动检测失败`
+            });
           } finally {
-            c2(null);
+            setActiveOperation(null);
           }
         }
       }
       async function _() {
-        let e2 = await (0, scope.cd)({ type: `READ_CLASH_PROXIES`, controller: h() });
-        return e2.ok ? e2.feature?.clashController?.names ?? [] : null;
+        let response = await (0, scope.cd)({ type: `READ_CLASH_PROXIES`, controller: h() });
+        return response.ok ? response.feature?.clashController?.names ?? [] : null;
       }
       async function v2() {
-        if (f2 && !s) {
-          c2(`sync`), d(null);
+        if (isControllerAddressValid && !activeOperation) {
+          setActiveOperation(`sync`), setStatusMessage(null);
           try {
-            let t2 = await (0, scope.cd)({ type: `READ_CLASH_LISTENER_EXITS`, controller: h() });
-            if (!t2.ok) throw Error(t2.error);
-            let r2 = t2.feature?.clashListenerExits?.exits ?? [], i2 = await _();
-            if (i2) {
-              let t3 = new Set(r2.map((e2) => e2.nodeName));
-              e?.(i2.filter((e2) => !t3.has(e2)));
+            let response = await (0, scope.cd)({
+              type: `READ_CLASH_LISTENER_EXITS`,
+              controller: h()
+            });
+            if (!response.ok) throw Error(response.error);
+            let listenerExits = response.feature?.clashListenerExits?.exits ?? [], nodeNames = await _();
+            if (nodeNames) {
+              let listenerNodeNames = new Set(
+                listenerExits.map((listenerExit) => listenerExit.nodeName)
+              );
+              onNamesRead?.(nodeNames.filter((nodeName) => !listenerNodeNames.has(nodeName)));
             }
-            if (!r2.length) {
-              d({
+            if (!listenerExits.length) {
+              setStatusMessage({
                 tone: `info`,
                 text: `内核里还没有每节点本地端口：请在 Clash Verge 的这份订阅里加一段 listeners（扩展代理管理→导入页可以生成），重载后再点同步`
               });
               return;
             }
-            let a2 = r2.map((e2) => (0, scope.qp)(e2)), o2 = n ? await n(a2) : await (async () => {
-              let e2 = await (0, scope.cd)({ type: `SYNC_CLASH_PROXIES`, inputs: a2 });
-              if (!e2.ok) throw Error(e2.error);
-              return e2.feature?.clashConfigSync;
+            let proxyEntries = listenerExits.map((listenerExit) => (0, scope.qp)(listenerExit)), syncResult = onSync ? await onSync(proxyEntries) : await (async () => {
+              let syncResponse = await (0, scope.cd)({
+                type: `SYNC_CLASH_PROXIES`,
+                inputs: proxyEntries
+              });
+              if (!syncResponse.ok) throw Error(syncResponse.error);
+              return syncResponse.feature?.clashConfigSync;
             })();
-            d({
+            setStatusMessage({
               tone: `ok`,
-              text: `已同步 ${r2.length} 个出口（新增 ${o2?.added ?? 0} / 补全 ${o2?.upgraded ?? 0} / 已存在 ${o2?.skipped ?? 0}${o2?.keptInUse ? ` / 保留在用旧出口 ${o2.keptInUse}` : ``}）`
+              text: `已同步 ${listenerExits.length} 个出口（新增 ${syncResult?.added ?? 0} / 补全 ${syncResult?.upgraded ?? 0} / 已存在 ${syncResult?.skipped ?? 0}${syncResult?.keptInUse ? ` / 保留在用旧出口 ${syncResult.keptInUse}` : ``}）`
             });
-          } catch (e2) {
-            d({ tone: `err`, text: e2 instanceof Error ? e2.message : `同步内核出口失败` });
+          } catch (error) {
+            setStatusMessage({
+              tone: `err`,
+              text: error instanceof Error ? error.message : `同步内核出口失败`
+            });
           } finally {
-            c2(null);
+            setActiveOperation(null);
           }
         }
       }
@@ -16304,12 +16755,12 @@ var sharedUiRuntime5 = createUiModuleRuntime({
           }),
           (0, scope.O.jsxs)(`button`, {
             type: `button`,
-            disabled: s !== null,
+            disabled: activeOperation !== null,
             onClick: () => void g(),
             className: `flex w-full items-center justify-center gap-1.5 rounded-lg bg-ink-100 px-3 py-2 text-[11px] font-semibold text-ink-900 transition-colors hover:bg-ink-200 disabled:opacity-40 dark:bg-ink-900 dark:text-ink-50 dark:hover:bg-ink-800`,
             children: [
-              s === `detect` ? (0, scope.O.jsx)(scope.m, { className: `size-3.5 animate-spin` }) : (0, scope.O.jsx)(scope.Qu, { className: `size-3.5` }),
-              s === `detect` ? `正在检测...` : `检测 HTTP 控制接口`
+              activeOperation === `detect` ? (0, scope.O.jsx)(scope.m, { className: `size-3.5 animate-spin` }) : (0, scope.O.jsx)(scope.Qu, { className: `size-3.5` }),
+              activeOperation === `detect` ? `正在检测...` : `检测 HTTP 控制接口`
             ]
           }),
           (0, scope.O.jsxs)(`div`, {
@@ -16323,8 +16774,11 @@ var sharedUiRuntime5 = createUiModuleRuntime({
                     children: `Controller 地址`
                   }),
                   (0, scope.O.jsx)(`input`, {
-                    value: r.address,
-                    onChange: (e2) => i((t2) => ({ ...t2, address: e2.target.value })),
+                    value: controllerSettings.address,
+                    onChange: (event) => setControllerSettings((previousSettings) => ({
+                      ...previousSettings,
+                      address: event.target.value
+                    })),
                     placeholder: `127.0.0.1:9097`,
                     "aria-label": `Clash controller 地址`,
                     className: `h-8 w-full rounded-md border border-black/8 bg-white px-2 text-[11px] text-ink-900 outline-none focus:border-brand-500/50 dark:border-white/10 dark:bg-ink-900 dark:text-ink-50`
@@ -16342,20 +16796,23 @@ var sharedUiRuntime5 = createUiModuleRuntime({
                     className: `relative block`,
                     children: [
                       (0, scope.O.jsx)(`input`, {
-                        type: a ? `text` : `password`,
-                        value: r.secret,
-                        onChange: (e2) => i((t2) => ({ ...t2, secret: e2.target.value })),
+                        type: showSecret ? `text` : `password`,
+                        value: controllerSettings.secret,
+                        onChange: (event) => setControllerSettings((previousSettings) => ({
+                          ...previousSettings,
+                          secret: event.target.value
+                        })),
                         placeholder: `未设置密钥可留空`,
                         "aria-label": `Clash controller 密钥`,
                         className: `h-8 w-full rounded-md border border-black/8 bg-white pl-2 pr-8 text-[11px] text-ink-900 outline-none focus:border-brand-500/50 dark:border-white/10 dark:bg-ink-900 dark:text-ink-50`
                       }),
                       (0, scope.O.jsx)(`button`, {
                         type: `button`,
-                        onClick: () => o((e2) => !e2),
-                        title: a ? `隐藏密钥` : `显示密钥`,
-                        "aria-label": a ? `隐藏 Clash 密钥` : `显示 Clash 密钥`,
+                        onClick: () => setShowSecret((wasVisible) => !wasVisible),
+                        title: showSecret ? `隐藏密钥` : `显示密钥`,
+                        "aria-label": showSecret ? `隐藏 Clash 密钥` : `显示 Clash 密钥`,
                         className: `absolute right-1 top-1/2 grid size-6 -translate-y-1/2 place-items-center rounded text-ink-800/45 hover:bg-black/5 dark:text-ink-100/40 dark:hover:bg-white/5`,
-                        children: a ? (0, scope.O.jsx)(scope.Bu, { className: `size-3.5` }) : (0, scope.O.jsx)(scope.Hu, { className: `size-3.5` })
+                        children: showSecret ? (0, scope.O.jsx)(scope.Bu, { className: `size-3.5` }) : (0, scope.O.jsx)(scope.Hu, { className: `size-3.5` })
                       })
                     ]
                   })
@@ -16363,72 +16820,87 @@ var sharedUiRuntime5 = createUiModuleRuntime({
               })
             ]
           }),
-          !f2 && r.address.trim() && (0, scope.O.jsx)(`p`, {
+          !isControllerAddressValid && controllerSettings.address.trim() && (0, scope.O.jsx)(`p`, {
             className: `text-[10px] text-rose-600 dark:text-rose-400`,
             children: `地址格式无效，请填写端口、主机:端口或 http(s) 地址`
           }),
           (0, scope.O.jsxs)(`button`, {
             type: `button`,
-            disabled: !f2 || s !== null,
+            disabled: !isControllerAddressValid || activeOperation !== null,
             onClick: () => void v2(),
             className: `flex w-full items-center justify-center gap-1.5 rounded-lg bg-brand-500 px-3 py-2 text-[11px] font-semibold text-white transition-colors hover:bg-brand-600 disabled:opacity-40`,
             children: [
-              s === `sync` ? (0, scope.O.jsx)(scope.m, { className: `size-3.5 animate-spin` }) : (0, scope.O.jsx)(scope.l, { className: `size-3.5` }),
-              s === `sync` ? `正在同步...` : `同步内核出口到代理池`
+              activeOperation === `sync` ? (0, scope.O.jsx)(scope.m, { className: `size-3.5 animate-spin` }) : (0, scope.O.jsx)(scope.l, { className: `size-3.5` }),
+              activeOperation === `sync` ? `正在同步...` : `同步内核出口到代理池`
             ]
           }),
-          t && (0, scope.O.jsx)(`button`, {
+          onUseLocalProxy && (0, scope.O.jsx)(`button`, {
             type: `button`,
-            onClick: t,
+            onClick: onUseLocalProxy,
             className: `text-[11px] font-medium text-brand-600 underline dark:text-brand-300`,
             children: `只使用当前 Clash 出口（无需控制接口）`
           }),
-          u && (0, scope.O.jsx)(`p`, {
+          statusMessage && (0, scope.O.jsx)(`p`, {
             role: `status`,
             className: (0, scope.$)(
               `text-[10px] leading-relaxed`,
-              u.tone === `ok` && `text-emerald-600 dark:text-emerald-400`,
-              u.tone === `info` && `text-amber-700 dark:text-amber-400`,
-              u.tone === `err` && `text-rose-600 dark:text-rose-400`
+              statusMessage.tone === `ok` && `text-emerald-600 dark:text-emerald-400`,
+              statusMessage.tone === `info` && `text-amber-700 dark:text-amber-400`,
+              statusMessage.tone === `err` && `text-rose-600 dark:text-rose-400`
             ),
-            children: u.text
+            children: statusMessage.text
           })
         ]
       });
     };
-    scope.Xp = function Xp({ names: e, selected: t, onChange: n, noteOf: r }) {
-      let [i, a] = (0, scope.k.useState)(``), [o, s] = (0, scope.k.useState)(``), [c2, l] = (0, scope.k.useState)(/* @__PURE__ */ new Set()), u = (0, scope.k.useMemo)(() => {
-        let t2 = i.trim().toLowerCase();
-        return t2 ? e.filter((e2) => e2.toLowerCase().includes(t2)) : [...e];
-      }, [e, i]), f2 = (0, scope.k.useMemo)(() => (0, scope.Cp)(u, (e2) => e2), [u]), p = (0, scope.k.useMemo)(() => new Map(e.map((e2, t2) => [e2, t2])), [e]);
-      function m(e2) {
-        let r2 = new Set(t);
-        e2(r2), n(r2);
+    scope.Xp = function Xp({
+      names,
+      selected: selectedNames,
+      onChange,
+      noteOf
+    }) {
+      let [searchText, setSearchText] = (0, scope.k.useState)(``), [selectionText, setSelectionText] = (0, scope.k.useState)(``), [collapsedRegionKeys, setCollapsedRegionKeys] = (0, scope.k.useState)(/* @__PURE__ */ new Set()), visibleNames = (0, scope.k.useMemo)(() => {
+        let searchQuery = searchText.trim().toLowerCase();
+        return searchQuery ? names.filter((nodeName) => nodeName.toLowerCase().includes(searchQuery)) : [...names];
+      }, [names, searchText]), regionGroups = (0, scope.k.useMemo)(
+        () => (0, scope.Cp)(visibleNames, (nodeName) => nodeName),
+        [visibleNames]
+      ), nameIndices = (0, scope.k.useMemo)(
+        () => new Map(names.map((nodeName, nodeIndex) => [nodeName, nodeIndex])),
+        [names]
+      );
+      function m(updateSelection) {
+        let nextSelectedNames = new Set(selectedNames);
+        updateSelection(nextSelectedNames), onChange(nextSelectedNames);
       }
-      function h(e2) {
-        m((t2) => {
-          t2.has(e2) ? t2.delete(e2) : t2.add(e2);
+      function h(nodeName) {
+        m((nextSelectedNames) => {
+          nextSelectedNames.has(nodeName) ? nextSelectedNames.delete(nodeName) : nextSelectedNames.add(nodeName);
         });
       }
-      function g(e2) {
-        let n2 = e2.every((e3) => t.has(e3));
-        m((t2) => {
-          for (let r2 of e2) n2 ? t2.delete(r2) : t2.add(r2);
+      function g(groupNames) {
+        let allGroupNamesSelected = groupNames.every((nodeName) => selectedNames.has(nodeName));
+        m((nextSelectedNames) => {
+          for (let nodeName of groupNames)
+            allGroupNamesSelected ? nextSelectedNames.delete(nodeName) : nextSelectedNames.add(nodeName);
         });
       }
       function _() {
-        let e2 = o.trim().toLowerCase();
-        e2 && m((t2) => {
-          for (let n2 of u) n2.toLowerCase().includes(e2) && t2.add(n2);
+        let selectionQuery = selectionText.trim().toLowerCase();
+        selectionQuery && m((nextSelectedNames) => {
+          for (let nodeName of visibleNames)
+            nodeName.toLowerCase().includes(selectionQuery) && nextSelectedNames.add(nodeName);
         });
       }
-      function v2(e2) {
-        l((t2) => {
-          let n2 = new Set(t2);
-          return n2.has(e2) ? n2.delete(e2) : n2.add(e2), n2;
+      function v2(regionKey) {
+        setCollapsedRegionKeys((previousRegionKeys) => {
+          let nextRegionKeys = new Set(previousRegionKeys);
+          return nextRegionKeys.has(regionKey) ? nextRegionKeys.delete(regionKey) : nextRegionKeys.add(regionKey), nextRegionKeys;
         });
       }
-      let b = u.filter((e2) => t.has(e2)).length;
+      let selectedVisibleCount = visibleNames.filter(
+        (nodeName) => selectedNames.has(nodeName)
+      ).length;
       return (0, scope.O.jsxs)(`div`, {
         className: `space-y-2`,
         children: [
@@ -16442,15 +16914,15 @@ var sharedUiRuntime5 = createUiModuleRuntime({
                     className: `pointer-events-none absolute left-2 top-1/2 size-3 -translate-y-1/2 text-ink-800/35 dark:text-ink-100/35`
                   }),
                   (0, scope.O.jsx)(`input`, {
-                    value: i,
-                    onChange: (e2) => a(e2.target.value),
+                    value: searchText,
+                    onChange: (event) => setSearchText(event.target.value),
                     placeholder: `搜索节点，如 日本`,
                     "aria-label": `搜索节点`,
                     className: `h-7 w-full rounded-md border border-black/8 bg-white pl-7 pr-6 text-[11px] text-ink-900 outline-none placeholder:text-ink-800/35 focus:border-brand-500/50 dark:border-white/10 dark:bg-ink-900 dark:text-ink-50`
                   }),
-                  i && (0, scope.O.jsx)(`button`, {
+                  searchText && (0, scope.O.jsx)(`button`, {
                     type: `button`,
-                    onClick: () => a(``),
+                    onClick: () => setSearchText(``),
                     "aria-label": `清空节点搜索`,
                     className: `absolute right-1 top-1/2 -translate-y-1/2 rounded p-0.5 text-ink-800/40 hover:bg-black/5 dark:text-ink-100/40`,
                     children: (0, scope.O.jsx)(scope.y, { className: `size-3` })
@@ -16461,10 +16933,10 @@ var sharedUiRuntime5 = createUiModuleRuntime({
                 className: `flex items-center gap-1`,
                 children: [
                   (0, scope.O.jsx)(`input`, {
-                    value: o,
-                    onChange: (e2) => s(e2.target.value),
-                    onKeyDown: (e2) => {
-                      e2.key === `Enter` && (e2.preventDefault(), _());
+                    value: selectionText,
+                    onChange: (event) => setSelectionText(event.target.value),
+                    onKeyDown: (event) => {
+                      event.key === `Enter` && (event.preventDefault(), _());
                     },
                     placeholder: `关键词，如 优化`,
                     "aria-label": `按关键词批量勾选`,
@@ -16472,7 +16944,7 @@ var sharedUiRuntime5 = createUiModuleRuntime({
                   }),
                   (0, scope.O.jsx)(`button`, {
                     type: `button`,
-                    disabled: !o.trim(),
+                    disabled: !selectionText.trim(),
                     onClick: _,
                     className: `h-7 shrink-0 rounded-md bg-ink-100 px-2 text-[11px] font-medium text-ink-900 disabled:opacity-40 dark:bg-white/10 dark:text-ink-50`,
                     children: `勾选含此词`
@@ -16486,20 +16958,20 @@ var sharedUiRuntime5 = createUiModuleRuntime({
             children: [
               (0, scope.O.jsx)(`span`, {
                 className: `text-ink-800/60 dark:text-ink-100/50`,
-                children: i ? `筛出 ${u.length} 个 · 其中已选 ${b} 个` : `共 ${e.length} 个节点 · 已选 ${t.size} 个`
+                children: searchText ? `筛出 ${visibleNames.length} 个 · 其中已选 ${selectedVisibleCount} 个` : `共 ${names.length} 个节点 · 已选 ${selectedNames.size} 个`
               }),
               (0, scope.O.jsxs)(`span`, {
                 className: `flex items-center gap-2`,
                 children: [
                   (0, scope.O.jsx)(`button`, {
                     type: `button`,
-                    onClick: () => g(u),
+                    onClick: () => g(visibleNames),
                     className: `font-medium text-brand-600 hover:underline dark:text-brand-400`,
-                    children: u.length > 0 && u.every((e2) => t.has(e2)) ? `取消当前结果` : `选中当前结果`
+                    children: visibleNames.length > 0 && visibleNames.every((nodeName) => selectedNames.has(nodeName)) ? `取消当前结果` : `选中当前结果`
                   }),
                   (0, scope.O.jsx)(`button`, {
                     type: `button`,
-                    onClick: () => n(/* @__PURE__ */ new Set()),
+                    onClick: () => onChange(/* @__PURE__ */ new Set()),
                     className: `text-ink-800/50 hover:underline dark:text-ink-100/40`,
                     children: `清空`
                   })
@@ -16510,8 +16982,10 @@ var sharedUiRuntime5 = createUiModuleRuntime({
           (0, scope.O.jsxs)(`div`, {
             className: `max-h-72 space-y-1.5 overflow-y-auto`,
             children: [
-              f2.map((e2) => {
-                let n2 = c2.has(e2.key), i2 = e2.items.filter((e3) => t.has(e3)).length, a2 = i2 === e2.items.length;
+              regionGroups.map((regionGroup) => {
+                let isCollapsed = collapsedRegionKeys.has(regionGroup.key), selectedGroupCount = regionGroup.items.filter(
+                  (nodeName) => selectedNames.has(nodeName)
+                ).length, allGroupNamesSelected = selectedGroupCount === regionGroup.items.length;
                 return (0, scope.O.jsxs)(
                   `div`,
                   {
@@ -16522,38 +16996,38 @@ var sharedUiRuntime5 = createUiModuleRuntime({
                         children: [
                           (0, scope.O.jsx)(`input`, {
                             type: `checkbox`,
-                            checked: a2,
-                            onChange: () => g(e2.items),
-                            "aria-label": `${a2 ? `取消选择` : `选择`}${e2.label}全部节点`,
+                            checked: allGroupNamesSelected,
+                            onChange: () => g(regionGroup.items),
+                            "aria-label": `${allGroupNamesSelected ? `取消选择` : `选择`}${regionGroup.label}全部节点`,
                             className: `size-3.5 shrink-0`
                           }),
                           (0, scope.O.jsxs)(`button`, {
                             type: `button`,
-                            onClick: () => v2(e2.key),
+                            onClick: () => v2(regionGroup.key),
                             className: `flex min-w-0 flex-1 items-center gap-1.5 text-left`,
                             children: [
                               (0, scope.O.jsx)(`span`, {
                                 className: `truncate text-[11px] font-semibold text-ink-900 dark:text-ink-50`,
-                                children: e2.label
+                                children: regionGroup.label
                               }),
                               (0, scope.O.jsxs)(`span`, {
                                 className: `shrink-0 text-[10px] tabular-nums text-ink-800/45 dark:text-ink-100/35`,
-                                children: [i2, `/`, e2.items.length]
+                                children: [selectedGroupCount, `/`, regionGroup.items.length]
                               }),
                               (0, scope.O.jsx)(scope.ee, {
                                 className: (0, scope.$)(
                                   `ml-auto size-3 shrink-0 text-ink-800/40 transition-transform dark:text-ink-100/35`,
-                                  n2 && `-rotate-90`
+                                  isCollapsed && `-rotate-90`
                                 )
                               })
                             ]
                           })
                         ]
                       }),
-                      !n2 && (0, scope.O.jsx)(`div`, {
+                      !isCollapsed && (0, scope.O.jsx)(`div`, {
                         className: `divide-y divide-black/5 dark:divide-white/5`,
-                        children: e2.items.map((e3) => {
-                          let n3 = p.get(e3) ?? 0;
+                        children: regionGroup.items.map((nodeName) => {
+                          let nodeIndex = nameIndices.get(nodeName) ?? 0;
                           return (0, scope.O.jsxs)(
                             `label`,
                             {
@@ -16561,136 +17035,150 @@ var sharedUiRuntime5 = createUiModuleRuntime({
                               children: [
                                 (0, scope.O.jsx)(`input`, {
                                   type: `checkbox`,
-                                  checked: t.has(e3),
-                                  onChange: () => h(e3),
-                                  "aria-label": `选择节点 ${e3}`,
+                                  checked: selectedNames.has(nodeName),
+                                  onChange: () => h(nodeName),
+                                  "aria-label": `选择节点 ${nodeName}`,
                                   className: `size-3.5 shrink-0`
                                 }),
                                 (0, scope.O.jsx)(`span`, {
                                   className: `min-w-0 flex-1 truncate text-[11px] text-ink-900 dark:text-ink-50`,
-                                  title: e3,
-                                  children: e3
+                                  title: nodeName,
+                                  children: nodeName
                                 }),
-                                r && (0, scope.O.jsx)(`span`, {
+                                noteOf && (0, scope.O.jsx)(`span`, {
                                   className: `shrink-0 text-[10px] text-ink-800/45 dark:text-ink-100/35`,
-                                  children: r(e3, n3)
+                                  children: noteOf(nodeName, nodeIndex)
                                 })
                               ]
                             },
-                            e3
+                            nodeName
                           );
                         })
                       })
                     ]
                   },
-                  e2.key
+                  regionGroup.key
                 );
               }),
-              !f2.length && (0, scope.O.jsxs)(`p`, {
+              !regionGroups.length && (0, scope.O.jsxs)(`p`, {
                 className: `rounded-lg bg-white px-2.5 py-3 text-center text-[11px] text-ink-800/45 ring-1 ring-black/5 dark:bg-ink-900 dark:text-ink-100/35 dark:ring-white/10`,
-                children: [`没有匹配「`, i, `」的节点`]
+                children: [`没有匹配「`, searchText, `」的节点`]
               })
             ]
           })
         ]
       });
     };
-    scope.Zp = function Zp({ names: e, onImport: t }) {
-      let [n, r] = (0, scope.k.useState)(() => new Set(e)), [i, a] = (0, scope.k.useState)(String(scope.Ip)), [s, c2] = (0, scope.k.useState)(false), [l, u] = (0, scope.k.useState)(false), [d, p] = (0, scope.k.useState)(null), [h, g] = (0, scope.k.useState)(true), [_, v2] = (0, scope.k.useState)(false), [y, b] = (0, scope.k.useState)(null), [x, S] = (0, scope.k.useState)(false);
+    scope.Zp = function Zp({ names, onImport }) {
+      let [selectedNames, setSelectedNames] = (0, scope.k.useState)(() => new Set(names)), [startPortText, setStartPortText] = (0, scope.k.useState)(String(scope.Ip)), [isImporting, setIsImporting] = (0, scope.k.useState)(false), [isYamlCopied, setIsYamlCopied] = (0, scope.k.useState)(false), [statusMessage, setStatusMessage] = (0, scope.k.useState)(null), [autoSync, setAutoSync] = (0, scope.k.useState)(true), [isCheckingDrift, setIsCheckingDrift] = (0, scope.k.useState)(false), [driftResult, setDriftResult] = (0, scope.k.useState)(null), [hasSubscriptionSource, setHasSubscriptionSource] = (0, scope.k.useState)(false);
       (0, scope.k.useEffect)(() => {
-        r(new Set(e));
-      }, [e]);
-      let C2 = Number(i), w2 = Number.isInteger(C2) && C2 > 0 && C2 <= 65535, T = (0, scope.k.useMemo)(() => e.filter((e2) => n.has(e2)), [e, n]), [E, ee] = (0, scope.k.useState)([]);
+        setSelectedNames(new Set(names));
+      }, [names]);
+      let startPort = Number(startPortText), isStartPortValid = Number.isInteger(startPort) && startPort > 0 && startPort <= 65535, selectedNodeNames = (0, scope.k.useMemo)(
+        () => names.filter((nodeName) => selectedNames.has(nodeName)),
+        [names, selectedNames]
+      ), [savedListenerEntries, setSavedListenerEntries] = (0, scope.k.useState)([]);
       (0, scope.k.useEffect)(() => {
-        let e2 = false;
-        return scope.ld.get(scope.ud.listenerPlan, []).then((t2) => {
-          !e2 && Array.isArray(t2) && ee(t2);
+        let isCancelled = false;
+        return scope.ld.get(scope.ud.listenerPlan, []).then((listenerEntries) => {
+          !isCancelled && Array.isArray(listenerEntries) && setSavedListenerEntries(listenerEntries);
         }).catch(() => {
         }), () => {
-          e2 = true;
+          isCancelled = true;
         };
       }, []), (0, scope.k.useEffect)(() => {
-        let e2 = false;
-        return scope.ld.get(scope.ud.subscriptionSource, null).then((t2) => {
-          !e2 && t2 && (S(typeof t2.url == `string` && t2.url.length > 0), g(t2.autoSync !== false));
+        let isCancelled = false;
+        return scope.ld.get(scope.ud.subscriptionSource, null).then((subscriptionSource) => {
+          !isCancelled && subscriptionSource && (setHasSubscriptionSource(
+            typeof subscriptionSource.url == `string` && subscriptionSource.url.length > 0
+          ), setAutoSync(subscriptionSource.autoSync !== false));
         }).catch(() => {
         }), () => {
-          e2 = true;
+          isCancelled = true;
         };
       }, []);
-      let D = (0, scope.k.useMemo)(
-        () => (0, scope.Hp)(T, w2 ? C2 : scope.Ip, void 0, E),
-        [T, C2, w2, E]
+      let listenerPlan = (0, scope.k.useMemo)(
+        () => (0, scope.Hp)(
+          selectedNodeNames,
+          isStartPortValid ? startPort : scope.Ip,
+          void 0,
+          savedListenerEntries
+        ),
+        [selectedNodeNames, startPort, isStartPortValid, savedListenerEntries]
       );
       (0, scope.k.useEffect)(() => {
-        D.entries.length && scope.ld.set(scope.ud.listenerPlan, D.entries).catch(() => {
+        listenerPlan.entries.length && scope.ld.set(scope.ud.listenerPlan, listenerPlan.entries).catch(() => {
         });
-      }, [D.entries]);
-      let te = (0, scope.k.useMemo)(
-        () => new Map(D.entries.map((e2) => [e2.nodeName, e2.port])),
-        [D.entries]
+      }, [listenerPlan.entries]);
+      let portsByNodeName = (0, scope.k.useMemo)(
+        () => new Map(listenerPlan.entries.map((entry) => [entry.nodeName, entry.port])),
+        [listenerPlan.entries]
       );
       async function A() {
-        if (D.yaml)
+        if (listenerPlan.yaml)
           try {
-            await navigator.clipboard.writeText(D.yaml), u(true), setTimeout(() => u(false), 1800);
+            await navigator.clipboard.writeText(listenerPlan.yaml), setIsYamlCopied(true), setTimeout(() => setIsYamlCopied(false), 1800);
           } catch {
-            p(`复制失败，请手动选中下面的配置文本`);
+            setStatusMessage(`复制失败，请手动选中下面的配置文本`);
           }
       }
-      let [j, M] = (0, scope.k.useState)(false);
+      let [isScriptCopied, setIsScriptCopied] = (0, scope.k.useState)(false);
       async function N() {
-        if (D.script)
+        if (listenerPlan.script)
           try {
-            await navigator.clipboard.writeText(D.script), M(true), setTimeout(() => M(false), 1800);
+            await navigator.clipboard.writeText(listenerPlan.script), setIsScriptCopied(true), setTimeout(() => setIsScriptCopied(false), 1800);
           } catch {
-            p(`复制失败，请手动选中下面的脚本文本`);
+            setStatusMessage(`复制失败，请手动选中下面的脚本文本`);
           }
       }
       async function P() {
-        if (!_) {
-          v2(true), p(null);
+        if (!isCheckingDrift) {
+          setIsCheckingDrift(true), setStatusMessage(null);
           try {
-            let e2 = await (0, scope.cd)({ type: `CHECK_LISTENER_DRIFT` });
-            if (!e2.ok) throw Error(e2.error);
-            let t2 = e2.feature?.listenerDrift;
-            if (!t2) throw Error(`后台没有返回检查结果`);
-            b({
-              added: t2.added,
-              removed: t2.removed,
-              needsResync: t2.needsResync,
-              checkedAt: t2.checkedAt
-            }), p(
-              t2.needsResync ? `订阅里有 ${t2.added} 个新节点已补进代理池;请重新「复制自动更新脚本」并粘回 Clash Verge,它们才会真正监听` : `订阅无新增节点${t2.removed ? `;${t2.removed} 个节点已从订阅消失(端口保留不复用)` : ``}`
+            let response = await (0, scope.cd)({ type: `CHECK_LISTENER_DRIFT` });
+            if (!response.ok) throw Error(response.error);
+            let listenerDrift = response.feature?.listenerDrift;
+            if (!listenerDrift) throw Error(`后台没有返回检查结果`);
+            setDriftResult({
+              added: listenerDrift.added,
+              removed: listenerDrift.removed,
+              needsResync: listenerDrift.needsResync,
+              checkedAt: listenerDrift.checkedAt
+            }), setStatusMessage(
+              listenerDrift.needsResync ? `订阅里有 ${listenerDrift.added} 个新节点已补进代理池;请重新「复制自动更新脚本」并粘回 Clash Verge,它们才会真正监听` : `订阅无新增节点${listenerDrift.removed ? `;${listenerDrift.removed} 个节点已从订阅消失(端口保留不复用)` : ``}`
             );
-          } catch (e2) {
-            p(e2 instanceof Error ? `检查失败:${e2.message}` : `检查失败`);
+          } catch (error) {
+            setStatusMessage(error instanceof Error ? `检查失败:${error.message}` : `检查失败`);
           } finally {
-            v2(false);
+            setIsCheckingDrift(false);
           }
         }
       }
       async function ne() {
-        let e2 = !h;
-        g(e2);
-        let t2 = await scope.ld.get(scope.ud.subscriptionSource, null);
-        t2 && await scope.ld.set(scope.ud.subscriptionSource, { ...t2, autoSync: e2 }).catch(() => {
+        let nextAutoSync = !autoSync;
+        setAutoSync(nextAutoSync);
+        let subscriptionSource = await scope.ld.get(scope.ud.subscriptionSource, null);
+        subscriptionSource && await scope.ld.set(scope.ud.subscriptionSource, { ...subscriptionSource, autoSync: nextAutoSync }).catch(() => {
         });
       }
       async function re() {
-        if (D.poolEntries.length && !s) {
-          c2(true), p(null);
+        if (listenerPlan.poolEntries.length && !isImporting) {
+          setIsImporting(true), setStatusMessage(null);
           try {
-            let e2 = await t(D.poolEntries.map((e3) => ({ ...e3, sourceLabel: `Clash Verge` }))), n2 = [`已按方案入池 ${D.poolEntries.length} 个出口`];
-            e2.added && n2.push(`新增 ${e2.added}`), e2.upgraded && n2.push(`补上真实出口 ${e2.upgraded}`), e2.skipped && n2.push(`已存在 ${e2.skipped}`), p(`${n2.join(` · `)}。改完 Clash 配置并重载后，用列表里的测试按钮确认连通性。`);
-          } catch (e2) {
-            p(e2 instanceof Error ? `入池失败：${e2.message}` : `入池失败`);
+            let importResult = await onImport(
+              listenerPlan.poolEntries.map((proxy) => ({ ...proxy, sourceLabel: `Clash Verge` }))
+            ), summaryParts = [`已按方案入池 ${listenerPlan.poolEntries.length} 个出口`];
+            importResult.added && summaryParts.push(`新增 ${importResult.added}`), importResult.upgraded && summaryParts.push(`补上真实出口 ${importResult.upgraded}`), importResult.skipped && summaryParts.push(`已存在 ${importResult.skipped}`), setStatusMessage(
+              `${summaryParts.join(` · `)}。改完 Clash 配置并重载后，用列表里的测试按钮确认连通性。`
+            );
+          } catch (error) {
+            setStatusMessage(error instanceof Error ? `入池失败：${error.message}` : `入池失败`);
           } finally {
-            c2(false);
+            setIsImporting(false);
           }
         }
       }
-      return e.length ? (0, scope.O.jsxs)(`section`, {
+      return names.length ? (0, scope.O.jsxs)(`section`, {
         className: `space-y-3 rounded-xl border border-brand-200 bg-brand-50/60 p-3 dark:border-brand-900/70 dark:bg-brand-950/20`,
         children: [
           (0, scope.O.jsxs)(`div`, {
@@ -16711,7 +17199,7 @@ var sharedUiRuntime5 = createUiModuleRuntime({
                     className: `mt-0.5 text-[11px] leading-relaxed text-ink-800/60 dark:text-ink-100/50`,
                     children: [
                       `vmess / vless / trojan / hysteria2 这些协议浏览器不能直连，但让 Clash 为每个节点 各开一个本地端口，浏览器就能用了。下面 `,
-                      e.length,
+                      names.length,
                       ` 个节点都还没有自己的端口。`
                     ]
                   })
@@ -16720,12 +17208,12 @@ var sharedUiRuntime5 = createUiModuleRuntime({
             ]
           }),
           (0, scope.O.jsx)(scope.Xp, {
-            names: e,
-            selected: n,
-            onChange: r,
-            noteOf: (e2) => {
-              let t2 = te.get(e2);
-              return t2 ? `:${t2}` : ``;
+            names,
+            selected: selectedNames,
+            onChange: setSelectedNames,
+            noteOf: (nodeName) => {
+              let port = portsByNodeName.get(nodeName);
+              return port ? `:${port}` : ``;
             }
           }),
           (0, scope.O.jsxs)(`div`, {
@@ -16739,8 +17227,8 @@ var sharedUiRuntime5 = createUiModuleRuntime({
                     children: `起始端口`
                   }),
                   (0, scope.O.jsx)(`input`, {
-                    value: i,
-                    onChange: (e2) => a(e2.target.value.replace(/\D/g, ``)),
+                    value: startPortText,
+                    onChange: (event) => setStartPortText(event.target.value.replace(/\D/g, ``)),
                     inputMode: `numeric`,
                     "aria-label": `listener 起始端口`,
                     className: `h-8 w-24 rounded-md border border-black/8 bg-white px-2 text-[11px] tabular-nums text-ink-900 outline-none focus:border-brand-500/50 dark:border-white/10 dark:bg-ink-900 dark:text-ink-50`
@@ -16751,9 +17239,9 @@ var sharedUiRuntime5 = createUiModuleRuntime({
                 className: `min-w-0 flex-1 text-[10px] leading-relaxed text-ink-800/50 dark:text-ink-100/40`,
                 children: [
                   `依次递增，避开内核自己占用的 7890 / 7891 / 7897。`,
-                  D.dropped > 0 && (0, scope.O.jsxs)(`span`, {
+                  listenerPlan.dropped > 0 && (0, scope.O.jsxs)(`span`, {
                     className: `text-amber-600 dark:text-amber-400`,
-                    children: [`　有 `, D.dropped, ` 个节点因端口越界未分配`]
+                    children: [`　有 `, listenerPlan.dropped, ` 个节点因端口越界未分配`]
                   })
                 ]
               })
@@ -16761,7 +17249,7 @@ var sharedUiRuntime5 = createUiModuleRuntime({
           }),
           (0, scope.O.jsx)(scope.Bc, {
             initial: false,
-            children: D.yaml && (0, scope.O.jsx)(scope.Mu.div, {
+            children: listenerPlan.yaml && (0, scope.O.jsx)(scope.Mu.div, {
               initial: { opacity: 0, height: 0 },
               animate: { opacity: 1, height: `auto` },
               exit: { opacity: 0, height: 0 },
@@ -16775,11 +17263,11 @@ var sharedUiRuntime5 = createUiModuleRuntime({
                       (0, scope.O.jsxs)(`span`, {
                         className: `min-w-0 text-[10px] font-medium text-ink-800/60 dark:text-ink-100/50`,
                         children: [
-                          D.entries.length,
+                          listenerPlan.entries.length,
                           ` 个 listener · 端口 `,
-                          D.entries[0].port,
+                          listenerPlan.entries[0].port,
                           `–`,
-                          D.entries[D.entries.length - 1].port
+                          listenerPlan.entries[listenerPlan.entries.length - 1].port
                         ]
                       }),
                       (0, scope.O.jsxs)(`button`, {
@@ -16787,8 +17275,8 @@ var sharedUiRuntime5 = createUiModuleRuntime({
                         onClick: () => void A(),
                         className: `flex items-center gap-1 rounded-md bg-white px-2 py-1 text-[10px] font-medium text-brand-600 ring-1 ring-black/5 hover:bg-brand-50 dark:bg-ink-900 dark:text-brand-400 dark:ring-white/10`,
                         children: [
-                          l ? (0, scope.O.jsx)(scope.o, { className: `size-3` }) : (0, scope.O.jsx)(scope.Iu, { className: `size-3` }),
-                          l ? `已复制` : `复制配置`
+                          isYamlCopied ? (0, scope.O.jsx)(scope.o, { className: `size-3` }) : (0, scope.O.jsx)(scope.Iu, { className: `size-3` }),
+                          isYamlCopied ? `已复制` : `复制配置`
                         ]
                       }),
                       (0, scope.O.jsxs)(`button`, {
@@ -16797,15 +17285,15 @@ var sharedUiRuntime5 = createUiModuleRuntime({
                         title: `粘进 Clash Verge「扩展配置 → Script」：订阅更新后端口映射自动重建，无需再粘`,
                         className: `flex items-center gap-1 rounded-md bg-white px-2 py-1 text-[10px] font-semibold text-white bg-brand-500 hover:bg-brand-600`,
                         children: [
-                          j ? (0, scope.O.jsx)(scope.o, { className: `size-3` }) : (0, scope.O.jsx)(scope.Iu, { className: `size-3` }),
-                          j ? `脚本已复制` : `复制自动更新脚本`
+                          isScriptCopied ? (0, scope.O.jsx)(scope.o, { className: `size-3` }) : (0, scope.O.jsx)(scope.Iu, { className: `size-3` }),
+                          isScriptCopied ? `脚本已复制` : `复制自动更新脚本`
                         ]
                       })
                     ]
                   }),
                   (0, scope.O.jsx)(`pre`, {
                     className: `max-h-40 overflow-auto rounded-lg bg-white px-2.5 py-2 font-mono text-[10px] leading-relaxed text-ink-900 ring-1 ring-black/5 dark:bg-ink-950 dark:text-ink-50 dark:ring-white/10`,
-                    children: D.yaml
+                    children: listenerPlan.yaml
                   })
                 ]
               })
@@ -16821,29 +17309,29 @@ var sharedUiRuntime5 = createUiModuleRuntime({
                     className: `text-[10px] font-semibold text-ink-900 dark:text-ink-50`,
                     children: `订阅自动更新`
                   }),
-                  x ? (0, scope.O.jsxs)(scope.O.Fragment, {
+                  hasSubscriptionSource ? (0, scope.O.jsxs)(scope.O.Fragment, {
                     children: [
                       (0, scope.O.jsx)(`button`, {
                         type: `button`,
                         role: `switch`,
-                        "aria-checked": h,
+                        "aria-checked": autoSync,
                         onClick: () => void ne(),
                         className: (0, scope.$)(
                           `rounded-full px-2 py-0.5 text-[10px] font-medium ring-1 transition-colors`,
-                          h ? `bg-emerald-500/12 text-emerald-700 ring-emerald-500/25 dark:text-emerald-300` : `bg-ink-100 text-ink-800/50 ring-black/5 dark:bg-ink-900 dark:text-ink-100/40 dark:ring-white/10`
+                          autoSync ? `bg-emerald-500/12 text-emerald-700 ring-emerald-500/25 dark:text-emerald-300` : `bg-ink-100 text-ink-800/50 ring-black/5 dark:bg-ink-900 dark:text-ink-100/40 dark:ring-white/10`
                         ),
-                        children: h ? `已开启 · 每 6 小时检查` : `已关闭`
+                        children: autoSync ? `已开启 · 每 6 小时检查` : `已关闭`
                       }),
                       (0, scope.O.jsxs)(`button`, {
                         type: `button`,
-                        disabled: _,
+                        disabled: isCheckingDrift,
                         onClick: () => void P(),
                         className: `flex items-center gap-1 rounded-md bg-brand-500 px-2 py-1 text-[10px] font-semibold text-white hover:bg-brand-600 disabled:opacity-40`,
                         children: [
-                          _ ? (0, scope.O.jsx)(scope.m, {
+                          isCheckingDrift ? (0, scope.O.jsx)(scope.m, {
                             className: `size-3 animate-spin`
                           }) : (0, scope.O.jsx)(scope.f, { className: `size-3` }),
-                          _ ? `检查中...` : `立即检查`
+                          isCheckingDrift ? `检查中...` : `立即检查`
                         ]
                       })
                     ]
@@ -16853,12 +17341,12 @@ var sharedUiRuntime5 = createUiModuleRuntime({
                   })
                 ]
               }),
-              y && (0, scope.O.jsx)(`p`, {
+              driftResult && (0, scope.O.jsx)(`p`, {
                 className: (0, scope.$)(
                   `text-[10px] leading-relaxed`,
-                  y.needsResync ? `text-amber-700 dark:text-amber-300` : `text-ink-800/55 dark:text-ink-100/45`
+                  driftResult.needsResync ? `text-amber-700 dark:text-amber-300` : `text-ink-800/55 dark:text-ink-100/45`
                 ),
-                children: y.needsResync ? `新增 ${y.added} 个节点 · 需重新复制并粘贴 Script（已自动补进代理池）` : `无新增节点${y.removed ? ` · ${y.removed} 个节点已消失（端口保留，不复用）` : ``}`
+                children: driftResult.needsResync ? `新增 ${driftResult.added} 个节点 · 需重新复制并粘贴 Script（已自动补进代理池）` : `无新增节点${driftResult.removed ? ` · ${driftResult.removed} 个节点已消失（端口保留，不复用）` : ``}`
               })
             ]
           }),
@@ -16900,17 +17388,17 @@ var sharedUiRuntime5 = createUiModuleRuntime({
           }),
           (0, scope.O.jsxs)(`button`, {
             type: `button`,
-            disabled: !D.poolEntries.length || s,
+            disabled: !listenerPlan.poolEntries.length || isImporting,
             onClick: () => void re(),
             className: `flex w-full items-center justify-center gap-1.5 rounded-lg bg-brand-500 px-3 py-2 text-[11px] font-semibold text-white transition-colors hover:bg-brand-600 disabled:opacity-40`,
             children: [
-              s ? (0, scope.O.jsx)(scope.m, { className: `size-3.5 animate-spin` }) : (0, scope.O.jsx)(scope.Xu, { className: `size-3.5` }),
-              s ? `入池中...` : `重载完成后，把这 ${D.poolEntries.length} 个出口加入代理池`
+              isImporting ? (0, scope.O.jsx)(scope.m, { className: `size-3.5 animate-spin` }) : (0, scope.O.jsx)(scope.Xu, { className: `size-3.5` }),
+              isImporting ? `入池中...` : `重载完成后，把这 ${listenerPlan.poolEntries.length} 个出口加入代理池`
             ]
           }),
-          d && (0, scope.O.jsx)(`p`, {
+          statusMessage && (0, scope.O.jsx)(`p`, {
             className: `text-[10px] leading-relaxed text-ink-800/60 dark:text-ink-100/50`,
-            children: d
+            children: statusMessage
           })
         ]
       }) : (0, scope.O.jsxs)(`section`, {
@@ -16926,50 +17414,53 @@ var sharedUiRuntime5 = createUiModuleRuntime({
         ]
       });
     };
-    scope.$p = function $p({ onImport: e, onBusyChange: n }) {
-      let [r, i] = (0, scope.k.useState)(`127.0.0.1`), [a, o] = (0, scope.k.useState)(`7897`), [s, c2] = (0, scope.k.useState)(`http`), [l, u] = (0, scope.k.useState)(false), [d, f2] = (0, scope.k.useState)(null), p = Number(a), h = !!r.trim() && Number.isInteger(p) && p > 0 && p <= 65535;
+    scope.$p = function $p({ onImport, onBusyChange }) {
+      let [host, setHost] = (0, scope.k.useState)(`127.0.0.1`), [portText, setPortText] = (0, scope.k.useState)(`7897`), [scheme, setScheme] = (0, scope.k.useState)(`http`), [isTesting, setIsTesting] = (0, scope.k.useState)(false), [testResult, setTestResult] = (0, scope.k.useState)(null), port = Number(portText), isAddressValid = !!host.trim() && Number.isInteger(port) && port > 0 && port <= 65535;
       async function g() {
-        if (h && !l) {
-          u(true), n?.(true), f2(null);
+        if (isAddressValid && !isTesting) {
+          setIsTesting(true), onBusyChange?.(true), setTestResult(null);
           try {
-            let t = r.trim(), n2 = await (0, scope.cd)({
+            let trimmedHost = host.trim(), response = await (0, scope.cd)({
               type: `SCAN_LOCAL_PORTS`,
-              host: t,
-              ports: [p],
-              scheme: s,
+              host: trimmedHost,
+              ports: [port],
+              scheme,
               withExit: true
             });
-            if (!n2.ok) {
-              f2({ state: `fail`, title: n2.error });
+            if (!response.ok) {
+              setTestResult({ state: `fail`, title: response.error });
               return;
             }
-            let i2 = n2.feature?.portScan?.entries[0];
-            if (!i2?.ok) {
-              f2({
+            let portResult = response.feature?.portScan?.entries[0];
+            if (!portResult?.ok) {
+              setTestResult({
                 state: `fail`,
-                title: `${s.toUpperCase()}://${t}:${p} 不可用`,
-                detail: i2?.message ?? `没有检测到可连接的本机代理服务`
+                title: `${scheme.toUpperCase()}://${trimmedHost}:${port} 不可用`,
+                detail: portResult?.message ?? `没有检测到可连接的本机代理服务`
               });
               return;
             }
-            let a2 = await e([
+            let importResult = await onImport([
               {
-                name: t === `127.0.0.1` && p === 7897 ? `Clash 当前出口` : `${t}:${p}`,
+                name: trimmedHost === `127.0.0.1` && port === 7897 ? `Clash 当前出口` : `${trimmedHost}:${port}`,
                 sourceLabel: `本机代理`,
-                scheme: s,
-                host: t,
-                port: p
+                scheme,
+                host: trimmedHost,
+                port
               }
-            ]), o2 = a2.added ? `已加入代理池` : a2.upgraded ? `已更新代理池` : `代理池中已存在`, c3 = [i2.country, i2.ip].filter(Boolean).join(` · `);
-            f2({
+            ]), importMessage = importResult.added ? `已加入代理池` : importResult.upgraded ? `已更新代理池` : `代理池中已存在`, exitLocation = [portResult.country, portResult.ip].filter(Boolean).join(` · `);
+            setTestResult({
               state: `ok`,
-              title: `${o2}：${s.toUpperCase()}://${t}:${p}`,
-              detail: c3 ? `当前出口 ${c3} · ${i2.ms}ms` : `连通正常 · ${i2.ms}ms`
+              title: `${importMessage}：${scheme.toUpperCase()}://${trimmedHost}:${port}`,
+              detail: exitLocation ? `当前出口 ${exitLocation} · ${portResult.ms}ms` : `连通正常 · ${portResult.ms}ms`
             });
-          } catch (e2) {
-            f2({ state: `fail`, title: e2 instanceof Error ? e2.message : `检测本机代理失败` });
+          } catch (error) {
+            setTestResult({
+              state: `fail`,
+              title: error instanceof Error ? error.message : `检测本机代理失败`
+            });
           } finally {
-            u(false), n?.(false);
+            setIsTesting(false), onBusyChange?.(false);
           }
         }
       }
@@ -17009,8 +17500,8 @@ var sharedUiRuntime5 = createUiModuleRuntime({
                     children: `主机`
                   }),
                   (0, scope.O.jsx)(`input`, {
-                    value: r,
-                    onChange: (e2) => i(e2.target.value),
+                    value: host,
+                    onChange: (event) => setHost(event.target.value),
                     "aria-label": `本机代理主机`,
                     autoComplete: `off`,
                     className: `h-9 w-full rounded-lg border border-black/8 bg-white px-2.5 text-xs text-ink-900 outline-none focus:border-brand-500/50 focus:ring-2 focus:ring-brand-500/15 dark:border-white/10 dark:bg-ink-900 dark:text-ink-50`
@@ -17025,8 +17516,8 @@ var sharedUiRuntime5 = createUiModuleRuntime({
                     children: `端口`
                   }),
                   (0, scope.O.jsx)(`input`, {
-                    value: a,
-                    onChange: (e2) => o(e2.target.value.replace(/\D/g, ``)),
+                    value: portText,
+                    onChange: (event) => setPortText(event.target.value.replace(/\D/g, ``)),
                     inputMode: `numeric`,
                     "aria-label": `本机代理端口`,
                     className: `h-9 w-full rounded-lg border border-black/8 bg-white px-2.5 text-xs tabular-nums text-ink-900 outline-none focus:border-brand-500/50 focus:ring-2 focus:ring-brand-500/15 dark:border-white/10 dark:bg-ink-900 dark:text-ink-50`
@@ -17044,19 +17535,19 @@ var sharedUiRuntime5 = createUiModuleRuntime({
               (0, scope.O.jsx)(`div`, {
                 className: `grid grid-cols-2 gap-1 rounded-lg bg-ink-100 p-1 dark:bg-ink-900`,
                 children: scope.Qp.map(
-                  (e2) => (0, scope.O.jsx)(
+                  (schemeOption) => (0, scope.O.jsx)(
                     `button`,
                     {
                       type: `button`,
-                      onClick: () => c2(e2.value),
-                      "aria-pressed": s === e2.value,
+                      onClick: () => setScheme(schemeOption.value),
+                      "aria-pressed": scheme === schemeOption.value,
                       className: (0, scope.$)(
                         `h-8 rounded-md text-[11px] font-medium transition-colors`,
-                        s === e2.value ? `bg-white text-ink-900 shadow-sm dark:bg-ink-800 dark:text-ink-50` : `text-ink-800/50 hover:text-ink-900 dark:text-ink-100/40 dark:hover:text-ink-50`
+                        scheme === schemeOption.value ? `bg-white text-ink-900 shadow-sm dark:bg-ink-800 dark:text-ink-50` : `text-ink-800/50 hover:text-ink-900 dark:text-ink-100/40 dark:hover:text-ink-50`
                       ),
-                      children: e2.label
+                      children: schemeOption.label
                     },
-                    e2.value
+                    schemeOption.value
                   )
                 )
               })
@@ -17064,31 +17555,31 @@ var sharedUiRuntime5 = createUiModuleRuntime({
           }),
           (0, scope.O.jsxs)(`button`, {
             type: `button`,
-            disabled: !h || l,
+            disabled: !isAddressValid || isTesting,
             onClick: () => void g(),
             className: `flex h-10 w-full items-center justify-center gap-2 rounded-lg bg-brand-500 px-4 text-sm font-semibold text-white transition-colors hover:bg-brand-600 disabled:opacity-40`,
             children: [
-              l ? (0, scope.O.jsx)(scope.m, { className: `size-4 animate-spin` }) : (0, scope.O.jsx)(scope.Ku, { className: `size-4` }),
-              l ? `正在检测出口...` : `检测并加入代理池`
+              isTesting ? (0, scope.O.jsx)(scope.m, { className: `size-4 animate-spin` }) : (0, scope.O.jsx)(scope.Ku, { className: `size-4` }),
+              isTesting ? `正在检测出口...` : `检测并加入代理池`
             ]
           }),
-          d && (0, scope.O.jsxs)(`div`, {
+          testResult && (0, scope.O.jsxs)(`div`, {
             className: (0, scope.$)(
               `flex items-start gap-2 rounded-lg px-3 py-2.5 ring-1`,
-              d.state === `ok` ? `bg-emerald-500/10 text-emerald-800 ring-emerald-500/20 dark:text-emerald-200` : `bg-rose-500/10 text-rose-700 ring-rose-500/20 dark:text-rose-300`
+              testResult.state === `ok` ? `bg-emerald-500/10 text-emerald-800 ring-emerald-500/20 dark:text-emerald-200` : `bg-rose-500/10 text-rose-700 ring-rose-500/20 dark:text-rose-300`
             ),
             children: [
-              d.state === `ok` ? (0, scope.O.jsx)(scope.t, { className: `mt-0.5 size-4 shrink-0` }) : (0, scope.O.jsx)(scope.Pu, { className: `mt-0.5 size-4 shrink-0` }),
+              testResult.state === `ok` ? (0, scope.O.jsx)(scope.t, { className: `mt-0.5 size-4 shrink-0` }) : (0, scope.O.jsx)(scope.Pu, { className: `mt-0.5 size-4 shrink-0` }),
               (0, scope.O.jsxs)(`div`, {
                 className: `min-w-0`,
                 children: [
                   (0, scope.O.jsx)(`p`, {
                     className: `break-words text-[11px] font-medium`,
-                    children: d.title
+                    children: testResult.title
                   }),
-                  d.detail && (0, scope.O.jsx)(`p`, {
+                  testResult.detail && (0, scope.O.jsx)(`p`, {
                     className: `mt-0.5 break-words text-[10px] opacity-75`,
-                    children: d.detail
+                    children: testResult.detail
                   })
                 ]
               })
@@ -17097,273 +17588,319 @@ var sharedUiRuntime5 = createUiModuleRuntime({
         ]
       });
     };
-    scope.nm = function nm(e) {
-      let t = e.trim().toLowerCase();
-      return !t || scope.tm.some((e2) => t.includes(e2.toLowerCase()));
+    scope.nm = function nm(nodeName) {
+      let normalizedName = nodeName.trim().toLowerCase();
+      return !normalizedName || scope.tm.some((noticeWord) => normalizedName.includes(noticeWord.toLowerCase()));
     };
-    scope.am = function am(e) {
-      let t = e.trim();
-      if (!t)
+    scope.am = function am(subscriptionText) {
+      let trimmedText = subscriptionText.trim();
+      if (!trimmedText)
         return { nodes: [], skipped: [], duplicates: 0, unsupportedNames: [], format: `unknown` };
-      if ((0, scope.vm)(t)) return (0, scope.om)((0, scope.ym)(t), `clash-yaml`);
-      let n = (0, scope.sm)(t);
-      if (n !== null) return (0, scope.om)((0, scope.lm)(n), `base64`);
-      let r = (0, scope.lm)(t);
-      return (0, scope.om)(r, r.nodes.length > 0 || r.skips.length > 0 ? `uri-list` : `unknown`);
+      if ((0, scope.vm)(trimmedText))
+        return (0, scope.om)((0, scope.ym)(trimmedText), `clash-yaml`);
+      let decodedText = (0, scope.sm)(trimmedText);
+      if (decodedText !== null) return (0, scope.om)((0, scope.lm)(decodedText), `base64`);
+      let parseResult = (0, scope.lm)(trimmedText);
+      return (0, scope.om)(
+        parseResult,
+        parseResult.nodes.length > 0 || parseResult.skips.length > 0 ? `uri-list` : `unknown`
+      );
     };
-    scope.om = function om(e, t) {
-      let n = /* @__PURE__ */ new Set(), r = [], i = 0;
-      for (let t2 of e.nodes) {
-        let e2 = `${t2.scheme}://${t2.host.toLowerCase()}:${t2.port}`;
-        n.has(e2) ? i += 1 : (n.add(e2), r.push(t2));
+    scope.om = function om(parseResult, format) {
+      let seenAddresses = /* @__PURE__ */ new Set(), uniqueNodes = [], duplicateCount = 0;
+      for (let node of parseResult.nodes) {
+        let nodeAddress = `${node.scheme}://${node.host.toLowerCase()}:${node.port}`;
+        seenAddresses.has(nodeAddress) ? duplicateCount += 1 : (seenAddresses.add(nodeAddress), uniqueNodes.push(node));
       }
-      let a = /* @__PURE__ */ new Map(), o = [], s = /* @__PURE__ */ new Set();
-      for (let t2 of e.skips) {
-        let e2 = `${t2.reason}:${t2.scheme ?? ``}`, n2 = a.get(e2);
-        n2 ? n2.count += 1 : a.set(e2, { reason: t2.reason, ...t2.scheme ? { scheme: t2.scheme } : {}, count: 1 }), t2.reason === `unsupported-scheme` && t2.name && !s.has(t2.name) && !(0, scope.nm)(t2.name) && (s.add(t2.name), o.push(t2.name));
+      let skipsByReason = /* @__PURE__ */ new Map(), unsupportedNames = [], seenUnsupportedNames = /* @__PURE__ */ new Set();
+      for (let skippedEntry of parseResult.skips) {
+        let skipKey = `${skippedEntry.reason}:${skippedEntry.scheme ?? ``}`, skipGroup = skipsByReason.get(skipKey);
+        skipGroup ? skipGroup.count += 1 : skipsByReason.set(skipKey, {
+          reason: skippedEntry.reason,
+          ...skippedEntry.scheme ? { scheme: skippedEntry.scheme } : {},
+          count: 1
+        }), skippedEntry.reason === `unsupported-scheme` && skippedEntry.name && !seenUnsupportedNames.has(skippedEntry.name) && !(0, scope.nm)(skippedEntry.name) && (seenUnsupportedNames.add(skippedEntry.name), unsupportedNames.push(skippedEntry.name));
       }
       return {
-        nodes: r,
-        skipped: [...a.values()].sort(
-          (e2, t2) => t2.count - e2.count || (e2.scheme ?? ``).localeCompare(t2.scheme ?? ``)
+        nodes: uniqueNodes,
+        skipped: [...skipsByReason.values()].sort(
+          (leftGroup, rightGroup) => rightGroup.count - leftGroup.count || (leftGroup.scheme ?? ``).localeCompare(rightGroup.scheme ?? ``)
         ),
-        duplicates: i,
-        unsupportedNames: o,
-        format: t
+        duplicates: duplicateCount,
+        unsupportedNames,
+        format
       };
     };
-    scope.sm = function sm(e) {
-      let t = e.replace(/\s+/g, ``);
-      if (!/^[A-Za-z0-9+/_-]+={0,2}$/.test(t)) return null;
+    scope.sm = function sm(text) {
+      let compactText = text.replace(/\s+/g, ``);
+      if (!/^[A-Za-z0-9+/_-]+={0,2}$/.test(compactText)) return null;
       try {
-        let e2 = t.replace(/-/g, `+`).replace(/_/g, `/`), n = e2.padEnd(Math.ceil(e2.length / 4) * 4, `=`), r = (0, scope.cm)(atob(n));
-        return r.includes(`://`) ? r : null;
+        let normalizedBase64 = compactText.replace(/-/g, `+`).replace(/_/g, `/`), paddedBase64 = normalizedBase64.padEnd(Math.ceil(normalizedBase64.length / 4) * 4, `=`), decodedText = (0, scope.cm)(atob(paddedBase64));
+        return decodedText.includes(`://`) ? decodedText : null;
       } catch {
         return null;
       }
     };
-    scope.cm = function cm(e) {
-      let t = Uint8Array.from(e, (e2) => e2.charCodeAt(0));
-      return new TextDecoder().decode(t);
+    scope.cm = function cm(binaryText) {
+      let bytes = Uint8Array.from(binaryText, (character) => character.charCodeAt(0));
+      return new TextDecoder().decode(bytes);
     };
-    scope.lm = function lm(e) {
-      let t = { nodes: [], skips: [] };
-      for (let n of e.split(/\r?\n/)) {
-        let e2 = n.trim().replace(/^[-*]\s+/, ``);
-        if (!e2 || e2.startsWith(`#`)) continue;
-        let r = /^([a-z][a-z0-9+.-]*):\/\/(.*)$/i.exec(e2);
-        if (!r) {
-          let n2 = (0, scope.um)(e2);
-          n2 && t.nodes.push(n2);
+    scope.lm = function lm(text) {
+      let parseResult = { nodes: [], skips: [] };
+      for (let line of text.split(/\r?\n/)) {
+        let proxyText = line.trim().replace(/^[-*]\s+/, ``);
+        if (!proxyText || proxyText.startsWith(`#`)) continue;
+        let uriMatch = /^([a-z][a-z0-9+.-]*):\/\/(.*)$/i.exec(proxyText);
+        if (!uriMatch) {
+          let node2 = (0, scope.um)(proxyText);
+          node2 && parseResult.nodes.push(node2);
           continue;
         }
-        let i = r[1].toLowerCase(), a = scope.rm[i];
-        if (!a || !scope.em.has(a)) {
-          let e3 = (0, scope.dm)(i, r[2]);
-          t.skips.push({ reason: `unsupported-scheme`, scheme: i, ...e3 ? { name: e3 } : {} });
+        let inputScheme = uriMatch[1].toLowerCase(), scheme = scope.rm[inputScheme];
+        if (!scheme || !scope.em.has(scheme)) {
+          let nodeName = (0, scope.dm)(inputScheme, uriMatch[2]);
+          parseResult.skips.push({
+            reason: `unsupported-scheme`,
+            scheme: inputScheme,
+            ...nodeName ? { name: nodeName } : {}
+          });
           continue;
         }
-        let o = (0, scope.fm)(a, r[2]);
-        o ? t.nodes.push(o) : t.skips.push({ reason: `malformed`, scheme: i });
+        let node = (0, scope.fm)(scheme, uriMatch[2]);
+        node ? parseResult.nodes.push(node) : parseResult.skips.push({ reason: `malformed`, scheme: inputScheme });
       }
-      return t;
+      return parseResult;
     };
-    scope.um = function um(e) {
-      let t = /^(?:(https?|socks4|socks5|socks)\s+)?(\[[^\]]+\]|[^\s:@]+)(?::|\s+)(\d{1,5})$/i.exec(
-        e
+    scope.um = function um(proxyText) {
+      let addressMatch = /^(?:(https?|socks4|socks5|socks)\s+)?(\[[^\]]+\]|[^\s:@]+)(?::|\s+)(\d{1,5})$/i.exec(
+        proxyText
       );
-      if (!t) return null;
-      let n = scope.rm[(t[1] ?? `http`).toLowerCase()], r = t[2], i = Number(t[3]);
-      return !n || !r || !Number.isInteger(i) || i < 1 || i > 65535 ? null : {
-        name: `${r.replace(/^\[|\]$/g, ``)}:${i}`,
-        scheme: (0, scope.Cd)({ scheme: n, host: r }),
-        host: r.replace(/^\[|\]$/g, ``),
-        port: i,
+      if (!addressMatch) return null;
+      let scheme = scope.rm[(addressMatch[1] ?? `http`).toLowerCase()], host = addressMatch[2], port = Number(addressMatch[3]);
+      return !scheme || !host || !Number.isInteger(port) || port < 1 || port > 65535 ? null : {
+        name: `${host.replace(/^\[|\]$/g, ``)}:${port}`,
+        scheme: (0, scope.Cd)({ scheme, host }),
+        host: host.replace(/^\[|\]$/g, ``),
+        port,
         sourceLabel: `手动导入`
       };
     };
-    scope.dm = function dm(e, t) {
-      if (e === `vmess`) {
-        let e2 = (0, scope.gm)(t.split(/[?#]/)[0] ?? ``);
-        if (!e2) return null;
+    scope.dm = function dm(scheme, uriBody) {
+      if (scheme === `vmess`) {
+        let decodedText = (0, scope.gm)(uriBody.split(/[?#]/)[0] ?? ``);
+        if (!decodedText) return null;
         try {
-          let t2 = JSON.parse(e2), n2 = t2.ps ?? t2.remarks;
-          return typeof n2 == `string` && n2.trim() ? n2.trim() : null;
+          let nodeConfig = JSON.parse(decodedText), nodeName = nodeConfig.ps ?? nodeConfig.remarks;
+          return typeof nodeName == `string` && nodeName.trim() ? nodeName.trim() : null;
         } catch {
           return null;
         }
       }
-      let n = t.indexOf(`#`);
-      return n < 0 ? null : (0, scope._m)(t.slice(n + 1)).trim() || null;
+      let fragmentIndex = uriBody.indexOf(`#`);
+      return fragmentIndex < 0 ? null : (0, scope._m)(uriBody.slice(fragmentIndex + 1)).trim() || null;
     };
-    scope.fm = function fm(e, t) {
-      let n = t.indexOf(`#`), r = n >= 0 ? (0, scope._m)(t.slice(n + 1)).trim() : ``, i = n >= 0 ? t.slice(0, n) : t;
-      if (i = i.split(/[/?]/)[0] ?? ``, !i) return null;
-      let a = ``, o = i.lastIndexOf(`@`);
-      o >= 0 && (a = i.slice(0, o), i = i.slice(o + 1));
-      let s = (0, scope.pm)(i);
-      if (!s) return null;
-      let c2 = s.port ?? scope.im[e];
-      if (!Number.isInteger(c2) || c2 <= 0 || c2 > 65535) return null;
-      let { username: l, password: u } = (0, scope.hm)(a);
+    scope.fm = function fm(scheme, uriBody) {
+      let fragmentIndex = uriBody.indexOf(`#`), nodeName = fragmentIndex >= 0 ? (0, scope._m)(uriBody.slice(fragmentIndex + 1)).trim() : ``, addressText = fragmentIndex >= 0 ? uriBody.slice(0, fragmentIndex) : uriBody;
+      if (addressText = addressText.split(/[/?]/)[0] ?? ``, !addressText) return null;
+      let credentialText = ``, credentialSeparatorIndex = addressText.lastIndexOf(`@`);
+      credentialSeparatorIndex >= 0 && (credentialText = addressText.slice(0, credentialSeparatorIndex), addressText = addressText.slice(credentialSeparatorIndex + 1));
+      let address = (0, scope.pm)(addressText);
+      if (!address) return null;
+      let port = address.port ?? scope.im[scheme];
+      if (!Number.isInteger(port) || port <= 0 || port > 65535) return null;
+      let { username, password } = (0, scope.hm)(credentialText);
       return {
-        name: r || `${s.host}:${c2}`,
-        scheme: (0, scope.Cd)({ scheme: e, host: s.host }),
-        host: s.host,
-        port: c2,
-        ...l ? { username: l } : {},
-        ...u ? { password: u } : {}
+        name: nodeName || `${address.host}:${port}`,
+        scheme: (0, scope.Cd)({ scheme, host: address.host }),
+        host: address.host,
+        port,
+        ...username ? { username } : {},
+        ...password ? { password } : {}
       };
     };
-    scope.pm = function pm(e) {
-      if (e.startsWith(`[`)) {
-        let t2 = e.indexOf(`]`);
-        if (t2 < 0) return null;
-        let n2 = e.slice(0, t2 + 1), r2 = e.slice(t2 + 1);
-        return r2 ? r2.startsWith(`:`) ? { host: n2, port: (0, scope.mm)(r2.slice(1)) ?? void 0 } : null : { host: n2 };
+    scope.pm = function pm(addressText) {
+      if (addressText.startsWith(`[`)) {
+        let closingBracketIndex = addressText.indexOf(`]`);
+        if (closingBracketIndex < 0) return null;
+        let host2 = addressText.slice(0, closingBracketIndex + 1), portSuffix = addressText.slice(closingBracketIndex + 1);
+        return portSuffix ? portSuffix.startsWith(`:`) ? { host: host2, port: (0, scope.mm)(portSuffix.slice(1)) ?? void 0 } : null : { host: host2 };
       }
-      let t = e.lastIndexOf(`:`);
-      if (t < 0) return e ? { host: e } : null;
-      let n = e.slice(0, t), r = (0, scope.mm)(e.slice(t + 1));
-      return !n || r == null ? null : { host: n, port: r };
+      let colonIndex = addressText.lastIndexOf(`:`);
+      if (colonIndex < 0) return addressText ? { host: addressText } : null;
+      let host = addressText.slice(0, colonIndex), port = (0, scope.mm)(addressText.slice(colonIndex + 1));
+      return !host || port == null ? null : { host, port };
     };
-    scope.mm = function mm(e) {
-      if (!/^\d+$/.test(e)) return null;
-      let t = Number(e);
-      return t > 0 && t <= 65535 ? t : null;
+    scope.mm = function mm(portText) {
+      if (!/^\d+$/.test(portText)) return null;
+      let port = Number(portText);
+      return port > 0 && port <= 65535 ? port : null;
     };
-    scope.hm = function hm(e) {
-      if (!e) return {};
-      let t = (0, scope._m)(e);
-      if (!t.includes(`:`)) {
-        let e2 = (0, scope.gm)(t);
-        e2?.includes(`:`) && (t = e2);
+    scope.hm = function hm(credentialText) {
+      if (!credentialText) return {};
+      let decodedCredentials = (0, scope._m)(credentialText);
+      if (!decodedCredentials.includes(`:`)) {
+        let base64Credentials = (0, scope.gm)(decodedCredentials);
+        base64Credentials?.includes(`:`) && (decodedCredentials = base64Credentials);
       }
-      let n = t.indexOf(`:`);
-      if (n < 0) return t ? { username: t } : {};
-      let r = t.slice(0, n), i = t.slice(n + 1);
-      return { ...r ? { username: r } : {}, ...i ? { password: i } : {} };
+      let colonIndex = decodedCredentials.indexOf(`:`);
+      if (colonIndex < 0) return decodedCredentials ? { username: decodedCredentials } : {};
+      let username = decodedCredentials.slice(0, colonIndex), password = decodedCredentials.slice(colonIndex + 1);
+      return {
+        ...username ? { username } : {},
+        ...password ? { password } : {}
+      };
     };
-    scope.gm = function gm(e) {
-      if (!/^[A-Za-z0-9+/_-]+={0,2}$/.test(e)) return null;
+    scope.gm = function gm(base64Text) {
+      if (!/^[A-Za-z0-9+/_-]+={0,2}$/.test(base64Text)) return null;
       try {
-        let t = e.replace(/-/g, `+`).replace(/_/g, `/`);
-        return (0, scope.cm)(atob(t.padEnd(Math.ceil(t.length / 4) * 4, `=`)));
+        let normalizedBase64 = base64Text.replace(/-/g, `+`).replace(/_/g, `/`);
+        return (0, scope.cm)(
+          atob(normalizedBase64.padEnd(Math.ceil(normalizedBase64.length / 4) * 4, `=`))
+        );
       } catch {
         return null;
       }
     };
-    scope._m = function _m(e) {
+    scope._m = function _m(encodedText) {
       try {
-        return decodeURIComponent(e);
+        return decodeURIComponent(encodedText);
       } catch {
-        return e;
+        return encodedText;
       }
     };
-    scope.vm = function vm(e) {
-      return /^\s*proxies\s*:/m.test(e);
+    scope.vm = function vm(text) {
+      return /^\s*proxies\s*:/m.test(text);
     };
-    scope.ym = function ym(e) {
-      let t = { nodes: [], skips: [] }, n = e.split(/\r?\n/), r = false, i = [], a = () => {
-        if (!i.length) return;
-        let e2 = (0, scope.bm)(
-          i.join(`
+    scope.ym = function ym(yamlText) {
+      let parseResult = { nodes: [], skips: [] }, lines = yamlText.split(/\r?\n/), isInProxySection = false, entryLines = [], appendProxyEntry = () => {
+        if (!entryLines.length) return;
+        let node = (0, scope.bm)(
+          entryLines.join(`
 `),
-          t
+          parseResult
         );
-        e2 && t.nodes.push(e2), i = [];
+        node && parseResult.nodes.push(node), entryLines = [];
       };
-      for (let e2 of n)
-        /^\s*proxies\s*:/.test(e2) ? r = true : r && (/^[^\s#-]/.test(e2) ? (a(), r = false) : /^\s*-\s/.test(e2) ? (a(), i.push(e2.replace(/^\s*-\s/, ``))) : i.length && e2.trim() && i.push(e2.trim()));
-      return a(), t;
+      for (let line of lines)
+        /^\s*proxies\s*:/.test(line) ? isInProxySection = true : isInProxySection && (/^[^\s#-]/.test(line) ? (appendProxyEntry(), isInProxySection = false) : /^\s*-\s/.test(line) ? (appendProxyEntry(), entryLines.push(line.replace(/^\s*-\s/, ``))) : entryLines.length && line.trim() && entryLines.push(line.trim()));
+      return appendProxyEntry(), parseResult;
     };
-    scope.bm = function bm(e, t) {
-      let n = (0, scope.xm)(e, `type`)?.toLowerCase();
-      if (!n) return null;
-      let r = scope.rm[n];
-      if (!r || !scope.em.has(r)) {
-        let r2 = (0, scope.xm)(e, `name`);
-        return t.skips.push({ reason: `unsupported-scheme`, scheme: n, ...r2 ? { name: r2 } : {} }), null;
+    scope.bm = function bm(entryText, parseResult) {
+      let proxyType = (0, scope.xm)(entryText, `type`)?.toLowerCase();
+      if (!proxyType) return null;
+      let normalizedScheme = scope.rm[proxyType];
+      if (!normalizedScheme || !scope.em.has(normalizedScheme)) {
+        let nodeName = (0, scope.xm)(entryText, `name`);
+        return parseResult.skips.push({
+          reason: `unsupported-scheme`,
+          scheme: proxyType,
+          ...nodeName ? { name: nodeName } : {}
+        }), null;
       }
-      let i = (0, scope.xm)(e, `server`), a = (0, scope.mm)((0, scope.xm)(e, `port`) ?? ``);
-      if (!i || a == null) return t.skips.push({ reason: `malformed`, scheme: n }), null;
-      let o = (0, scope.xm)(e, `tls`)?.toLowerCase() === `true`, s = r === `http` && o ? `https` : r, c2 = (0, scope.xm)(e, `username`), l = (0, scope.xm)(e, `password`);
+      let host = (0, scope.xm)(entryText, `server`), port = (0, scope.mm)((0, scope.xm)(entryText, `port`) ?? ``);
+      if (!host || port == null)
+        return parseResult.skips.push({ reason: `malformed`, scheme: proxyType }), null;
+      let useTls = (0, scope.xm)(entryText, `tls`)?.toLowerCase() === `true`, scheme = normalizedScheme === `http` && useTls ? `https` : normalizedScheme, username = (0, scope.xm)(entryText, `username`), password = (0, scope.xm)(entryText, `password`);
       return {
-        name: (0, scope.xm)(e, `name`) || `${i}:${a}`,
-        scheme: (0, scope.Cd)({ scheme: s, host: i }),
-        host: i,
-        port: a,
-        ...c2 ? { username: c2 } : {},
-        ...l ? { password: l } : {}
+        name: (0, scope.xm)(entryText, `name`) || `${host}:${port}`,
+        scheme: (0, scope.Cd)({ scheme, host }),
+        host,
+        port,
+        ...username ? { username } : {},
+        ...password ? { password } : {}
       };
     };
-    scope.xm = function xm(e, t) {
-      let n = RegExp(`(?:^|[\\s{,])${t}\\s*:\\s*([^,}\\n]+)`, `i`).exec(e);
-      if (!n) return null;
-      let r = n[1].trim().replace(/\s+#.*$/, ``).trim(), i = /^(['"])(.*)\1$/.exec(r);
-      return (i ? i[2] : r).trim() || null;
+    scope.xm = function xm(entryText, propertyName) {
+      let propertyMatch = RegExp(`(?:^|[\\s{,])${propertyName}\\s*:\\s*([^,}\\n]+)`, `i`).exec(
+        entryText
+      );
+      if (!propertyMatch) return null;
+      let propertyValue = propertyMatch[1].trim().replace(/\s+#.*$/, ``).trim(), quotedValueMatch = /^(['"])(.*)\1$/.exec(propertyValue);
+      return (quotedValueMatch ? quotedValueMatch[2] : propertyValue).trim() || null;
     };
-    scope.Sm = function Sm(e, t) {
-      let n = [
+    scope.Sm = function Sm(skippedEntries, unsupportedCount) {
+      let unsupportedSchemes = [
         ...new Set(
-          e.filter((e2) => e2.reason === `unsupported-scheme` && e2.scheme).map((e2) => e2.scheme)
+          skippedEntries.filter(
+            (skippedEntry) => skippedEntry.reason === `unsupported-scheme` && skippedEntry.scheme
+          ).map((skippedEntry) => skippedEntry.scheme)
         )
       ];
       return {
         tone: `info`,
-        text: `识别到 ${t} 个节点，都是浏览器不能直连的协议${n.length ? `（${n.join(`、`)}）` : ``}。已在下方列出它们：复制 listeners 配置 → 粘进 Clash Verge 的 Merge / 扩展配置 → 重载 → 回来点「加入代理池」。`,
+        text: `识别到 ${unsupportedCount} 个节点，都是浏览器不能直连的协议${unsupportedSchemes.length ? `（${unsupportedSchemes.join(`、`)}）` : ``}。已在下方列出它们：复制 listeners 配置 → 粘进 Clash Verge 的 Merge / 扩展配置 → 重载 → 回来点「加入代理池」。`,
         hint: `只想先用起来？展开下面的「检测一个本地端口」，默认 7897 就是 Clash 当前选中的出口（所有账号共用同一个出口）。`
       };
     };
-    scope.Cm = function Cm({ onImport: e, onNamesParsed: t, onBusyChange: n }) {
-      let [r, i] = (0, scope.k.useState)(``), [a, o] = (0, scope.k.useState)(``), [c2, u] = (0, scope.k.useState)(false), [d, f2] = (0, scope.k.useState)(null);
-      async function p(n2) {
-        let r2 = (0, scope.am)(n2);
-        if (t?.(r2.unsupportedNames), !r2.nodes.length) {
-          if (r2.unsupportedNames.length) {
-            f2((0, scope.Sm)(r2.skipped, r2.unsupportedNames.length));
+    scope.Cm = function Cm({
+      onImport,
+      onNamesParsed,
+      onBusyChange
+    }) {
+      let [subscriptionUrl, setSubscriptionUrl] = (0, scope.k.useState)(``), [proxyText, setProxyText] = (0, scope.k.useState)(``), [isImporting, setIsImporting] = (0, scope.k.useState)(false), [statusMessage, setStatusMessage] = (0, scope.k.useState)(null);
+      async function p(subscriptionText) {
+        let parseResult = (0, scope.am)(subscriptionText);
+        if (onNamesParsed?.(parseResult.unsupportedNames), !parseResult.nodes.length) {
+          if (parseResult.unsupportedNames.length) {
+            setStatusMessage(
+              (0, scope.Sm)(parseResult.skipped, parseResult.unsupportedNames.length)
+            );
             return;
           }
           throw Error(`没有识别到代理地址，请使用 host:port 或 http/socks 地址`);
         }
-        let i2 = await e(
-          r2.nodes.map((e2) => (0, scope.wm)(e2.host) ? { ...e2, sourceLabel: `Clash Verge` } : e2)
-        ), a2 = [
-          i2.added ? `新增 ${i2.added} 个` : ``,
-          i2.upgraded ? `补全 ${i2.upgraded} 个` : ``,
-          i2.skipped ? `已有 ${i2.skipped} 个` : ``,
-          r2.unsupportedNames.length ? `另有 ${r2.unsupportedNames.length} 个节点需要 Clash listener` : ``
+        let importResult = await onImport(
+          parseResult.nodes.map(
+            (node) => (0, scope.wm)(node.host) ? { ...node, sourceLabel: `Clash Verge` } : node
+          )
+        ), summaryParts = [
+          importResult.added ? `新增 ${importResult.added} 个` : ``,
+          importResult.upgraded ? `补全 ${importResult.upgraded} 个` : ``,
+          importResult.skipped ? `已有 ${importResult.skipped} 个` : ``,
+          parseResult.unsupportedNames.length ? `另有 ${parseResult.unsupportedNames.length} 个节点需要 Clash listener` : ``
         ].filter(Boolean);
-        f2({ tone: `ok`, text: a2.length ? a2.join(`，`) : `代理已经在列表中` });
+        setStatusMessage({
+          tone: `ok`,
+          text: summaryParts.length ? summaryParts.join(`，`) : `代理已经在列表中`
+        });
       }
       async function h() {
-        if (r.trim() && !c2) {
-          u(true), n?.(true), f2(null);
+        if (subscriptionUrl.trim() && !isImporting) {
+          setIsImporting(true), onBusyChange?.(true), setStatusMessage(null);
           try {
-            let e2 = await (0, scope.cd)({ type: `FETCH_SUBSCRIPTION`, url: r.trim() });
-            if (!e2.ok) throw Error(e2.error);
+            let response = await (0, scope.cd)({
+              type: `FETCH_SUBSCRIPTION`,
+              url: subscriptionUrl.trim()
+            });
+            if (!response.ok) throw Error(response.error);
             await scope.ld.set(scope.ud.subscriptionSource, {
-              url: r.trim(),
+              url: subscriptionUrl.trim(),
               autoSync: true,
               lastCheckedAt: Date.now()
             }).catch(() => {
-            }), await p(e2.feature?.subscription?.text ?? ``);
-          } catch (e2) {
-            f2({ tone: `err`, text: e2 instanceof Error ? e2.message : `订阅导入失败` });
+            }), await p(response.feature?.subscription?.text ?? ``);
+          } catch (error) {
+            setStatusMessage({
+              tone: `err`,
+              text: error instanceof Error ? error.message : `订阅导入失败`
+            });
           } finally {
-            u(false), n?.(false);
+            setIsImporting(false), onBusyChange?.(false);
           }
         }
       }
       async function g() {
-        if (a.trim() && !c2) {
-          u(true), n?.(true), f2(null);
+        if (proxyText.trim() && !isImporting) {
+          setIsImporting(true), onBusyChange?.(true), setStatusMessage(null);
           try {
-            await p(a);
-          } catch (e2) {
-            f2({ tone: `err`, text: e2 instanceof Error ? e2.message : `代理导入失败` });
+            await p(proxyText);
+          } catch (error) {
+            setStatusMessage({
+              tone: `err`,
+              text: error instanceof Error ? error.message : `代理导入失败`
+            });
           } finally {
-            u(false), n?.(false);
+            setIsImporting(false), onBusyChange?.(false);
           }
         }
       }
@@ -17396,10 +17933,10 @@ var sharedUiRuntime5 = createUiModuleRuntime({
             className: `flex gap-2`,
             children: [
               (0, scope.O.jsx)(`input`, {
-                value: r,
-                onChange: (e2) => i(e2.target.value),
-                onKeyDown: (e2) => {
-                  e2.key === `Enter` && h();
+                value: subscriptionUrl,
+                onChange: (event) => setSubscriptionUrl(event.target.value),
+                onKeyDown: (event) => {
+                  event.key === `Enter` && h();
                 },
                 placeholder: `https://...`,
                 "aria-label": `代理订阅地址`,
@@ -17407,11 +17944,11 @@ var sharedUiRuntime5 = createUiModuleRuntime({
               }),
               (0, scope.O.jsxs)(`button`, {
                 type: `button`,
-                disabled: !r.trim() || c2,
+                disabled: !subscriptionUrl.trim() || isImporting,
                 onClick: () => void h(),
                 className: `flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-lg bg-blue-600 px-3 text-[13px] font-medium text-white hover:bg-blue-700 disabled:opacity-40`,
                 children: [
-                  c2 ? (0, scope.O.jsx)(scope.m, { className: `size-3.5 animate-spin` }) : (0, scope.O.jsx)(scope.l, { className: `size-3.5` }),
+                  isImporting ? (0, scope.O.jsx)(scope.m, { className: `size-3.5 animate-spin` }) : (0, scope.O.jsx)(scope.l, { className: `size-3.5` }),
                   `导入`
                 ]
               })
@@ -17431,8 +17968,8 @@ var sharedUiRuntime5 = createUiModuleRuntime({
                 className: `mt-2 space-y-2`,
                 children: [
                   (0, scope.O.jsx)(`textarea`, {
-                    value: a,
-                    onChange: (e2) => o(e2.target.value),
+                    value: proxyText,
+                    onChange: (event) => setProxyText(event.target.value),
                     placeholder: `127.0.0.1:7890
 socks5://127.0.0.1:7891`,
                     "aria-label": `代理地址列表`,
@@ -17441,11 +17978,11 @@ socks5://127.0.0.1:7891`,
                   }),
                   (0, scope.O.jsxs)(`button`, {
                     type: `button`,
-                    disabled: !a.trim() || c2,
+                    disabled: !proxyText.trim() || isImporting,
                     onClick: () => void g(),
                     className: `flex h-10 w-full items-center justify-center gap-1.5 rounded-lg bg-blue-600 text-[13px] font-medium text-white hover:bg-blue-700 disabled:opacity-40`,
                     children: [
-                      c2 ? (0, scope.O.jsx)(scope.m, { className: `size-3.5 animate-spin` }) : (0, scope.O.jsx)(scope.Ru, { className: `size-3.5` }),
+                      isImporting ? (0, scope.O.jsx)(scope.m, { className: `size-3.5 animate-spin` }) : (0, scope.O.jsx)(scope.Ru, { className: `size-3.5` }),
                       `导入这些地址`
                     ]
                   })
@@ -17453,42 +17990,42 @@ socks5://127.0.0.1:7891`,
               })
             ]
           }),
-          d && (0, scope.O.jsxs)(`div`, {
+          statusMessage && (0, scope.O.jsxs)(`div`, {
             role: `status`,
             className: (0, scope.$)(
               `space-y-1 rounded-md px-3 py-2 text-xs leading-relaxed`,
-              d.tone === `ok` && `bg-emerald-50 text-emerald-700 dark:bg-emerald-950/25 dark:text-emerald-300`,
-              d.tone === `info` && `bg-amber-50 text-amber-700 dark:bg-amber-950/25 dark:text-amber-300`,
-              d.tone === `err` && `bg-rose-50 text-rose-700 dark:bg-rose-950/25 dark:text-rose-300`
+              statusMessage.tone === `ok` && `bg-emerald-50 text-emerald-700 dark:bg-emerald-950/25 dark:text-emerald-300`,
+              statusMessage.tone === `info` && `bg-amber-50 text-amber-700 dark:bg-amber-950/25 dark:text-amber-300`,
+              statusMessage.tone === `err` && `bg-rose-50 text-rose-700 dark:bg-rose-950/25 dark:text-rose-300`
             ),
             children: [
-              (0, scope.O.jsx)(`p`, { children: d.text }),
-              d.hint && (0, scope.O.jsx)(`p`, { className: `opacity-75`, children: d.hint })
+              (0, scope.O.jsx)(`p`, { children: statusMessage.text }),
+              statusMessage.hint && (0, scope.O.jsx)(`p`, { className: `opacity-75`, children: statusMessage.hint })
             ]
           })
         ]
       });
     };
-    scope.wm = function wm(e) {
-      let t = e.trim().toLowerCase().replace(/^\[|\]$/g, ``);
-      return t === `127.0.0.1` || t === `localhost` || t === `::1`;
+    scope.wm = function wm(host) {
+      let normalizedHost = host.trim().toLowerCase().replace(/^\[|\]$/g, ``);
+      return normalizedHost === `127.0.0.1` || normalizedHost === `localhost` || normalizedHost === `::1`;
     };
-    scope.Tm = function Tm({ open: e, busy: t, onClose: n, children: r }) {
-      let i = (0, scope.k.useRef)(null);
+    scope.Tm = function Tm({ open, busy, onClose, children }) {
+      let dialogRef = (0, scope.k.useRef)(null);
       return (0, scope.k.useEffect)(() => {
-        let t2 = i.current;
-        t2 && (e && !t2.open ? t2.showModal() : !e && t2.open && t2.close());
-      }, [e]), (0, scope.O.jsx)(`dialog`, {
-        ref: i,
+        let dialog = dialogRef.current;
+        dialog && (open && !dialog.open ? dialog.showModal() : !open && dialog.open && dialog.close());
+      }, [open]), (0, scope.O.jsx)(`dialog`, {
+        ref: dialogRef,
         id: `proxy-import`,
         "aria-labelledby": `proxy-import-heading`,
-        onCancel: (e2) => {
-          e2.preventDefault(), t || n();
+        onCancel: (event) => {
+          event.preventDefault(), busy || onClose();
         },
-        onClick: (e2) => {
-          if (t || e2.target !== e2.currentTarget) return;
-          let r2 = e2.currentTarget.getBoundingClientRect();
-          (e2.clientX < r2.left || e2.clientX > r2.right || e2.clientY < r2.top || e2.clientY > r2.bottom) && n();
+        onClick: (event) => {
+          if (busy || event.target !== event.currentTarget) return;
+          let dialogBounds = event.currentTarget.getBoundingClientRect();
+          (event.clientX < dialogBounds.left || event.clientX > dialogBounds.right || event.clientY < dialogBounds.top || event.clientY > dialogBounds.bottom) && onClose();
         },
         className: `fixed inset-0 m-auto w-[calc(100%-2rem)] max-w-2xl overflow-hidden rounded-xl border border-slate-200 bg-white p-0 text-slate-900 shadow-2xl backdrop:bg-slate-950/45 backdrop:backdrop-blur-sm dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100`,
         children: (0, scope.O.jsxs)(`div`, {
@@ -17512,8 +18049,8 @@ socks5://127.0.0.1:7891`,
                 }),
                 (0, scope.O.jsx)(`button`, {
                   type: `button`,
-                  onClick: n,
-                  disabled: t,
+                  onClick: onClose,
+                  disabled: busy,
                   "aria-label": `关闭添加代理`,
                   className: `grid size-8 shrink-0 place-items-center rounded-md text-slate-500 hover:bg-slate-100 disabled:opacity-40 dark:text-slate-400 dark:hover:bg-slate-800`,
                   children: (0, scope.O.jsx)(scope.y, { className: `size-4` })
@@ -17522,14 +18059,14 @@ socks5://127.0.0.1:7891`,
             }),
             (0, scope.O.jsx)(`div`, {
               className: `min-h-0 overflow-y-auto p-4 sm:p-5`,
-              children: r
+              children
             }),
             (0, scope.O.jsx)(`footer`, {
               className: `flex shrink-0 justify-end border-t border-slate-200 px-5 py-3 dark:border-slate-800`,
               children: (0, scope.O.jsx)(`button`, {
                 type: `button`,
-                onClick: n,
-                disabled: t,
+                onClick: onClose,
+                disabled: busy,
                 className: `h-9 rounded-lg bg-blue-600 px-5 text-[13px] font-medium text-white hover:bg-blue-700 disabled:opacity-40`,
                 children: `完成`
               })
@@ -17539,99 +18076,117 @@ socks5://127.0.0.1:7891`,
       });
     };
     scope.Em = function Em({
-      proxies: e,
-      accounts: n,
-      sites: r,
-      onAddMany: i,
-      onSyncClash: a,
-      onRemove: o,
-      onAssign: s,
-      onSetAccountProxy: l,
-      compact: u = false,
-      onReturn: f2
+      proxies,
+      accounts,
+      sites,
+      onAddMany,
+      onSyncClash,
+      onRemove,
+      onAssign,
+      onSetAccountProxy,
+      compact = false,
+      onReturn
     }) {
-      let [p, h] = (0, scope.k.useState)(``), [g, _] = (0, scope.k.useState)({}), [v2, y] = (0, scope.k.useState)(false), [b, w2] = (0, scope.k.useState)(null), T = (0, scope.k.useRef)(null), E = b !== null, [ee, D] = (0, scope.k.useState)(0), [A, j] = (0, scope.k.useState)(null), [M, N] = (0, scope.k.useState)(null), [P, ne] = (0, scope.k.useState)(null), [re, ie] = (0, scope.k.useState)([]), [ae, F] = (0, scope.k.useState)(``), [I, oe] = (0, scope.k.useState)(`accounts`), [se, L] = (0, scope.k.useState)(false), ce = (0, scope.k.useRef)(null), le = (0, scope.k.useRef)(null), R = (0, scope.k.useMemo)(() => e.filter((e2) => !(0, scope.xd)(e2)), [e]), z = (0, scope.k.useMemo)(() => {
-        let t = p.trim().toLowerCase();
-        return t ? e.filter((e2) => `${e2.name} ${e2.host}:${e2.port}`.toLowerCase().includes(t)) : e;
-      }, [e, p]), ue = (0, scope.k.useMemo)(() => {
-        let e2 = /* @__PURE__ */ new Map(), t = new Map(r.map((e3) => [e3.id, e3.proxyId]));
-        for (let r2 of n) {
-          let n2 = r2.proxyMode ?? `inherit`, i2 = n2 === `pool` ? r2.proxyId : n2 === `inherit` ? t.get(r2.siteId) : void 0;
-          i2 && e2.set(i2, (e2.get(i2) ?? 0) + 1);
+      let [searchText, setSearchText] = (0, scope.k.useState)(``), [proxyTests, setProxyTests] = (0, scope.k.useState)({}), [isTestingAll, setIsTestingAll] = (0, scope.k.useState)(false), [busyOperation, setBusyOperation] = (0, scope.k.useState)(null), busyOperationRef = (0, scope.k.useRef)(null), isBusy = busyOperation !== null, [completedTestCount, setCompletedTestCount] = (0, scope.k.useState)(0), [testSummary, setTestSummary] = (0, scope.k.useState)(null), [portDiagnosis, setPortDiagnosis] = (0, scope.k.useState)(null), [errorMessage, setErrorMessage] = (0, scope.k.useState)(null), [missingNodeNames, setMissingNodeNames] = (0, scope.k.useState)([]), [selectedProxyId, setSelectedProxyId] = (0, scope.k.useState)(``), [activeTab, setActiveTab] = (0, scope.k.useState)(`accounts`), [isImportOpen, setIsImportOpen] = (0, scope.k.useState)(false), accountSectionRef = (0, scope.k.useRef)(null), localProxyDetailsRef = (0, scope.k.useRef)(null), availableProxies = (0, scope.k.useMemo)(
+        () => proxies.filter((proxy) => !(0, scope.xd)(proxy)),
+        [proxies]
+      ), visibleProxies = (0, scope.k.useMemo)(() => {
+        let searchQuery = searchText.trim().toLowerCase();
+        return searchQuery ? proxies.filter(
+          (proxy) => `${proxy.name} ${proxy.host}:${proxy.port}`.toLowerCase().includes(searchQuery)
+        ) : proxies;
+      }, [proxies, searchText]), accountCountByProxyId = (0, scope.k.useMemo)(() => {
+        let accountCounts = /* @__PURE__ */ new Map(), proxyIdBySiteId = new Map(sites.map((site) => [site.id, site.proxyId]));
+        for (let account of accounts) {
+          let proxyMode = account.proxyMode ?? `inherit`, proxyId = proxyMode === `pool` ? account.proxyId : proxyMode === `inherit` ? proxyIdBySiteId.get(account.siteId) : void 0;
+          proxyId && accountCounts.set(proxyId, (accountCounts.get(proxyId) ?? 0) + 1);
         }
-        return e2;
-      }, [n, r]);
-      function de2(e2) {
-        return !T.current && (T.current = e2, w2(e2), true);
+        return accountCounts;
+      }, [accounts, sites]);
+      function de2(operationName) {
+        return !busyOperationRef.current && (busyOperationRef.current = operationName, setBusyOperation(operationName), true);
       }
       function fe() {
-        T.current = null, w2(null);
+        busyOperationRef.current = null, setBusyOperation(null);
       }
-      function pe2(e2, t) {
-        e2 ? (de2(t), ne(null), t === `assign` && (j(null), N(null))) : T.current === t && fe();
+      function pe2(busy, operationName) {
+        busy ? (de2(operationName), setErrorMessage(null), operationName === `assign` && (setTestSummary(null), setPortDiagnosis(null))) : busyOperationRef.current === operationName && fe();
       }
-      async function me(e2) {
-        _((t) => ({ ...t, [e2.id]: { state: `testing` } }));
+      async function me(proxy) {
+        setProxyTests((previousTests) => ({ ...previousTests, [proxy.id]: { state: `testing` } }));
         try {
-          let t = await (0, scope.cd)({ type: `TEST_PROXY`, proxy: e2 }), n2 = t.ok ? t.test : void 0, r2 = {
-            ok: n2?.ok === true,
-            message: n2?.message || (n2?.ok ? `连接正常` : t.ok ? `未收到测试结果` : t.error),
-            listenerProbe: n2?.listenerProbe ?? `unknown`
+          let response = await (0, scope.cd)({ type: `TEST_PROXY`, proxy }), testResult = response.ok ? response.test : void 0, testSummary2 = {
+            ok: testResult?.ok === true,
+            message: testResult?.message || (testResult?.ok ? `连接正常` : response.ok ? `未收到测试结果` : response.error),
+            listenerProbe: testResult?.listenerProbe ?? `unknown`
           };
-          return _((t2) => ({ ...t2, [e2.id]: { state: r2.ok ? `ok` : `fail`, message: r2.message } })), r2;
-        } catch (t) {
-          let n2 = t instanceof Error ? t.message : `连接测试失败`;
-          return _((t2) => ({ ...t2, [e2.id]: { state: `fail`, message: n2 } })), { ok: false, message: n2, listenerProbe: `unknown` };
+          return setProxyTests((previousTests) => ({
+            ...previousTests,
+            [proxy.id]: { state: testSummary2.ok ? `ok` : `fail`, message: testSummary2.message }
+          })), testSummary2;
+        } catch (error) {
+          let errorMessage2 = error instanceof Error ? error.message : `连接测试失败`;
+          return setProxyTests((previousTests) => ({
+            ...previousTests,
+            [proxy.id]: { state: `fail`, message: errorMessage2 }
+          })), { ok: false, message: errorMessage2, listenerProbe: `unknown` };
         }
       }
-      async function he2(e2) {
-        if (!(0, scope.xd)(e2) && de2(`test`)) {
-          j(null), N(null), ne(null);
+      async function he2(proxy) {
+        if (!(0, scope.xd)(proxy) && de2(`test`)) {
+          setTestSummary(null), setPortDiagnosis(null), setErrorMessage(null);
           try {
-            await me(e2);
+            await me(proxy);
           } finally {
             fe();
           }
         }
       }
       async function ge() {
-        if (!R.length || !de2(`test-all`)) return;
-        y(true), D(0), j(null), N(null), ne(null);
-        let e2 = 0, t = [];
+        if (!availableProxies.length || !de2(`test-all`)) return;
+        setIsTestingAll(true), setCompletedTestCount(0), setTestSummary(null), setPortDiagnosis(null), setErrorMessage(null);
+        let passedCount = 0, portResults = [];
         try {
-          for (let [n2, r2] of R.entries()) {
-            let i2 = await me(r2);
-            i2.ok && (e2 += 1), t.push({ port: r2.port, probe: i2.listenerProbe, test: i2 }), D(n2 + 1);
+          for (let [proxyIndex, proxy] of availableProxies.entries()) {
+            let testResult = await me(proxy);
+            testResult.ok && (passedCount += 1), portResults.push({
+              port: proxy.port,
+              probe: testResult.listenerProbe,
+              test: testResult
+            }), setCompletedTestCount(proxyIndex + 1);
           }
-          j({ passed: e2, total: R.length }), N((0, scope.gp)(t));
-        } catch (e3) {
-          ne(e3 instanceof Error ? e3.message : `连接测试失败，请重试。`);
+          setTestSummary({ passed: passedCount, total: availableProxies.length }), setPortDiagnosis((0, scope.gp)(portResults));
+        } catch (error) {
+          setErrorMessage(error instanceof Error ? error.message : `连接测试失败，请重试。`);
         } finally {
-          y(false), fe();
+          setIsTestingAll(false), fe();
         }
       }
-      async function _e2(e2) {
+      async function _e2(proxy) {
         if (de2(`remove`)) {
-          ne(null);
+          setErrorMessage(null);
           try {
-            await o(e2.id), ae === e2.id && F(``), j(null), N(null);
-          } catch (e3) {
-            ne(e3 instanceof Error ? e3.message : `删除失败，请重试。`);
+            await onRemove(proxy.id), selectedProxyId === proxy.id && setSelectedProxyId(``), setTestSummary(null), setPortDiagnosis(null);
+          } catch (error) {
+            setErrorMessage(error instanceof Error ? error.message : `删除失败，请重试。`);
           } finally {
             fe();
           }
         }
       }
       function ve() {
-        L(true);
+        setIsImportOpen(true);
       }
-      function ye2(e2) {
-        F(e2), oe(`accounts`), u && requestAnimationFrame(
-          () => ce.current?.scrollIntoView?.({ behavior: `smooth`, block: `start` })
+      function ye2(proxyId) {
+        setSelectedProxyId(proxyId), setActiveTab(`accounts`), compact && requestAnimationFrame(
+          () => accountSectionRef.current?.scrollIntoView?.({ behavior: `smooth`, block: `start` })
         );
       }
       return (0, scope.O.jsxs)(`div`, {
-        className: (0, scope.$)(`w-full space-y-5 text-slate-900 dark:text-slate-100`, u && `p-3`),
+        className: (0, scope.$)(
+          `w-full space-y-5 text-slate-900 dark:text-slate-100`,
+          compact && `p-3`
+        ),
         children: [
           (0, scope.O.jsxs)(`header`, {
             className: `flex flex-wrap items-center justify-between gap-3`,
@@ -17651,17 +18206,17 @@ socks5://127.0.0.1:7891`,
               (0, scope.O.jsxs)(`div`, {
                 className: `flex items-center gap-2`,
                 children: [
-                  u && f2 && (0, scope.O.jsx)(`button`, {
+                  compact && onReturn && (0, scope.O.jsx)(`button`, {
                     type: `button`,
-                    onClick: f2,
-                    disabled: E,
+                    onClick: onReturn,
+                    disabled: isBusy,
                     className: `h-9 rounded-lg border border-slate-200 px-3 text-xs font-medium hover:bg-slate-50 disabled:opacity-40 dark:border-slate-700 dark:hover:bg-slate-900`,
                     children: `返回总览`
                   }),
                   (0, scope.O.jsxs)(`button`, {
                     type: `button`,
                     onClick: ve,
-                    disabled: E,
+                    disabled: isBusy,
                     "aria-haspopup": `dialog`,
                     "aria-controls": `proxy-import`,
                     className: `inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 text-[13px] font-medium hover:bg-slate-50 disabled:opacity-40 dark:border-slate-700 dark:bg-slate-950 dark:hover:bg-slate-900`,
@@ -17672,22 +18227,22 @@ socks5://127.0.0.1:7891`,
             ]
           }),
           (0, scope.O.jsx)(scope.Tm, {
-            open: se,
-            busy: E,
-            onClose: () => L(false),
+            open: isImportOpen,
+            busy: isBusy,
+            onClose: () => setIsImportOpen(false),
             children: (0, scope.O.jsxs)(`fieldset`, {
-              disabled: E,
+              disabled: isBusy,
               className: `min-w-0 space-y-3`,
               children: [
                 (0, scope.O.jsx)(`legend`, { className: `sr-only`, children: `代理导入方式` }),
                 (0, scope.O.jsx)(scope.Cm, {
-                  onImport: i,
-                  onNamesParsed: ie,
-                  onBusyChange: (e2) => pe2(e2, `import`)
+                  onImport: onAddMany,
+                  onNamesParsed: setMissingNodeNames,
+                  onBusyChange: (busy) => pe2(busy, `import`)
                 }),
-                re.length > 0 && (0, scope.O.jsx)(scope.Zp, { names: re, onImport: i }),
+                missingNodeNames.length > 0 && (0, scope.O.jsx)(scope.Zp, { names: missingNodeNames, onImport: onAddMany }),
                 (0, scope.O.jsxs)(`details`, {
-                  ref: le,
+                  ref: localProxyDetailsRef,
                   className: `rounded-lg bg-slate-50 px-3 py-3 dark:bg-slate-900`,
                   children: [
                     (0, scope.O.jsx)(`summary`, {
@@ -17697,8 +18252,8 @@ socks5://127.0.0.1:7891`,
                     (0, scope.O.jsx)(`div`, {
                       className: `mt-3`,
                       children: (0, scope.O.jsx)(scope.$p, {
-                        onImport: i,
-                        onBusyChange: (e2) => pe2(e2, `import`)
+                        onImport: onAddMany,
+                        onBusyChange: (busy) => pe2(busy, `import`)
                       })
                     })
                   ]
@@ -17713,12 +18268,15 @@ socks5://127.0.0.1:7891`,
                     (0, scope.O.jsxs)(`div`, {
                       className: `mt-3 space-y-3`,
                       children: [
-                        (0, scope.O.jsx)(scope.jp, { onSync: a, onMissingNames: ie }),
+                        (0, scope.O.jsx)(scope.jp, {
+                          onSync: onSyncClash,
+                          onMissingNames: setMissingNodeNames
+                        }),
                         (0, scope.O.jsx)(scope.Yp, {
-                          onSync: a,
-                          onNamesRead: ie,
+                          onSync: onSyncClash,
+                          onNamesRead: setMissingNodeNames,
                           onUseLocalProxy: () => {
-                            le.current && (le.current.open = true, le.current.scrollIntoView?.({ block: `nearest` }));
+                            localProxyDetailsRef.current && (localProxyDetailsRef.current.open = true, localProxyDetailsRef.current.scrollIntoView?.({ block: `nearest` }));
                           }
                         })
                       ]
@@ -17729,34 +18287,34 @@ socks5://127.0.0.1:7891`,
             })
           }),
           (0, scope.O.jsx)(scope.Ap, {
-            proxies: R,
-            pool: e,
-            accounts: n,
-            onAssign: s,
-            disabled: E,
-            onBusyChange: (e2) => pe2(e2, `assign`),
-            onTestProxy: async (e2) => (await me(e2)).ok
+            proxies: availableProxies,
+            pool: proxies,
+            accounts,
+            onAssign,
+            disabled: isBusy,
+            onBusyChange: (busy) => pe2(busy, `assign`),
+            onTestProxy: async (proxy) => (await me(proxy)).ok
           }),
           (0, scope.O.jsx)(`nav`, {
             "aria-label": `代理与账号`,
             className: `flex gap-1 rounded-lg bg-slate-200/60 p-1 xl:hidden dark:bg-slate-900`,
             children: [
-              [`proxies`, `代理列表`, e.length],
-              [`accounts`, `账号绑定`, n.length]
+              [`proxies`, `代理列表`, proxies.length],
+              [`accounts`, `账号绑定`, accounts.length]
             ].map(
-              ([e2, t, n2]) => (0, scope.O.jsxs)(
+              ([tabId, tabLabel, itemCount]) => (0, scope.O.jsxs)(
                 `button`,
                 {
                   type: `button`,
-                  "aria-pressed": I === e2,
-                  onClick: () => oe(e2),
+                  "aria-pressed": activeTab === tabId,
+                  onClick: () => setActiveTab(tabId),
                   className: (0, scope.$)(
                     `h-9 flex-1 rounded-md text-[13px] font-medium`,
-                    I === e2 ? `bg-white text-blue-700 shadow-sm dark:bg-slate-800 dark:text-blue-300` : `text-slate-600 dark:text-slate-400`
+                    activeTab === tabId ? `bg-white text-blue-700 shadow-sm dark:bg-slate-800 dark:text-blue-300` : `text-slate-600 dark:text-slate-400`
                   ),
-                  children: [t, ` · `, n2]
+                  children: [tabLabel, ` · `, itemCount]
                 },
-                e2
+                tabId
               )
             )
           }),
@@ -17767,7 +18325,7 @@ socks5://127.0.0.1:7891`,
                 id: `proxy-management`,
                 className: (0, scope.$)(
                   `min-w-0 overflow-hidden rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-950`,
-                  I !== `proxies` && `hidden xl:block`
+                  activeTab !== `proxies` && `hidden xl:block`
                 ),
                 "aria-labelledby": `proxy-list-heading`,
                 children: [
@@ -17781,18 +18339,18 @@ socks5://127.0.0.1:7891`,
                           `代理列表 `,
                           (0, scope.O.jsx)(`span`, {
                             className: `ml-1 text-xs font-normal text-slate-500 dark:text-slate-400`,
-                            children: e.length
+                            children: proxies.length
                           })
                         ]
                       }),
                       (0, scope.O.jsxs)(`button`, {
                         type: `button`,
                         onClick: () => void ge(),
-                        disabled: !R.length || E,
+                        disabled: !availableProxies.length || isBusy,
                         className: `inline-flex h-8 items-center gap-1.5 rounded-md px-2 text-xs font-medium text-blue-700 hover:bg-blue-50 disabled:opacity-40 dark:text-blue-300 dark:hover:bg-blue-950/40`,
                         children: [
-                          v2 ? (0, scope.O.jsx)(scope.m, { className: `size-3.5 animate-spin` }) : (0, scope.O.jsx)(scope.S, { className: `size-3.5` }),
-                          v2 ? `测活中 ${ee}/${R.length}` : `全部测活`
+                          isTestingAll ? (0, scope.O.jsx)(scope.m, { className: `size-3.5 animate-spin` }) : (0, scope.O.jsx)(scope.S, { className: `size-3.5` }),
+                          isTestingAll ? `测活中 ${completedTestCount}/${availableProxies.length}` : `全部测活`
                         ]
                       })
                     ]
@@ -17807,8 +18365,8 @@ socks5://127.0.0.1:7891`,
                             className: `pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-slate-400`
                           }),
                           (0, scope.O.jsx)(`input`, {
-                            value: p,
-                            onChange: (e2) => h(e2.target.value),
+                            value: searchText,
+                            onChange: (event) => setSearchText(event.target.value),
                             placeholder: `搜索代理名称或地址`,
                             "aria-label": `搜索代理出口`,
                             className: `h-9 w-full rounded-lg border border-slate-200 bg-slate-50 pl-9 pr-3 text-[13px] outline-none placeholder:text-slate-400 focus:border-blue-400 dark:border-slate-700 dark:bg-slate-900`
@@ -17819,23 +18377,35 @@ socks5://127.0.0.1:7891`,
                         className: `text-xs text-slate-500 dark:text-slate-400`,
                         children: `点击代理名称，为账号指定此代理。`
                       }),
-                      A && (0, scope.O.jsxs)(`p`, {
+                      testSummary && (0, scope.O.jsxs)(`p`, {
                         role: `status`,
                         className: `text-xs text-slate-600 dark:text-slate-300`,
-                        children: [`测试完成，`, A.passed, `/`, A.total, ` 个连接正常。`]
+                        children: [
+                          `测试完成，`,
+                          testSummary.passed,
+                          `/`,
+                          testSummary.total,
+                          ` 个连接正常。`
+                        ]
                       }),
-                      M && M.kind !== `ok` && (0, scope.O.jsxs)(`div`, {
+                      portDiagnosis && portDiagnosis.kind !== `ok` && (0, scope.O.jsxs)(`div`, {
                         role: `status`,
                         className: `rounded-lg bg-amber-50 px-3 py-2 text-xs leading-relaxed text-amber-800 dark:bg-amber-950/30 dark:text-amber-200`,
                         children: [
-                          (0, scope.O.jsx)(`p`, { className: `font-medium`, children: M.title }),
-                          M.hint && (0, scope.O.jsx)(`p`, { className: `mt-1`, children: M.hint })
+                          (0, scope.O.jsx)(`p`, {
+                            className: `font-medium`,
+                            children: portDiagnosis.title
+                          }),
+                          portDiagnosis.hint && (0, scope.O.jsx)(`p`, {
+                            className: `mt-1`,
+                            children: portDiagnosis.hint
+                          })
                         ]
                       }),
-                      P && (0, scope.O.jsx)(`p`, {
+                      errorMessage && (0, scope.O.jsx)(`p`, {
                         role: `alert`,
                         className: `text-xs text-rose-600 dark:text-rose-400`,
-                        children: P
+                        children: errorMessage
                       })
                     ]
                   }),
@@ -17844,18 +18414,18 @@ socks5://127.0.0.1:7891`,
                     children: [
                       (0, scope.O.jsx)(scope.Bc, {
                         initial: false,
-                        children: z.map((e2) => {
-                          let n2 = g[e2.id] ?? { state: `idle` }, r2 = (0, scope.xd)(e2), i2 = !r2 && ae === e2.id, a2 = ue.get(e2.id) ?? 0;
+                        children: visibleProxies.map((proxy) => {
+                          let testResult = proxyTests[proxy.id] ?? { state: `idle` }, isNameOnly = (0, scope.xd)(proxy), isSelected = !isNameOnly && selectedProxyId === proxy.id, accountCount = accountCountByProxyId.get(proxy.id) ?? 0;
                           return (0, scope.O.jsxs)(
                             scope.Mu.article,
                             {
-                              "aria-label": `代理 ${e2.name}`,
+                              "aria-label": `代理 ${proxy.name}`,
                               initial: { opacity: 0 },
                               animate: { opacity: 1 },
                               exit: { opacity: 0 },
                               className: (0, scope.$)(
                                 `border-l-2 px-3 py-3 transition-colors`,
-                                i2 ? `border-l-blue-500 bg-blue-50/60 dark:bg-blue-950/25` : `border-l-transparent hover:bg-slate-50/70 dark:hover:bg-slate-900/40`
+                                isSelected ? `border-l-blue-500 bg-blue-50/60 dark:bg-blue-950/25` : `border-l-transparent hover:bg-slate-50/70 dark:hover:bg-slate-900/40`
                               ),
                               children: [
                                 (0, scope.O.jsxs)(`div`, {
@@ -17863,30 +18433,30 @@ socks5://127.0.0.1:7891`,
                                   children: [
                                     (0, scope.O.jsxs)(`button`, {
                                       type: `button`,
-                                      onClick: () => ye2(e2.id),
-                                      disabled: r2 || E,
-                                      "aria-pressed": i2,
-                                      "aria-label": `绑定账号到 ${e2.name}`,
+                                      onClick: () => ye2(proxy.id),
+                                      disabled: isNameOnly || isBusy,
+                                      "aria-pressed": isSelected,
+                                      "aria-label": `绑定账号到 ${proxy.name}`,
                                       className: `flex min-w-0 flex-1 items-start gap-2.5 rounded-md text-left outline-none focus-visible:ring-2 focus-visible:ring-blue-500 disabled:cursor-default`,
                                       children: [
                                         (0, scope.O.jsx)(`span`, {
                                           className: (0, scope.$)(
                                             `mt-0.5 grid size-8 shrink-0 place-items-center rounded-lg`,
-                                            r2 ? `bg-amber-50 text-amber-600 dark:bg-amber-950/30` : i2 ? `bg-blue-100 text-blue-600 dark:bg-blue-950 dark:text-blue-300` : `bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400`
+                                            isNameOnly ? `bg-amber-50 text-amber-600 dark:bg-amber-950/30` : isSelected ? `bg-blue-100 text-blue-600 dark:bg-blue-950 dark:text-blue-300` : `bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400`
                                           ),
-                                          children: r2 ? (0, scope.O.jsx)(scope.c, { className: `size-4` }) : (0, scope.O.jsx)(scope.te, { className: `size-4` })
+                                          children: isNameOnly ? (0, scope.O.jsx)(scope.c, { className: `size-4` }) : (0, scope.O.jsx)(scope.te, { className: `size-4` })
                                         }),
                                         (0, scope.O.jsxs)(`span`, {
                                           className: `min-w-0 flex-1`,
                                           children: [
                                             (0, scope.O.jsx)(`span`, {
-                                              title: e2.name,
+                                              title: proxy.name,
                                               className: `block truncate text-[13px] font-semibold`,
-                                              children: e2.name
+                                              children: proxy.name
                                             }),
                                             (0, scope.O.jsx)(`span`, {
                                               className: `mt-1 block truncate text-xs text-slate-500 dark:text-slate-400`,
-                                              children: r2 ? `缺少代理地址，暂不能绑定` : `${(0, scope.Cd)(e2)}://${e2.host}:${e2.port}`
+                                              children: isNameOnly ? `缺少代理地址，暂不能绑定` : `${(0, scope.Cd)(proxy)}://${proxy.host}:${proxy.port}`
                                             })
                                           ]
                                         })
@@ -17894,7 +18464,7 @@ socks5://127.0.0.1:7891`,
                                     }),
                                     (0, scope.O.jsxs)(`span`, {
                                       className: `pt-0.5 text-xs text-slate-500 dark:text-slate-400`,
-                                      children: [a2, ` 个账号`]
+                                      children: [accountCount, ` 个账号`]
                                     })
                                   ]
                                 }),
@@ -17902,24 +18472,24 @@ socks5://127.0.0.1:7891`,
                                   className: `mt-2 flex items-center gap-2 pl-10`,
                                   children: [
                                     (0, scope.O.jsx)(`span`, {
-                                      title: n2.message,
+                                      title: testResult.message,
                                       className: (0, scope.$)(
                                         `min-w-0 flex-1 truncate text-xs`,
-                                        n2.state === `ok` ? `text-emerald-700 dark:text-emerald-400` : n2.state === `fail` ? `text-rose-600 dark:text-rose-400` : `text-slate-500 dark:text-slate-400`
+                                        testResult.state === `ok` ? `text-emerald-700 dark:text-emerald-400` : testResult.state === `fail` ? `text-rose-600 dark:text-rose-400` : `text-slate-500 dark:text-slate-400`
                                       ),
-                                      children: r2 ? `待补充` : n2.state === `testing` ? `测活中…` : n2.state === `idle` ? `未测活` : n2.message
+                                      children: isNameOnly ? `待补充` : testResult.state === `testing` ? `测活中…` : testResult.state === `idle` ? `未测活` : testResult.message
                                     }),
                                     (0, scope.O.jsxs)(`button`, {
                                       type: `button`,
-                                      onClick: () => void he2(e2),
-                                      disabled: r2 || E,
-                                      "aria-label": `测试 ${e2.name}`,
+                                      onClick: () => void he2(proxy),
+                                      disabled: isNameOnly || isBusy,
+                                      "aria-label": `测试 ${proxy.name}`,
                                       title: `测活`,
                                       className: `inline-flex h-7 shrink-0 items-center gap-1 rounded px-1.5 text-xs text-blue-700 hover:bg-blue-50 disabled:opacity-35 dark:text-blue-300 dark:hover:bg-blue-950`,
                                       children: [
-                                        n2.state === `testing` ? (0, scope.O.jsx)(scope.m, {
+                                        testResult.state === `testing` ? (0, scope.O.jsx)(scope.m, {
                                           className: `size-3.5 animate-spin`
-                                        }) : n2.state === `ok` ? (0, scope.O.jsx)(scope.t, { className: `size-3.5` }) : n2.state === `fail` ? (0, scope.O.jsx)(scope.Pu, {
+                                        }) : testResult.state === `ok` ? (0, scope.O.jsx)(scope.t, { className: `size-3.5` }) : testResult.state === `fail` ? (0, scope.O.jsx)(scope.Pu, {
                                           className: `size-3.5`
                                         }) : (0, scope.O.jsx)(scope.S, {
                                           className: `size-3.5`
@@ -17929,9 +18499,9 @@ socks5://127.0.0.1:7891`,
                                     }),
                                     (0, scope.O.jsx)(`button`, {
                                       type: `button`,
-                                      onClick: () => void _e2(e2),
-                                      disabled: E,
-                                      "aria-label": `删除 ${e2.name}`,
+                                      onClick: () => void _e2(proxy),
+                                      disabled: isBusy,
+                                      "aria-label": `删除 ${proxy.name}`,
                                       title: `删除代理`,
                                       className: `grid size-7 shrink-0 place-items-center rounded text-slate-400 hover:bg-rose-50 hover:text-rose-600 disabled:opacity-35 dark:hover:bg-rose-950/30`,
                                       children: (0, scope.O.jsx)(scope.C, {
@@ -17942,25 +18512,25 @@ socks5://127.0.0.1:7891`,
                                 })
                               ]
                             },
-                            e2.id
+                            proxy.id
                           );
                         })
                       }),
-                      !z.length && (0, scope.O.jsx)(`p`, {
+                      !visibleProxies.length && (0, scope.O.jsx)(`p`, {
                         className: `px-4 py-10 text-center text-[13px] text-slate-500 dark:text-slate-400`,
-                        children: e.length ? `没有匹配的代理。` : `还没有代理，点击右上方“添加代理”。`
+                        children: proxies.length ? `没有匹配的代理。` : `还没有代理，点击右上方“添加代理”。`
                       })
                     ]
                   })
                 ]
               }),
               (0, scope.O.jsxs)(`section`, {
-                ref: ce,
+                ref: accountSectionRef,
                 id: `account-proxy-binding`,
                 "aria-labelledby": `account-proxy-binding-heading`,
                 className: (0, scope.$)(
                   `min-w-0 scroll-mt-20 overflow-hidden rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-950`,
-                  I !== `accounts` && `hidden xl:block`
+                  activeTab !== `accounts` && `hidden xl:block`
                 ),
                 children: [
                   (0, scope.O.jsxs)(`header`, {
@@ -17973,7 +18543,7 @@ socks5://127.0.0.1:7891`,
                           `账号绑定 `,
                           (0, scope.O.jsx)(`span`, {
                             className: `ml-1 text-xs font-normal text-slate-500 dark:text-slate-400`,
-                            children: n.length
+                            children: accounts.length
                           })
                         ]
                       }),
@@ -17985,15 +18555,15 @@ socks5://127.0.0.1:7891`,
                   }),
                   (0, scope.O.jsx)(scope._p, {
                     open: true,
-                    initialProxyId: ae || void 0,
-                    onProxyChange: F,
-                    proxies: e,
-                    accounts: n,
-                    sites: r,
-                    onAssign: s,
-                    onSetAccountProxy: l,
-                    disabled: E,
-                    onBusyChange: (e2) => pe2(e2, `bind`),
+                    initialProxyId: selectedProxyId || void 0,
+                    onProxyChange: setSelectedProxyId,
+                    proxies,
+                    accounts,
+                    sites,
+                    onAssign,
+                    onSetAccountProxy,
+                    disabled: isBusy,
+                    onBusyChange: (busy) => pe2(busy, `bind`),
                     onShowImport: ve
                   })
                 ]
@@ -18123,7 +18693,7 @@ socks5://127.0.0.1:7891`,
           7897,
           7898,
           7899,
-          ...Array.from({ length: 10 }, (e, t) => 9090 + t)
+          ...Array.from({ length: 10 }, (unusedValue, portIndex) => 9090 + portIndex)
         ];
         break;
       }
@@ -18205,124 +18775,140 @@ socks5://127.0.0.1:7891`,
 var appRuntime5 = createUiModuleRuntime({
   bindingNames: ["vr", "yr", "br", "xr", "Ni", "Pi", "Fi"],
   register(scope) {
-    scope.vr = function vr(e, t) {
-      let n = new Set(t), r = Object.entries(e).filter(([e2]) => n.has(e2));
-      return r.length === Object.keys(e).length ? e : Object.fromEntries(r);
+    scope.vr = function vr(statsBySiteId, siteIds) {
+      let allowedSiteIds = new Set(siteIds), retainedEntries = Object.entries(statsBySiteId).filter(
+        ([siteId]) => allowedSiteIds.has(siteId)
+      );
+      return retainedEntries.length === Object.keys(statsBySiteId).length ? statsBySiteId : Object.fromEntries(retainedEntries);
     };
-    scope.yr = function yr(e) {
-      return e.replace(/^\s*[[［(（]\s*[A-Za-z]{2}\s*[\]］)）]\s*/u, ``).replace(/[(（]\s*\d{2,5}\s*[)）]\s*$/u, ``).replace(/[\s_\-—－]+/gu, ``).toLowerCase().trim();
+    scope.yr = function yr(nodeName) {
+      return nodeName.replace(/^\s*[[［(（]\s*[A-Za-z]{2}\s*[\]］)）]\s*/u, ``).replace(/[(（]\s*\d{2,5}\s*[)）]\s*$/u, ``).replace(/[\s_\-—－]+/gu, ``).toLowerCase().trim();
     };
-    scope.br = function br(e) {
-      let t = e.host.trim().toLowerCase(), n = t.startsWith(`[`) && t.endsWith(`]`) ? t.slice(1, -1) : t;
-      return n === `localhost` || n === `127.0.0.1` || n === `::1` || n === `0:0:0:0:0:0:0:1` ? `local-listener:${e.port}` : `${e.scheme}://${n}:${e.port}`;
+    scope.br = function br(proxy) {
+      let normalizedHost = proxy.host.trim().toLowerCase(), host = normalizedHost.startsWith(`[`) && normalizedHost.endsWith(`]`) ? normalizedHost.slice(1, -1) : normalizedHost;
+      return host === `localhost` || host === `127.0.0.1` || host === `::1` || host === `0:0:0:0:0:0:0:1` ? `local-listener:${proxy.port}` : `${proxy.scheme}://${host}:${proxy.port}`;
     };
-    scope.xr = function xr(e, t) {
-      let n = /* @__PURE__ */ new Map();
-      for (let t2 of e) {
-        if (t2.nameOnly !== true) continue;
-        let e2 = (0, scope.yr)(t2.name);
-        if (!e2) continue;
-        let r2 = n.get(e2) ?? [];
-        r2.push(t2), n.set(e2, r2);
+    scope.xr = function xr(existingProxies, importedProxies) {
+      let nameOnlyProxiesByName = /* @__PURE__ */ new Map();
+      for (let proxy of existingProxies) {
+        if (proxy.nameOnly !== true) continue;
+        let normalizedName = (0, scope.yr)(proxy.name);
+        if (!normalizedName) continue;
+        let matchingProxies = nameOnlyProxiesByName.get(normalizedName) ?? [];
+        matchingProxies.push(proxy), nameOnlyProxiesByName.set(normalizedName, matchingProxies);
       }
-      let r = /* @__PURE__ */ new Map();
-      for (let t2 of e) {
-        if (t2.nameOnly === true) continue;
-        let e2 = (0, scope.br)(t2), n2 = r.get(e2) ?? [];
-        n2.push(t2), r.set(e2, n2);
+      let proxiesByAddress = /* @__PURE__ */ new Map();
+      for (let proxy of existingProxies) {
+        if (proxy.nameOnly === true) continue;
+        let proxyAddress = (0, scope.br)(proxy), matchingProxies = proxiesByAddress.get(proxyAddress) ?? [];
+        matchingProxies.push(proxy), proxiesByAddress.set(proxyAddress, matchingProxies);
       }
-      let i = [], a = [], o = [], s = /* @__PURE__ */ new Set(), c2 = /* @__PURE__ */ new Set();
-      for (let e2 of t) {
-        if (e2.nameOnly === true) {
-          o.push(e2);
+      let upgrades = [], merges = [], additions = [], upgradedNames = /* @__PURE__ */ new Set(), seenImportedAddresses = /* @__PURE__ */ new Set();
+      for (let importedProxy of importedProxies) {
+        if (importedProxy.nameOnly === true) {
+          additions.push(importedProxy);
           continue;
         }
-        let t2 = (0, scope.br)(e2);
-        if (c2.has(t2)) continue;
-        c2.add(t2);
-        let l = (0, scope.yr)(e2.name), u = l ? n.get(l) ?? [] : [], d = l && !s.has(l) ? u[0] : void 0, f2 = r.get(t2) ?? [];
-        if (f2.length) {
-          if (e2.sourceLabel !== `Clash Verge`) continue;
-          if (d) {
-            s.add(l), i.push({
-              id: d.id,
+        let proxyAddress = (0, scope.br)(importedProxy);
+        if (seenImportedAddresses.has(proxyAddress)) continue;
+        seenImportedAddresses.add(proxyAddress);
+        let normalizedName = (0, scope.yr)(importedProxy.name), matchingNameOnlyProxies = normalizedName ? nameOnlyProxiesByName.get(normalizedName) ?? [] : [], upgradeTarget = normalizedName && !upgradedNames.has(normalizedName) ? matchingNameOnlyProxies[0] : void 0, matchingAddressProxies = proxiesByAddress.get(proxyAddress) ?? [];
+        if (matchingAddressProxies.length) {
+          if (importedProxy.sourceLabel !== `Clash Verge`) continue;
+          if (upgradeTarget) {
+            upgradedNames.add(normalizedName), upgrades.push({
+              id: upgradeTarget.id,
               patch: {
-                name: e2.name,
-                scheme: e2.scheme,
-                host: e2.host,
-                port: e2.port,
-                sourceLabel: e2.sourceLabel
+                name: importedProxy.name,
+                scheme: importedProxy.scheme,
+                host: importedProxy.host,
+                port: importedProxy.port,
+                sourceLabel: importedProxy.sourceLabel
               }
             });
-            for (let e3 of u) e3.id !== d.id && a.push({ fromId: e3.id, toId: d.id });
-            for (let e3 of f2) e3.id !== d.id && a.push({ fromId: e3.id, toId: d.id });
+            for (let nameOnlyProxy of matchingNameOnlyProxies)
+              nameOnlyProxy.id !== upgradeTarget.id && merges.push({ fromId: nameOnlyProxy.id, toId: upgradeTarget.id });
+            for (let duplicateProxy of matchingAddressProxies)
+              duplicateProxy.id !== upgradeTarget.id && merges.push({ fromId: duplicateProxy.id, toId: upgradeTarget.id });
             continue;
           }
-          let t3 = f2[0], n2 = f2.slice(1);
-          (t3.name !== e2.name || t3.sourceLabel !== e2.sourceLabel || n2.length) && i.push({ id: t3.id, patch: { name: e2.name, sourceLabel: e2.sourceLabel } });
-          for (let e3 of n2) a.push({ fromId: e3.id, toId: t3.id });
-        } else if (d) {
-          s.add(l), i.push({
-            id: d.id,
+          let existingProxy = matchingAddressProxies[0], duplicateProxies = matchingAddressProxies.slice(1);
+          (existingProxy.name !== importedProxy.name || existingProxy.sourceLabel !== importedProxy.sourceLabel || duplicateProxies.length) && upgrades.push({
+            id: existingProxy.id,
+            patch: { name: importedProxy.name, sourceLabel: importedProxy.sourceLabel }
+          });
+          for (let duplicateProxy of duplicateProxies)
+            merges.push({ fromId: duplicateProxy.id, toId: existingProxy.id });
+        } else if (upgradeTarget) {
+          upgradedNames.add(normalizedName), upgrades.push({
+            id: upgradeTarget.id,
             patch: {
-              name: e2.name,
-              scheme: e2.scheme,
-              host: e2.host,
-              port: e2.port,
-              ...e2.sourceLabel === void 0 ? {} : { sourceLabel: e2.sourceLabel }
+              name: importedProxy.name,
+              scheme: importedProxy.scheme,
+              host: importedProxy.host,
+              port: importedProxy.port,
+              ...importedProxy.sourceLabel === void 0 ? {} : { sourceLabel: importedProxy.sourceLabel }
             }
           });
-          for (let e3 of u) e3.id !== d.id && a.push({ fromId: e3.id, toId: d.id });
-        } else o.push(e2);
+          for (let nameOnlyProxy of matchingNameOnlyProxies)
+            nameOnlyProxy.id !== upgradeTarget.id && merges.push({ fromId: nameOnlyProxy.id, toId: upgradeTarget.id });
+        } else additions.push(importedProxy);
       }
-      return { upgrades: i, merges: a, additions: o };
+      return { upgrades, merges, additions };
     };
-    scope.Ni = function Ni(e) {
-      return new Set(e.filter((e2) => e2.nameOnly !== true).map((e2) => e2.id));
+    scope.Ni = function Ni(proxies) {
+      return new Set(proxies.filter((proxy) => proxy.nameOnly !== true).map((proxy) => proxy.id));
     };
-    scope.Pi = function Pi(e, t, n, r, i) {
-      let { upgrades: a, merges: o, additions: s } = (0, scope.xr)(e, r), c2 = new Map(a.map((e2) => [e2.id, e2.patch])), l = new Map(o.map(({ fromId: e2, toId: t2 }) => [e2, t2])), u = new Set(l.keys()), d = (e2) => e2.nameOnly ? `name:${e2.name.trim()}` : (0, scope.br)(e2), f2 = e.flatMap((e2) => {
-        if (u.has(e2.id)) return [];
-        let t2 = c2.get(e2.id);
-        if (!t2) return [e2];
-        let { nameOnly: n2, ...r2 } = e2;
-        return [{ ...r2, ...t2 }];
-      }), p = new Set(f2.map(d)), m = [];
-      for (let e2 of s) {
-        let t2 = d(e2);
-        p.has(t2) || (p.add(t2), m.push({ ...e2, id: (0, scope.Ft)(`px`) }));
+    scope.Pi = function Pi(proxies, accounts, sites, importedProxies, syncSourceLabel) {
+      let {
+        upgrades,
+        merges,
+        additions
+      } = (0, scope.xr)(proxies, importedProxies), patchesByProxyId = new Map(upgrades.map((upgrade) => [upgrade.id, upgrade.patch])), mergedProxyIds = new Map(merges.map(({ fromId, toId }) => [fromId, toId])), supersededProxyIds = new Set(mergedProxyIds.keys()), getProxyKey = (proxy) => proxy.nameOnly ? `name:${proxy.name.trim()}` : (0, scope.br)(proxy), updatedProxies = proxies.flatMap((proxy) => {
+        if (supersededProxyIds.has(proxy.id)) return [];
+        let patch = patchesByProxyId.get(proxy.id);
+        if (!patch) return [proxy];
+        let { nameOnly, ...proxyDetails } = proxy;
+        return [{ ...proxyDetails, ...patch }];
+      }), seenProxyKeys = new Set(updatedProxies.map(getProxyKey)), newProxies = [];
+      for (let proxy of additions) {
+        let proxyKey = getProxyKey(proxy);
+        seenProxyKeys.has(proxyKey) || (seenProxyKeys.add(proxyKey), newProxies.push({ ...proxy, id: (0, scope.Ft)(`px`) }));
       }
-      let h = i ? new Set(r.filter((e2) => e2.nameOnly !== true).map(scope.br)) : void 0, g = i ? new Set(r.filter((e2) => e2.nameOnly === true).map((e2) => (0, scope.yr)(e2.name))) : void 0, _ = /* @__PURE__ */ new Set();
-      for (let e2 of t) e2.proxyId && _.add(e2.proxyId);
-      for (let e2 of n) e2.proxyId && _.add(e2.proxyId);
-      let v2 = /* @__PURE__ */ new Set(), y = 0;
+      let importedAddresses = syncSourceLabel ? new Set(importedProxies.filter((proxy) => proxy.nameOnly !== true).map(scope.br)) : void 0, importedNames = syncSourceLabel ? new Set(
+        importedProxies.filter((proxy) => proxy.nameOnly === true).map((proxy) => (0, scope.yr)(proxy.name))
+      ) : void 0, referencedProxyIds = /* @__PURE__ */ new Set();
+      for (let account of accounts) account.proxyId && referencedProxyIds.add(account.proxyId);
+      for (let site of sites) site.proxyId && referencedProxyIds.add(site.proxyId);
+      let removedProxyIds = /* @__PURE__ */ new Set(), keptInUseCount = 0;
       return {
-        proxies: f2.concat(m).filter(
-          (e2) => !i || e2.sourceLabel !== i || e2.nameOnly !== true && h?.has((0, scope.br)(e2)) || e2.nameOnly === true && g?.has((0, scope.yr)(e2.name)) ? true : _.has(e2.id) ? (y += 1, true) : (v2.add(e2.id), false)
+        proxies: updatedProxies.concat(newProxies).filter(
+          (proxy) => !syncSourceLabel || proxy.sourceLabel !== syncSourceLabel || proxy.nameOnly !== true && importedAddresses?.has((0, scope.br)(proxy)) || proxy.nameOnly === true && importedNames?.has((0, scope.yr)(proxy.name)) ? true : referencedProxyIds.has(proxy.id) ? (keptInUseCount += 1, true) : (removedProxyIds.add(proxy.id), false)
         ),
-        accounts: t.map((e2) => {
-          if (!e2.proxyId) return e2;
-          let t2 = l.get(e2.proxyId);
-          if (t2) return { ...e2, proxyId: t2 };
-          if (!v2.has(e2.proxyId)) return e2;
-          let n2 = { ...e2, proxyMode: `inherit` };
-          return delete n2.proxyId, delete n2.proxyPinned, n2;
+        accounts: accounts.map((account) => {
+          if (!account.proxyId) return account;
+          let replacementProxyId = mergedProxyIds.get(account.proxyId);
+          if (replacementProxyId) return { ...account, proxyId: replacementProxyId };
+          if (!removedProxyIds.has(account.proxyId)) return account;
+          let updatedAccount = { ...account, proxyMode: `inherit` };
+          return delete updatedAccount.proxyId, delete updatedAccount.proxyPinned, updatedAccount;
         }),
-        sites: n.map((e2) => {
-          if (!e2.proxyId) return e2;
-          let t2 = l.get(e2.proxyId);
-          return t2 ? { ...e2, proxyId: t2 } : v2.has(e2.proxyId) ? { ...e2, proxyId: void 0 } : e2;
+        sites: sites.map((site) => {
+          if (!site.proxyId) return site;
+          let replacementProxyId = mergedProxyIds.get(site.proxyId);
+          return replacementProxyId ? { ...site, proxyId: replacementProxyId } : removedProxyIds.has(site.proxyId) ? { ...site, proxyId: void 0 } : site;
         }),
-        added: m.length,
-        skipped: r.length - m.length - a.length,
-        upgraded: a.length,
-        removed: v2.size,
-        keptInUse: y,
-        changed: m.length > 0 || a.length > 0 || u.size > 0 || v2.size > 0
+        added: newProxies.length,
+        skipped: importedProxies.length - newProxies.length - upgrades.length,
+        upgraded: upgrades.length,
+        removed: removedProxyIds.size,
+        keptInUse: keptInUseCount,
+        changed: newProxies.length > 0 || upgrades.length > 0 || supersededProxyIds.size > 0 || removedProxyIds.size > 0
       };
     };
-    scope.Fi = function Fi(e, t) {
-      if (e && !t.has(e)) throw Error(`只能绑定有真实 HTTP/SOCKS 出口的代理；仅名称条目不能分配`);
+    scope.Fi = function Fi(proxyId, realProxyIds) {
+      if (proxyId && !realProxyIds.has(proxyId))
+        throw Error(`只能绑定有真实 HTTP/SOCKS 出口的代理；仅名称条目不能分配`);
     };
   },
   initialize(scope, step, modules) {
@@ -18332,51 +18918,60 @@ var appRuntime5 = createUiModuleRuntime({
   storeProperties: {
     store_Li_addProxy(scope) {
       return {
-        addProxy(e) {
+        addProxy(proxyInput) {
           return (0, scope.X)(async () => {
-            let t = await scope.z.get(scope.M.proxies, []);
-            await scope.z.set(scope.M.proxies, t.concat({ ...e, id: (0, scope.Ft)(`px`) }));
+            let proxies = await scope.z.get(scope.M.proxies, []);
+            await scope.z.set(
+              scope.M.proxies,
+              proxies.concat({ ...proxyInput, id: (0, scope.Ft)(`px`) })
+            );
           });
         }
       };
     },
     store_Li_addProxies(scope) {
       return {
-        addProxies(e) {
+        addProxies(proxyInputs) {
           return (0, scope.X)(async () => {
-            let [t, n, r] = await Promise.all([
+            let [proxies, accounts, sites] = await Promise.all([
               scope.z.get(scope.M.proxies, []),
               scope.z.get(scope.M.accounts, []),
               scope.z.get(scope.M.sites, [])
-            ]), i = (0, scope.Pi)(t, n, r, e);
-            if (i.changed) {
-              let e2 = { [scope.M.proxies]: i.proxies };
-              i.accounts.some((e3, t2) => e3 !== n[t2]) && (e2[scope.M.accounts] = i.accounts), i.sites.some((e3, t2) => e3 !== r[t2]) && (e2[scope.M.sites] = i.sites), await scope.z.setMany(e2);
+            ]), importResult = (0, scope.Pi)(proxies, accounts, sites, proxyInputs);
+            if (importResult.changed) {
+              let storageUpdates = { [scope.M.proxies]: importResult.proxies };
+              importResult.accounts.some(
+                (account, accountIndex) => account !== accounts[accountIndex]
+              ) && (storageUpdates[scope.M.accounts] = importResult.accounts), importResult.sites.some((site, siteIndex) => site !== sites[siteIndex]) && (storageUpdates[scope.M.sites] = importResult.sites), await scope.z.setMany(storageUpdates);
             }
-            return { added: i.added, skipped: i.skipped, upgraded: i.upgraded };
+            return {
+              added: importResult.added,
+              skipped: importResult.skipped,
+              upgraded: importResult.upgraded
+            };
           });
         }
       };
     },
     store_Li_syncClashProxies(scope) {
       return {
-        syncClashProxies(e) {
+        syncClashProxies(proxyInputs) {
           return (0, scope.X)(async () => {
-            let [t, n, r] = await Promise.all([
+            let [proxies, accounts, sites] = await Promise.all([
               scope.z.get(scope.M.proxies, []),
               scope.z.get(scope.M.accounts, []),
               scope.z.get(scope.M.sites, [])
-            ]), i = (0, scope.Pi)(t, n, r, e, `Clash Verge`);
-            return i.changed && await scope.z.setMany({
-              [scope.M.proxies]: i.proxies,
-              [scope.M.accounts]: i.accounts,
-              [scope.M.sites]: i.sites
+            ]), syncResult = (0, scope.Pi)(proxies, accounts, sites, proxyInputs, `Clash Verge`);
+            return syncResult.changed && await scope.z.setMany({
+              [scope.M.proxies]: syncResult.proxies,
+              [scope.M.accounts]: syncResult.accounts,
+              [scope.M.sites]: syncResult.sites
             }), {
-              added: i.added,
-              skipped: i.skipped,
-              upgraded: i.upgraded,
-              removed: i.removed,
-              keptInUse: i.keptInUse
+              added: syncResult.added,
+              skipped: syncResult.skipped,
+              upgraded: syncResult.upgraded,
+              removed: syncResult.removed,
+              keptInUse: syncResult.keptInUse
             };
           });
         }
@@ -18384,12 +18979,12 @@ var appRuntime5 = createUiModuleRuntime({
     },
     store_Li_updateProxy(scope) {
       return {
-        updateProxy(e, t) {
+        updateProxy(proxyId, patch) {
           return (0, scope.X)(async () => {
-            let n = await scope.z.get(scope.M.proxies, []);
+            let proxies = await scope.z.get(scope.M.proxies, []);
             await scope.z.set(
               scope.M.proxies,
-              n.map((n2) => n2.id === e ? { ...n2, ...t } : n2)
+              proxies.map((proxy) => proxy.id === proxyId ? { ...proxy, ...patch } : proxy)
             );
           });
         }
@@ -18397,20 +18992,22 @@ var appRuntime5 = createUiModuleRuntime({
     },
     store_Li_removeProxy(scope) {
       return {
-        removeProxy(e) {
+        removeProxy(proxyId) {
           return (0, scope.X)(async () => {
-            let [t, n, r] = await Promise.all([
+            let [proxies, sites, accounts] = await Promise.all([
               scope.z.get(scope.M.proxies, []),
               scope.z.get(scope.M.sites, []),
               scope.z.get(scope.M.accounts, [])
             ]);
             await scope.z.setMany({
-              [scope.M.proxies]: t.filter((t2) => t2.id !== e),
-              [scope.M.sites]: n.map((t2) => t2.proxyId === e ? { ...t2, proxyId: void 0 } : t2),
-              [scope.M.accounts]: r.map((t2) => {
-                if (t2.proxyId !== e) return t2;
-                let n2 = { ...t2, proxyMode: `inherit` };
-                return delete n2.proxyId, n2;
+              [scope.M.proxies]: proxies.filter((proxy) => proxy.id !== proxyId),
+              [scope.M.sites]: sites.map(
+                (site) => site.proxyId === proxyId ? { ...site, proxyId: void 0 } : site
+              ),
+              [scope.M.accounts]: accounts.map((account) => {
+                if (account.proxyId !== proxyId) return account;
+                let updatedAccount = { ...account, proxyMode: `inherit` };
+                return delete updatedAccount.proxyId, updatedAccount;
               })
             });
           });
@@ -18419,79 +19016,88 @@ var appRuntime5 = createUiModuleRuntime({
     },
     store_Li_assignAccountProxies(scope) {
       return {
-        assignAccountProxies(e) {
+        assignAccountProxies(assignments) {
           return (0, scope.X)(async () => {
-            let [t, n] = await Promise.all([
+            let [accounts, proxies] = await Promise.all([
               scope.z.get(scope.M.accounts, []),
               scope.z.get(scope.M.proxies, [])
-            ]), r = (0, scope.Ni)(n), i = new Map(e.filter((e2) => r.has(e2.proxyId)).map((e2) => [e2.accountId, e2]));
-            if (!i.size) return { assigned: 0 };
-            let a = 0, o = t.map((e2) => {
-              let t2 = i.get(e2.id);
-              if (!t2) return e2;
-              a += 1;
-              let n2 = (0, scope.Ii)(e2, { proxyMode: `pool`, proxyId: t2.proxyId });
-              if (t2.pinned) return { ...n2, proxyPinned: true };
-              let { proxyPinned: r2, ...o2 } = n2;
-              return o2;
+            ]), realProxyIds = (0, scope.Ni)(proxies), assignmentsByAccountId = new Map(
+              assignments.filter((assignment) => realProxyIds.has(assignment.proxyId)).map((assignment) => [assignment.accountId, assignment])
+            );
+            if (!assignmentsByAccountId.size) return { assigned: 0 };
+            let assignedCount = 0, updatedAccounts = accounts.map((account) => {
+              let assignment = assignmentsByAccountId.get(account.id);
+              if (!assignment) return account;
+              assignedCount += 1;
+              let updatedAccount = (0, scope.Ii)(account, {
+                proxyMode: `pool`,
+                proxyId: assignment.proxyId
+              });
+              if (assignment.pinned) return { ...updatedAccount, proxyPinned: true };
+              let { proxyPinned, ...unpinnedAccount } = updatedAccount;
+              return unpinnedAccount;
             });
-            return a && await scope.z.set(scope.M.accounts, o), { assigned: a };
+            return assignedCount && await scope.z.set(scope.M.accounts, updatedAccounts), { assigned: assignedCount };
           });
         }
       };
     },
-    store_Ui_addProxy(scope, e, t) {
+    store_Ui_addProxy(scope, setState, getState) {
       return {
-        async addProxy(e2) {
-          await (0, scope.Vi)({ action: `add-proxy`, input: e2 }), await t().load();
+        async addProxy(proxyInput) {
+          await (0, scope.Vi)({ action: `add-proxy`, input: proxyInput }), await getState().load();
         }
       };
     },
-    store_Ui_addProxies(scope, e, t) {
+    store_Ui_addProxies(scope, setState, getState) {
       return {
-        async addProxies(e2) {
-          if (e2.length === 0) return { added: 0, skipped: 0, upgraded: 0 };
-          let n = await (0, scope.Vi)({ action: `add-proxies`, inputs: e2 }), r = { added: n.added ?? 0, skipped: n.skipped ?? e2.length, upgraded: n.upgraded ?? 0 };
-          return (r.added || r.upgraded) && await t().load(), r;
+        async addProxies(proxyInputs) {
+          if (proxyInputs.length === 0) return { added: 0, skipped: 0, upgraded: 0 };
+          let response = await (0, scope.Vi)({ action: `add-proxies`, inputs: proxyInputs }), importResult = {
+            added: response.added ?? 0,
+            skipped: response.skipped ?? proxyInputs.length,
+            upgraded: response.upgraded ?? 0
+          };
+          return (importResult.added || importResult.upgraded) && await getState().load(), importResult;
         }
       };
     },
-    store_Ui_syncClashProxies(scope, e, t) {
+    store_Ui_syncClashProxies(scope, setState, getState) {
       return {
-        async syncClashProxies(e2) {
-          let n = await (0, scope.H)({ type: `SYNC_CLASH_PROXIES`, inputs: e2 });
-          if (!n.ok) throw Error(n.error);
-          let r = n.feature?.clashConfigSync ?? {
+        async syncClashProxies(proxyInputs) {
+          let response = await (0, scope.H)({ type: `SYNC_CLASH_PROXIES`, inputs: proxyInputs });
+          if (!response.ok) throw Error(response.error);
+          let syncResult = response.feature?.clashConfigSync ?? {
             added: 0,
-            skipped: e2.length,
+            skipped: proxyInputs.length,
             upgraded: 0,
             removed: 0,
             keptInUse: 0
           };
-          return await t().load(), r;
+          return await getState().load(), syncResult;
         }
       };
     },
-    store_Ui_updateProxy(scope, e, t) {
+    store_Ui_updateProxy(scope, setState, getState) {
       return {
-        async updateProxy(e2, n) {
-          await (0, scope.Vi)({ action: `update-proxy`, proxyId: e2, patch: n }), await t().load();
+        async updateProxy(proxyId, patch) {
+          await (0, scope.Vi)({ action: `update-proxy`, proxyId, patch }), await getState().load();
         }
       };
     },
-    store_Ui_removeProxy(scope, e, t) {
+    store_Ui_removeProxy(scope, setState, getState) {
       return {
-        async removeProxy(e2) {
-          await (0, scope.Vi)({ action: `remove-proxy`, proxyId: e2 }), await t().load();
+        async removeProxy(proxyId) {
+          await (0, scope.Vi)({ action: `remove-proxy`, proxyId }), await getState().load();
         }
       };
     },
-    store_Ui_assignAccountProxies(scope, e, t) {
+    store_Ui_assignAccountProxies(scope, setState, getState) {
       return {
-        async assignAccountProxies(e2) {
-          if (e2.length === 0) return 0;
-          let n = (await (0, scope.Vi)({ action: `assign-account-proxies`, assignments: e2 })).assigned ?? 0;
-          return n && await t().load(), n;
+        async assignAccountProxies(assignments) {
+          if (assignments.length === 0) return 0;
+          let assignedCount = (await (0, scope.Vi)({ action: `assign-account-proxies`, assignments })).assigned ?? 0;
+          return assignedCount && await getState().load(), assignedCount;
         }
       };
     }
@@ -18644,19 +19250,25 @@ var sharedUiRuntime6 = createUiModuleRuntime({
   },
   register(scope) {
     scope.Mm = function Mm({
-      sites: e,
-      accounts: n,
-      statusOf: r,
-      balanceOf: i,
-      refreshingBalanceIds: o,
-      onRunAccount: s,
-      onRefreshBalance: c2,
-      onToast: l
+      sites: accountSites,
+      accounts,
+      statusOf,
+      balanceOf,
+      refreshingBalanceIds,
+      onRunAccount,
+      onRefreshBalance,
+      onToast
     }) {
-      let [u, p] = (0, scope.k.useState)(``), [m, g] = (0, scope.k.useState)(`全部`), y = (0, scope.k.useMemo)(() => new Map(e.map((e2) => [e2.id, e2.name])), [e]), b = (0, scope.k.useMemo)(() => new Map(e.map((e2) => [e2.id, e2])), [e]), x = n.filter((e2) => {
-        let t = b.get(e2.siteId), n2 = `${e2.username} ${e2.label ?? ``} ${t?.name ?? ``}`.toLowerCase();
-        return u.trim() && !n2.includes(u.trim().toLowerCase()) ? false : m === `未获取余额` ? i(e2.id) == null : m === `需处理` ? r(e2.id) === `attention` : m !== `已完成` || r(e2.id) === `done`;
-      }), S = n.filter((e2) => i(e2.id) == null).length, C2 = n.filter((e2) => r(e2.id) === `attention`).length;
+      let [searchText, setSearchText] = (0, scope.k.useState)(``), [selectedFilter, setSelectedFilter] = (0, scope.k.useState)(`全部`), siteNameById = (0, scope.k.useMemo)(
+        () => new Map(accountSites.map((site) => [site.id, site.name])),
+        [accountSites]
+      ), siteById = (0, scope.k.useMemo)(
+        () => new Map(accountSites.map((site) => [site.id, site])),
+        [accountSites]
+      ), filteredAccounts = accounts.filter((account) => {
+        let site = siteById.get(account.siteId), searchableText = `${account.username} ${account.label ?? ``} ${site?.name ?? ``}`.toLowerCase();
+        return searchText.trim() && !searchableText.includes(searchText.trim().toLowerCase()) ? false : selectedFilter === `未获取余额` ? balanceOf(account.id) == null : selectedFilter === `需处理` ? statusOf(account.id) === `attention` : selectedFilter !== `已完成` || statusOf(account.id) === `done`;
+      }), missingBalanceCount = accounts.filter((account) => balanceOf(account.id) == null).length, attentionCount = accounts.filter((account) => statusOf(account.id) === `attention`).length;
       return (0, scope.O.jsxs)(`div`, {
         className: `space-y-4`,
         children: [
@@ -18678,28 +19290,28 @@ var sharedUiRuntime6 = createUiModuleRuntime({
             children: [
               (0, scope.O.jsx)(scope.jm, {
                 label: `账号总数`,
-                value: n.length,
-                detail: `${e.length} 个站点`,
+                value: accounts.length,
+                detail: `${accountSites.length} 个站点`,
                 tone: `blue`,
                 icon: scope.h
               }),
               (0, scope.O.jsx)(scope.jm, {
                 label: `余额未获取`,
-                value: S,
-                detail: S ? `点行尾刷新重试` : `全部已获取`,
+                value: missingBalanceCount,
+                detail: missingBalanceCount ? `点行尾刷新重试` : `全部已获取`,
                 tone: `amber`,
                 icon: scope.a
               }),
               (0, scope.O.jsx)(scope.jm, {
                 label: `需处理`,
-                value: C2,
+                value: attentionCount,
                 detail: `等待人工验证`,
                 tone: `coral`,
                 icon: scope._
               }),
               (0, scope.O.jsx)(scope.jm, {
                 label: `已完成`,
-                value: n.filter((e2) => r(e2.id) === `done`).length,
+                value: accounts.filter((account) => statusOf(account.id) === `done`).length,
                 detail: `今日已签到`,
                 tone: `mint`,
                 icon: scope.t
@@ -18714,19 +19326,19 @@ var sharedUiRuntime6 = createUiModuleRuntime({
                 role: `tablist`,
                 "aria-label": `账号筛选`,
                 children: [`全部`, `未获取余额`, `需处理`, `已完成`].map(
-                  (e2) => (0, scope.O.jsx)(
+                  (filterOption) => (0, scope.O.jsx)(
                     `button`,
                     {
                       type: `button`,
-                      "aria-selected": m === e2,
-                      onClick: () => g(e2),
+                      "aria-selected": selectedFilter === filterOption,
+                      onClick: () => setSelectedFilter(filterOption),
                       className: (0, scope.$)(
                         `h-7 rounded-md px-2.5 text-[11px] font-medium transition-colors`,
-                        m === e2 ? `bg-white text-blue-700 shadow-sm dark:bg-slate-800 dark:text-blue-300` : `text-ink-800/55 hover:text-ink-900 dark:text-ink-100/50`
+                        selectedFilter === filterOption ? `bg-white text-blue-700 shadow-sm dark:bg-slate-800 dark:text-blue-300` : `text-ink-800/55 hover:text-ink-900 dark:text-ink-100/50`
                       ),
-                      children: e2
+                      children: filterOption
                     },
-                    e2
+                    filterOption
                   )
                 )
               }),
@@ -18738,8 +19350,8 @@ var sharedUiRuntime6 = createUiModuleRuntime({
                     className: `pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-ink-800/35 dark:text-ink-100/35`
                   }),
                   (0, scope.O.jsx)(`input`, {
-                    value: u,
-                    onChange: (e2) => p(e2.target.value),
+                    value: searchText,
+                    onChange: (event) => setSearchText(event.target.value),
                     "aria-label": `搜索账号`,
                     placeholder: `搜索账号、标签或站点`,
                     className: `h-9 w-full rounded-lg border border-black/8 bg-white pl-8 pr-3 text-[11px] outline-none focus:border-brand-500/50 focus:ring-2 focus:ring-brand-500/15 dark:border-white/10 dark:bg-slate-900`
@@ -18752,8 +19364,8 @@ var sharedUiRuntime6 = createUiModuleRuntime({
             className: `overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-950`,
             "aria-label": `账号列表`,
             children: [
-              x.map((e2) => {
-                let t = r(e2.id), n2 = i(e2.id), a = b.get(e2.siteId), l2 = a ? (0, scope.ip)(a) : void 0, u2 = o?.has(e2.id) ?? false;
+              filteredAccounts.map((account) => {
+                let status = statusOf(account.id), balance = balanceOf(account.id), site = siteById.get(account.siteId), siteAdapter = site ? (0, scope.ip)(site) : void 0, isBalanceRefreshing = refreshingBalanceIds?.has(account.id) ?? false;
                 return (0, scope.O.jsxs)(
                   `div`,
                   {
@@ -18762,30 +19374,33 @@ var sharedUiRuntime6 = createUiModuleRuntime({
                       (0, scope.O.jsxs)(`span`, {
                         className: `min-w-0 truncate text-xs font-semibold text-ink-900 dark:text-ink-50`,
                         children: [
-                          e2.label || e2.username,
-                          e2.label && (0, scope.O.jsx)(`span`, {
+                          account.label || account.username,
+                          account.label && (0, scope.O.jsx)(`span`, {
                             className: `ml-1.5 rounded bg-slate-100 px-1.5 py-0.5 text-[9px] font-medium text-ink-800/55 dark:bg-slate-800 dark:text-ink-100/50`,
-                            children: e2.username
+                            children: account.username
                           })
                         ]
                       }),
                       (0, scope.O.jsx)(`span`, {
                         className: `min-w-0 truncate text-[11px] text-ink-800/60 dark:text-ink-100/55`,
-                        children: y.get(e2.siteId) ?? `未知站点`
+                        children: siteNameById.get(account.siteId) ?? `未知站点`
                       }),
                       (0, scope.O.jsx)(`span`, {
                         className: (0, scope.$)(
                           `inline-flex h-fit w-fit items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold`,
-                          scope.Am[t]
+                          scope.Am[status]
                         ),
-                        children: scope.km[t]
+                        children: scope.km[status]
                       }),
                       (0, scope.O.jsx)(`span`, {
                         className: `text-[11px] font-semibold tabular-nums text-amber-700 dark:text-amber-300`,
-                        children: n2 ? (0, scope.hd)(
-                          n2.quota,
-                          { quotaPerUnit: a?.adapter?.quotaPerUnit, family: l2?.family },
-                          n2.symbol
+                        children: balance ? (0, scope.hd)(
+                          balance.quota,
+                          {
+                            quotaPerUnit: site?.adapter?.quotaPerUnit,
+                            family: siteAdapter?.family
+                          },
+                          balance.symbol
                         ) : (0, scope.O.jsx)(`span`, {
                           className: `font-medium text-ink-800/45 dark:text-ink-100/40`,
                           children: `未获取`
@@ -18796,31 +19411,34 @@ var sharedUiRuntime6 = createUiModuleRuntime({
                         children: [
                           (0, scope.O.jsx)(`button`, {
                             type: `button`,
-                            "aria-label": `执行 ${e2.username}`,
+                            "aria-label": `执行 ${account.username}`,
                             title: `执行`,
-                            onClick: () => s(e2.id),
+                            onClick: () => onRunAccount(account.id),
                             className: `grid size-7 place-items-center rounded-md text-ink-800/50 ring-1 ring-black/5 transition-colors hover:bg-blue-50 hover:text-blue-600 dark:text-ink-100/50 dark:ring-white/10`,
                             children: (0, scope.O.jsx)(scope.v, { className: `size-3.5` })
                           }),
                           (0, scope.O.jsx)(`button`, {
                             type: `button`,
-                            "aria-label": `刷新 ${e2.username} 的余额`,
+                            "aria-label": `刷新 ${account.username} 的余额`,
                             title: `刷新余额`,
-                            disabled: u2,
-                            onClick: () => c2(e2.id),
+                            disabled: isBalanceRefreshing,
+                            onClick: () => onRefreshBalance(account.id),
                             className: `grid size-7 place-items-center rounded-md text-ink-800/50 ring-1 ring-black/5 transition-colors hover:bg-blue-50 hover:text-blue-600 disabled:opacity-45 dark:text-ink-100/50 dark:ring-white/10`,
                             children: (0, scope.O.jsx)(scope.f, {
-                              className: (0, scope.$)(`size-3.5`, u2 && `animate-spin`)
+                              className: (0, scope.$)(
+                                `size-3.5`,
+                                isBalanceRefreshing && `animate-spin`
+                              )
                             })
                           })
                         ]
                       })
                     ]
                   },
-                  e2.id
+                  account.id
                 );
               }),
-              !x.length && (0, scope.O.jsxs)(`div`, {
+              !filteredAccounts.length && (0, scope.O.jsxs)(`div`, {
                 className: `flex flex-col items-center gap-2 px-4 py-14 text-center`,
                 children: [
                   (0, scope.O.jsx)(scope.h, {
@@ -18838,7 +19456,7 @@ var sharedUiRuntime6 = createUiModuleRuntime({
               })
             ]
           }),
-          x.length === 0 && n.length > 0 && (0, scope.O.jsxs)(`p`, {
+          filteredAccounts.length === 0 && accounts.length > 0 && (0, scope.O.jsxs)(`p`, {
             className: `text-[11px] text-ink-800/45 dark:text-ink-100/40`,
             children: [
               `提示：账号添加入口在总览页顶部工具栏的 `,
@@ -19314,15 +19932,28 @@ var appRuntime6 = createUiModuleRuntime({
               }),
               !L && (0, scope.W.jsxs)(`div`, {
                 "data-account-actions": true,
-                className: `flex min-w-0 flex-1 flex-wrap items-center justify-end gap-0.5 sm:max-w-[16rem] sm:flex-none`,
+                className: `flex min-w-0 flex-1 flex-wrap items-center justify-end gap-1.5 sm:max-w-[18rem] sm:flex-none`,
                 children: [
-                  Se && (0, scope.W.jsx)(scope.za, {
-                    title: `执行${ke2.noun}`,
-                    accent: true,
-                    onClick: () => C2(e.id),
-                    children: (0, scope.W.jsx)(scope.m, {
-                      className: `size-3.5 fill-current`
-                    })
+                  (Se || N && (P || De2)) && (0, scope.W.jsxs)(`div`, {
+                    className: `flex items-center gap-1 rounded-lg bg-slate-100/80 p-1 dark:bg-slate-900/80`,
+                    children: [
+                      Se && (0, scope.W.jsx)(scope.za, {
+                        label: `执行${ke2.noun}`,
+                        title: `执行${ke2.noun}`,
+                        accent: true,
+                        onClick: () => C2(e.id),
+                        children: (0, scope.W.jsx)(scope.m, {
+                          className: `size-3.5 fill-current`
+                        })
+                      }),
+                      N && (P || De2) && (0, scope.W.jsx)(scope.za, {
+                        label: P ? `结束学习` : `学习本站流程`,
+                        title: P ? `结束学习并保存${(P.kind ?? `both`) === `both` ? `登录与签到` : P.kind === `login` ? `登录` : `签到`}流程` : `学习或更新本站共用流程：先手动登录，再完成一次签到，最后点「结束学习」。本站现有和新增账号都使用保存后的流程；每个账号使用自己的凭据与身份，不需要逐个学习`,
+                        onClick: () => N(e.id, P ? P.kind ?? `both` : `both`),
+                        accent: true,
+                        children: (0, scope.W.jsx)(scope.pe, { className: `size-3.5` })
+                      })
+                    ]
                   }),
                   ie && (0, scope.W.jsx)(scope.za, {
                     title: `编辑账号`,
@@ -19338,13 +19969,6 @@ var appRuntime6 = createUiModuleRuntime({
                     title: `抓取或更新登录态`,
                     onClick: () => M(e.id),
                     children: (0, scope.W.jsx)(scope.Ge, { className: `size-3.5` })
-                  }),
-                  N && (P || De2) && (0, scope.W.jsx)(scope.za, {
-                    label: P ? `结束学习` : `学习本站流程`,
-                    title: P ? `结束学习并保存${(P.kind ?? `both`) === `both` ? `登录与签到` : P.kind === `login` ? `登录` : `签到`}流程` : `学习或更新本站共用流程：先手动登录，再完成一次签到，最后点「结束学习」。本站现有和新增账号都使用保存后的流程；每个账号使用自己的凭据与身份，不需要逐个学习`,
-                    onClick: () => N(e.id, P ? P.kind ?? `both` : `both`),
-                    accent: true,
-                    children: (0, scope.W.jsx)(scope.pe, { className: `size-3.5` })
                   }),
                   P && F && (0, scope.W.jsx)(scope.za, {
                     title: `放弃本次学习，不保存流程`,
@@ -21731,7 +22355,7 @@ function useAccountBatch({
   onImport = importAccountBatch
 }) {
   const React = appRuntime6.scope.G;
-  const id = React.useId();
+  const formId = React.useId();
   const [text, updateText] = React.useState("");
   const [uniformPassword, updatePassword] = React.useState("");
   const [saving, setSaving] = React.useState(false);
@@ -21739,7 +22363,7 @@ function useAccountBatch({
   const [result, setResult] = React.useState(null);
   const savingRef = React.useRef(false);
   const wasOpen = React.useRef(false);
-  const previousSite = React.useRef(siteId);
+  const previousSiteId = React.useRef(siteId);
   const preview = React.useMemo(
     () => parseAccountBatch(text, { siteId, uniformPassword, accounts }),
     [text, siteId, uniformPassword, accounts]
@@ -21749,10 +22373,10 @@ function useAccountBatch({
     wasOpen.current = open;
   }, [open]);
   React.useEffect(() => {
-    if (previousSite.current !== siteId) {
+    if (previousSiteId.current !== siteId) {
       setError("");
       setResult(null);
-      previousSite.current = siteId;
+      previousSiteId.current = siteId;
     }
   }, [siteId]);
   function reset() {
@@ -21774,21 +22398,24 @@ function useAccountBatch({
     setError("");
     setResult(null);
   }
-  async function save(event) {
-    event?.preventDefault();
+  async function save(submitEvent) {
+    submitEvent?.preventDefault();
     if (savingRef.current || preview.inputs.length === 0) return;
     savingRef.current = true;
     setSaving(true);
     setError("");
     try {
-      const saved = await onImport(
-        preview.inputs.map((input) => ({ ...input, loginMethod: "auto" }))
+      const saveResult = await onImport(
+        preview.inputs.map((accountInput) => ({ ...accountInput, loginMethod: "auto" }))
       );
-      if (!saved || !Number.isInteger(saved.added) || !Number.isInteger(saved.skipped) || saved.added < 0 || saved.skipped < 0) {
+      if (!saveResult || !Number.isInteger(saveResult.added) || !Number.isInteger(saveResult.skipped) || saveResult.added < 0 || saveResult.skipped < 0) {
         setError("保存结果尚未确认，请刷新账号列表查看。");
         return;
       }
-      setResult({ added: saved.added, skipped: preview.counts.skipped + saved.skipped });
+      setResult({
+        added: saveResult.added,
+        skipped: preview.counts.skipped + saveResult.skipped
+      });
       updateText("");
       updatePassword("");
     } catch {
@@ -21799,7 +22426,7 @@ function useAccountBatch({
     }
   }
   return {
-    id,
+    id: formId,
     text,
     setText,
     uniformPassword,
@@ -21814,83 +22441,88 @@ function useAccountBatch({
   };
 }
 function AccountAddModes({ mode, disabled, onChange }) {
-  const h = appRuntime6.scope.G.createElement;
+  const createElement = appRuntime6.scope.G.createElement;
   const modes = [
     { value: "single", label: "单个添加" },
     { value: "batch", label: "批量添加" }
   ];
-  return h(
+  return createElement(
     "div",
     { className: "aah-account-modes", role: "radiogroup", "aria-label": "账号添加方式" },
     modes.map(
-      ({ value, label }) => h(
+      ({ value: modeValue, label: modeLabel }) => createElement(
         "button",
         {
-          key: value,
+          key: modeValue,
           type: "button",
           role: "radio",
-          "aria-checked": mode === value,
-          tabIndex: mode === value ? 0 : -1,
+          "aria-checked": mode === modeValue,
+          tabIndex: mode === modeValue ? 0 : -1,
           disabled,
-          onClick: () => onChange(value),
-          onKeyDown: (event) => {
-            if (!disabled && ["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) {
-              event.preventDefault();
-              const next = event.key === "Home" ? "single" : event.key === "End" ? "batch" : mode === "single" ? "batch" : "single";
-              onChange(next);
-              event.currentTarget.parentElement.querySelectorAll("button")[next === "single" ? 0 : 1].focus();
+          onClick: () => onChange(modeValue),
+          onKeyDown: (keyboardEvent) => {
+            if (!disabled && ["ArrowLeft", "ArrowRight", "Home", "End"].includes(keyboardEvent.key)) {
+              keyboardEvent.preventDefault();
+              const nextMode = keyboardEvent.key === "Home" ? "single" : keyboardEvent.key === "End" ? "batch" : mode === "single" ? "batch" : "single";
+              onChange(nextMode);
+              keyboardEvent.currentTarget.parentElement.querySelectorAll("button")[nextMode === "single" ? 0 : 1].focus();
             }
           }
         },
-        label
+        modeLabel
       )
     )
   );
 }
 function AccountBatchContent({ batch }) {
   const React = appRuntime6.scope.G;
-  const h = React.createElement;
-  const content = React.useRef(null);
+  const createElement = React.createElement;
+  const contentRef = React.useRef(null);
   React.useEffect(() => {
-    const target = content.current;
-    const scrollArea = target?.closest(".aah-modal-content");
+    const contentElement = contentRef.current;
+    const scrollArea = contentElement?.closest(".aah-modal-content");
     if (scrollArea) scrollArea.scrollTop = 0;
-    (target?.querySelector("textarea") ?? target)?.focus();
+    (contentElement?.querySelector("textarea") ?? contentElement)?.focus();
   }, [batch.result]);
   if (batch.result) {
-    return h(
+    return createElement(
       "section",
       {
         className: "aah-batch-success",
         role: "status",
         "aria-live": "polite",
-        ref: content,
+        ref: contentRef,
         tabIndex: -1
       },
-      h("span", { className: "aah-batch-success-mark", "aria-hidden": true }, "✓"),
-      h("h4", null, `已添加 ${batch.result.added} 个账号`),
-      h(
+      createElement("span", { className: "aah-batch-success-mark", "aria-hidden": true }, "✓"),
+      createElement("h4", null, `已添加 ${batch.result.added} 个账号`),
+      createElement(
         "p",
         null,
         batch.result.skipped ? `另有 ${batch.result.skipped} 行已跳过，账号列表已更新。` : "账号列表已更新，可以开始签到。"
       )
     );
   }
-  const labels = { valid: "可添加", invalid: "无效", duplicate: "重复", existing: "已存在" };
-  return h(
+  const rowStatusLabels = {
+    valid: "可添加",
+    invalid: "无效",
+    duplicate: "重复",
+    existing: "已存在"
+  };
+  return createElement(
     "form",
     {
       id: batch.id,
       className: "aah-account-batch",
       onSubmit: batch.save,
-      ref: content,
+      ref: contentRef,
       "aria-busy": batch.saving
     },
-    h(
+    createElement(
       "div",
       { className: "aah-batch-field" },
-      h("label", { htmlFor: `${batch.id}-text` }, "账号列表"),
-      h("textarea", {
+      createElement("label", { htmlFor: `${batch.id}-text` }, "账号列表"),
+      createElement("textarea", {
         id: `${batch.id}-text`,
         className: "aah-account-input aah-batch-textarea",
         rows: 4,
@@ -21899,35 +22531,40 @@ function AccountBatchContent({ batch }) {
         spellCheck: false,
         autoComplete: "off",
         placeholder: "账号,密码,备注（可选）\nalice,password1,主账号\nbob,password2,备用账号",
-        onChange: (event) => batch.setText(event.target.value),
-        onKeyDown: (event) => {
-          if ((event.ctrlKey || event.metaKey) && event.key === "Enter") {
-            event.preventDefault();
+        onChange: (inputEvent) => batch.setText(inputEvent.target.value),
+        onKeyDown: (keyboardEvent) => {
+          if ((keyboardEvent.ctrlKey || keyboardEvent.metaKey) && keyboardEvent.key === "Enter") {
+            keyboardEvent.preventDefault();
             batch.save();
           }
         }
       }),
-      h(
+      createElement(
         "details",
         { className: "aah-batch-format" },
-        h("summary", null, "填写格式"),
-        h(
+        createElement("summary", null, "填写格式"),
+        createElement(
           "p",
           null,
           "每行一个账号，用逗号或 Tab 分隔账号、密码、备注。支持从表格直接粘贴和带双引号的 CSV。"
         ),
-        h(
+        createElement(
           "p",
           null,
           "使用统一密码时，每行可以只填账号；需要备注时写成“账号,,备注”。每行已有密码优先使用。"
         )
       )
     ),
-    h(
+    createElement(
       "div",
       { className: "aah-batch-field" },
-      h("label", { htmlFor: `${batch.id}-password` }, "统一密码", h("span", null, "可选")),
-      h("input", {
+      createElement(
+        "label",
+        { htmlFor: `${batch.id}-password` },
+        "统一密码",
+        createElement("span", null, "可选")
+      ),
+      createElement("input", {
         id: `${batch.id}-password`,
         type: "password",
         autoComplete: "new-password",
@@ -21935,63 +22572,78 @@ function AccountBatchContent({ batch }) {
         value: batch.uniformPassword,
         disabled: batch.saving,
         placeholder: "用于列表中没有填写密码的账号",
-        onChange: (event) => batch.setUniformPassword(event.target.value)
+        onChange: (inputEvent) => batch.setUniformPassword(inputEvent.target.value)
       })
     ),
-    h(
+    createElement(
       "p",
       { className: "aah-batch-context" },
       "仅导入站内账号密码 · GitHub 账号请使用单个添加 · 代理跟随站点设置"
     ),
-    batch.preview.rows.length > 0 && h(
+    batch.preview.rows.length > 0 && createElement(
       "section",
       { className: "aah-batch-review" },
-      h(
+      createElement(
         "div",
         { className: "aah-batch-review-heading", "aria-live": "polite" },
-        h("h4", null, "添加预览"),
-        h(
+        createElement("h4", null, "添加预览"),
+        createElement(
           "p",
           null,
-          h("strong", null, `可添加 ${batch.preview.counts.valid}`),
+          createElement("strong", null, `可添加 ${batch.preview.counts.valid}`),
           ` · 跳过 ${batch.preview.counts.skipped}`
         )
       ),
-      h(
+      createElement(
         "ol",
         { className: "aah-batch-preview", "aria-label": "账号解析预览" },
         batch.preview.rows.slice(0, 100).map(
-          (row) => h(
+          (previewRow) => createElement(
             "li",
-            { key: row.line, className: `aah-batch-row aah-batch-row-${row.status}` },
-            h(
+            {
+              key: previewRow.line,
+              className: `aah-batch-row aah-batch-row-${previewRow.status}`
+            },
+            createElement(
               "div",
               { className: "aah-batch-row-heading" },
-              h("span", { className: "aah-batch-line" }, row.line),
-              h("strong", { className: "aah-batch-username" }, row.username || "未填写账号"),
-              h("span", { className: "aah-batch-row-status" }, labels[row.status])
+              createElement("span", { className: "aah-batch-line" }, previewRow.line),
+              createElement(
+                "strong",
+                { className: "aah-batch-username" },
+                previewRow.username || "未填写账号"
+              ),
+              createElement(
+                "span",
+                { className: "aah-batch-row-status" },
+                rowStatusLabels[previewRow.status]
+              )
             ),
-            h(
+            createElement(
               "p",
               { className: "aah-batch-row-detail" },
-              row.label ? `${row.label} · ` : "",
-              row.passwordSource === "missing" ? "未填写密码" : row.passwordSource === "uniform" ? "使用统一密码" : "密码已填写"
+              previewRow.label ? `${previewRow.label} · ` : "",
+              previewRow.passwordSource === "missing" ? "未填写密码" : previewRow.passwordSource === "uniform" ? "使用统一密码" : "密码已填写"
             ),
-            row.status !== "valid" && h("p", { className: "aah-batch-row-reason" }, row.message)
+            previewRow.status !== "valid" && createElement("p", { className: "aah-batch-row-reason" }, previewRow.message)
           )
         )
       ),
-      batch.preview.rows.length > 100 && h("p", { className: "aah-batch-context" }, "预览前 100 行，保存全部有效账号。")
+      batch.preview.rows.length > 100 && createElement(
+        "p",
+        { className: "aah-batch-context" },
+        "预览前 100 行，保存全部有效账号。"
+      )
     ),
-    batch.error && h("p", { className: "aah-batch-error", role: "alert" }, batch.error)
+    batch.error && createElement("p", { className: "aah-batch-error", role: "alert" }, batch.error)
   );
 }
 function AccountBatchFooter({ batch, onClose }) {
-  const h = appRuntime6.scope.G.createElement;
-  return h(
+  const createElement = appRuntime6.scope.G.createElement;
+  return createElement(
     "div",
     { className: "aah-account-actions" },
-    h(
+    createElement(
       "button",
       {
         type: "button",
@@ -22003,7 +22655,7 @@ function AccountBatchFooter({ batch, onClose }) {
       },
       batch.result ? "继续添加" : "取消"
     ),
-    h(
+    createElement(
       "button",
       {
         type: batch.result ? "button" : "submit",

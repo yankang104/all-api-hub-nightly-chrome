@@ -65,7 +65,6 @@ export function isLotteryPagePath(path) {
   return lotteryRoute.test(text.split(/[?#]/, 1)[0]) || lotteryRoute.test(text.split('#')[1] ?? '');
 }
 
-/** 动作来源与页面路线分开保存，进入抽奖页本身不能证明已抽奖。 */
 export function isLearnedLotteryAction(event) {
   if ((event?.type ?? event?.kind) !== 'click' || event.href || event.gesture === 'right')
     return false;
@@ -74,7 +73,6 @@ export function isLearnedLotteryAction(event) {
   return event.checkinAction === 'lottery' || matchesLotteryActionText(event.label);
 }
 
-/** 无文字礼盒必须同时有明确的控件语义与抽奖上下文，不能只靠页面标题猜测。 */
 export function describeLotteryClick(element, label, path, isPointer = () => false) {
   if (
     !element ||
@@ -116,7 +114,6 @@ export function describeLotteryClick(element, label, path, isPointer = () => fal
   }
 }
 
-/** 动画或其它账号的页面区块增减时，唯一的语义类名仍可定位同一个抽奖控件。 */
 export function stableLotteryControlSelector(element, root) {
   const classes = (element.getAttribute('class') ?? '')
     .split(/\s+/)
@@ -130,7 +127,6 @@ export function stableLotteryControlSelector(element, root) {
   }
 }
 
-/** 仅保存当前可见结果区域的瞬时快照，不把奖池、历史或兑换码写入学习事件。 */
 export function snapshotLotteryResults(root, isVisible) {
   const snapshot = new Map();
   for (const selector of lotteryResultPanels) {
@@ -195,7 +191,6 @@ export function readLotteryResultEvidence(before, root, isVisible, selectorFor) 
   }
 }
 
-/** 使用扩展已有的 CSS >> text 语法，把完成证据限定在开奖区域。 */
 export function lotteryResultAssertionSelector(scopes, words) {
   return [...new Set(scopes)]
     .filter((scope) => typeof scope === 'string' && scope.trim() && !scope.includes('text='))

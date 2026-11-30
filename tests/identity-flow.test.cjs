@@ -82,8 +82,6 @@ function readScript(base, relativePath) {
           return found[0];
         })
         .join('\n');
-      // Module-owned live bindings use the same dependencies that these behavior tests mock.
-      // Only the binding transport is adapted; the production function bodies remain intact.
       const stateNames = [
         ...new Set(
           implementation.match(/\b(?:bg[A-Z]\w*State|__contentScope\d*|__contentState\d*)\b/g) ??

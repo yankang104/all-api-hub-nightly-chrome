@@ -83,8 +83,6 @@ for (const variable of scope.variables) {
   if (definition.type === 'FunctionName') functionBindings.add(variable.name);
 }
 
-// Each reference comes from eslint-scope, so parameter/local shadows and property names
-// remain untouched. Mutable module bindings use their owner's live state cell.
 function render(node, owner) {
   const edits = [];
   for (const variable of scope.variables) {
@@ -255,7 +253,6 @@ export const checkinService = Object.freeze({
   handleMutation: handleCheckinMutation,
 });`,
   slider: `
-// solved:true means a drag was dispatched; the executing page verifies acceptance.
 export const sliderService = Object.freeze({
   solve: (...args) => cu(...args),
   handleFrame: (...args) => gu(...args),
@@ -308,7 +305,7 @@ const headers = {
 
 for (const owner of moduleNames) {
   const module = modules[owner];
-  let text = `/** ${headers[owner]} */\n`;
+  let text = '';
   const sections = [
     module.functions.join('\n\n'),
     ...['messages', 'mutations'].map((kind) => {
@@ -379,8 +376,6 @@ startBackground();`,
   );
 }
 
-// Reversing the scoped access syntax must recover every original function/method AST.
-// This verifies extraction independently from the browser smoke and behavior tests.
 const stateIdentifiers = new Set(moduleNames.map(stateName));
 function comparable(node) {
   if (Array.isArray(node)) return node.map(comparable);
