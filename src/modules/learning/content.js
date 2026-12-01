@@ -260,7 +260,8 @@ export function createLearningAutoContent(__contentScope) {
       c = !1,
       l = !1,
       u = !1,
-      d = !1;
+      d = !1,
+      v = !1;
     for (let f of e) {
       if ((0, __contentScope.wm)(f)) {
         ((i = !0),
@@ -272,7 +273,8 @@ export function createLearningAutoContent(__contentScope) {
           (c = !1),
           (u = !1),
           (l = !1),
-          (d = !1));
+          (d = !1),
+          (v = !1));
         continue;
       }
       let e = (0, __contentScope.bm)(f),
@@ -290,6 +292,7 @@ export function createLearningAutoContent(__contentScope) {
         continue;
       }
       if (p) continue;
+      v ||= !!e && !(0, __contentScope.xm)(e) && m;
       (e && (0, __contentScope.mm)(e) && (d = !0), e && u && (l = !0));
       let h = !!e && (0, __contentScope.Ju)(e),
         g = !!e && (0, __contentScope.Cm)(e);
@@ -307,6 +310,7 @@ export function createLearningAutoContent(__contentScope) {
     }
     let f = e[e.length - 1],
       p = f ? (0, __contentScope.bm)(f) : void 0;
+    const login = c || (a && s);
     return {
       kind: t,
       stage: n,
@@ -316,9 +320,9 @@ export function createLearningAutoContent(__contentScope) {
       checkin: r,
       credentials: a,
       signedIn: o,
-      login: c || (a && s),
+      login,
       logout: i,
-      loginAsCheckinAvailable: (0, __contentScope.sm)(t) && o && !i && r === `none` && !d,
+      loginAsCheckinAvailable: (0, __contentScope.sm)(t) && login && v && !i && r === `none` && !d,
     };
   }
 

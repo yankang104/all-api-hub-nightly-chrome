@@ -324,7 +324,8 @@ function $u(e, t) {
     c = !1,
     l = !1,
     u = !1,
-    d = !1;
+    d = !1,
+    v = !1;
   for (let f of e) {
     if (Ku(f)) {
       ((i = !0),
@@ -336,7 +337,8 @@ function $u(e, t) {
         (c = !1),
         (u = !1),
         (l = !1),
-        (d = !1));
+        (d = !1),
+        (v = !1));
       continue;
     }
     let e = Hu(f),
@@ -353,6 +355,7 @@ function $u(e, t) {
       continue;
     }
     if (p) continue;
+    v ||= !!e && !Uu(e) && m;
     (e && Iu(e) && (d = !0), e && u && (l = !0));
     let h = !!e && Du(e),
       g = !!e && Gu(e);
@@ -367,6 +370,7 @@ function $u(e, t) {
   }
   let f = e[e.length - 1],
     p = f ? Hu(f) : void 0;
+  const login = c || (a && s);
   return {
     kind: t,
     stage: n,
@@ -376,9 +380,9 @@ function $u(e, t) {
     checkin: r,
     credentials: a,
     signedIn: o,
-    login: c || (a && s),
+    login,
     logout: i,
-    loginAsCheckinAvailable: ku(t) && o && !i && r === `none` && !d,
+    loginAsCheckinAvailable: ku(t) && login && v && !i && r === `none` && !d,
   };
 }
 

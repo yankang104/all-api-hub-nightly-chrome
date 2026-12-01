@@ -2038,6 +2038,23 @@ test('learning: ending on a page without a button requires explicit login-as-che
   assert.equal(fixture.local.sites[0].checkin.learnedLoginAsCheckinSource, 'explicit');
 });
 
+test('learning: a public profile does not count as a completed login for login-as-checkin', () => {
+  const { bgLearningState } = browserFixture().services,
+    publicProfile = bgLearningState.$u([{ type: 'navigation', path: '/profile', at: 1 }], 'both'),
+    completedLogin = bgLearningState.$u(
+      [
+        { type: 'fill', fieldRole: 'username', hasValue: true, path: '/login', at: 1 },
+        { type: 'fill', fieldRole: 'password', hasValue: true, path: '/login', at: 2 },
+        { type: 'click', loginAction: 'submit', path: '/login', at: 3 },
+        { type: 'navigation', path: '/profile', at: 4 },
+      ],
+      'both',
+    );
+  assert.equal(publicProfile.signedIn, true);
+  assert.equal(publicProfile.loginAsCheckinAvailable, false);
+  assert.equal(completedLogin.loginAsCheckinAvailable, true);
+});
+
 test('learning: a Baibei-style gift outcome survives event normalization and saves a scoped replay', async () => {
   const site = {
     id: 'lottery-site',

@@ -167,6 +167,32 @@ test('login state: rejected current-user reads override page success controls an
   }
 });
 
+test('login state: a missing re-read cannot turn a stale logout control into confirmed login', async () => {
+  const fixture = resolver({
+    identities: [user('42'), null],
+    pages: [{ sameOrigin: true, logoutControl: true }],
+  });
+  const state = await fixture.reader.wait({}, { timeoutMs: 600 });
+  assert.equal(state.status, 'pending');
+  assert.equal(state.reason, 'identity_unstable');
+  assert.equal(state.identity, undefined);
+  assert.ok(fixture.identityReads() >= 2);
+});
+
+test('login state: an identity disagreement cannot be replaced by a stale logout control after a missing read', async () => {
+  const detail = '网站接口返回的当前账号与页面个人资料不同，等待页面更新';
+  const fixture = resolver({
+    identities: [{ source: 'api', identityPending: detail }, null],
+    pages: [{ sameOrigin: true, logoutControl: true }],
+  });
+  const state = await fixture.reader.wait({}, { timeoutMs: 600 });
+  assert.equal(state.status, 'pending');
+  assert.equal(state.reason, 'identity_sources_disagree');
+  assert.equal(state.detail, detail);
+  assert.equal(state.identity, undefined);
+  assert.ok(fixture.identityReads() >= 2);
+});
+
 test('login state: page success without live identity remains usable and never supplies cached account details', async () => {
   for (const [control, reason] of pageSuccessControls) {
     for (const identity of [null, user('42', 'storage')]) {

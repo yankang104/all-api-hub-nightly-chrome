@@ -5822,10 +5822,10 @@
     return e2.filter((e3) => e3.type !== `navigation`).length;
   }
   function $u(e2, t) {
-    let n = `login`, r = `none`, i = false, a = false, o = false, s2 = false, c = false, l = false, u = false, d = false;
+    let n = `login`, r = `none`, i = false, a = false, o = false, s2 = false, c = false, l = false, u = false, d = false, v = false;
     for (let f2 of e2) {
       if (Ku(f2)) {
-        i = true, n = `login`, r = `none`, a = false, o = false, s2 = false, c = false, u = false, l = false, d = false;
+        i = true, n = `login`, r = `none`, a = false, o = false, s2 = false, c = false, u = false, l = false, d = false, v = false;
         continue;
       }
       let e3 = Hu(f2), p2 = !!e3 && Uu(e3);
@@ -5836,6 +5836,7 @@
         continue;
       }
       if (p2) continue;
+      v ||= !!e3 && !Uu(e3) && m;
       e3 && Iu(e3) && (d = true), e3 && u && (l = true);
       let h = !!e3 && Du(e3), g = !!e3 && Gu(e3);
       (h || g || m || l) && (o = true), i && o && (m || a) && (i = false), n === `login` && o && (n = `profile`), n === `profile` && g && (n = `checkin`);
@@ -5843,6 +5844,7 @@
       _ !== `none` && bgLearningState.Xu[_] > bgLearningState.Xu[r] && (r = _, n === `login` && (n = `profile`), n === `profile` && (n = `checkin`), n = `done`);
     }
     let f = e2[e2.length - 1], p = f ? Hu(f) : void 0;
+    const login = c || a && s2;
     return {
       kind: t,
       stage: n,
@@ -5852,9 +5854,9 @@
       checkin: r,
       credentials: a,
       signedIn: o,
-      login: c || a && s2,
+      login,
       logout: i,
-      loginAsCheckinAvailable: ku(t) && o && !i && r === `none` && !d
+      loginAsCheckinAvailable: ku(t) && login && v && !i && r === `none` && !d
     };
   }
   function ed(e2, t) {

@@ -177,6 +177,7 @@ export class LoginStateResolver {
     for (;;) {
       const page = this.readPage(site);
       state = classifyLoginState(page, samples);
+      if (state.status === 'authenticated' && lastIdentityReason) state = lastIdentityReason;
       if (
         (state.status !== 'pending' && state.status !== 'authenticated') ||
         state.reason === 'oauth_pending' ||
@@ -208,10 +209,10 @@ export class LoginStateResolver {
           });
         } catch {}
         if (identity?.identityPending) {
-          lastIdentityReason = null;
+          lastIdentityReason = classifyLoginState(this.readPage(site), [identity]);
           lastProbeState = null;
           samples = [identity];
-          state = classifyLoginState(this.readPage(site), samples);
+          state = lastIdentityReason;
           if (identity.sessionRejected) return state;
         } else if (identity?.identityConflict || identitySampleKey(identity)) {
           lastProbeState = null;
@@ -219,6 +220,7 @@ export class LoginStateResolver {
           state = classifyLoginState(this.readPage(site), samples);
           if (['identity_verifying', 'identity_unstable'].includes(state.reason))
             lastIdentityReason = state;
+          else if (state.status === 'authenticated') lastIdentityReason = null;
           if (state.status !== 'pending' || state.reason === 'oauth_pending') return state;
           if (
             state.reason === 'identity_verifying' &&
@@ -228,6 +230,7 @@ export class LoginStateResolver {
         } else {
           samples = [];
           state = classifyLoginState(this.readPage(site));
+          if (state.status === 'authenticated' && lastIdentityReason) state = lastIdentityReason;
           lastProbeState = identityProbePendingState(site, messages) ?? lastProbeState;
           if (lastProbeState?.reason === 'session_probe_rejected') return lastProbeState;
           if (state.status !== 'pending' || state.reason === 'oauth_pending') return state;
@@ -243,13 +246,14 @@ export class LoginStateResolver {
       if (this.now() >= deadline) {
         if (
           ['identity_verifying', 'identity_unstable'].includes(state.reason) ||
-          lastIdentityReason
+          ['identity_verifying', 'identity_unstable'].includes(lastIdentityReason?.reason)
         )
           return {
             status: 'pending',
             reason: 'identity_unstable',
             detail: '核验等待结束，当前登录身份仍未形成连续一致的有效样本',
           };
+        if (lastIdentityReason) return lastIdentityReason;
         if (
           lastProbeState &&
           ['success_evidence_missing', 'account_shell_unverified'].includes(state.reason)

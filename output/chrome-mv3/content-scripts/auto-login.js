@@ -3042,10 +3042,10 @@
       return e.filter((e2) => e2.type !== `navigation`).length;
     }
     function jm(e, t) {
-      let n = `login`, r = `none`, i = false, a = false, o = false, s = false, c = false, l = false, u = false, d = false;
+      let n = `login`, r = `none`, i = false, a = false, o = false, s = false, c = false, l = false, u = false, d = false, v = false;
       for (let f2 of e) {
         if ((0, __contentScope.wm)(f2)) {
-          i = true, n = `login`, r = `none`, a = false, o = false, s = false, c = false, u = false, l = false, d = false;
+          i = true, n = `login`, r = `none`, a = false, o = false, s = false, c = false, u = false, l = false, d = false, v = false;
           continue;
         }
         let e2 = (0, __contentScope.bm)(f2), p2 = !!e2 && (0, __contentScope.xm)(e2);
@@ -3056,6 +3056,7 @@
           continue;
         }
         if (p2) continue;
+        v ||= !!e2 && !(0, __contentScope.xm)(e2) && m;
         e2 && (0, __contentScope.mm)(e2) && (d = true), e2 && u && (l = true);
         let h = !!e2 && (0, __contentScope.Ju)(e2), g = !!e2 && (0, __contentScope.Cm)(e2);
         (h || g || m || l) && (o = true), i && o && (m || a) && (i = false), n === `login` && o && (n = `profile`), n === `profile` && g && (n = `checkin`);
@@ -3063,6 +3064,7 @@
         _ !== `none` && __contentScope.Om[_] > __contentScope.Om[r] && (r = _, n === `login` && (n = `profile`), n === `profile` && (n = `checkin`), n = `done`);
       }
       let f = e[e.length - 1], p = f ? (0, __contentScope.bm)(f) : void 0;
+      const login = c || a && s;
       return {
         kind: t,
         stage: n,
@@ -3072,9 +3074,9 @@
         checkin: r,
         credentials: a,
         signedIn: o,
-        login: c || a && s,
+        login,
         logout: i,
-        loginAsCheckinAvailable: (0, __contentScope.sm)(t) && o && !i && r === `none` && !d
+        loginAsCheckinAvailable: (0, __contentScope.sm)(t) && login && v && !i && r === `none` && !d
       };
     }
     function zm(e, t) {
@@ -4785,6 +4787,7 @@
       for (; ; ) {
         const page = this.readPage(site);
         state = classifyLoginState(page, samples);
+        if (state.status === "authenticated" && lastIdentityReason) state = lastIdentityReason;
         if (state.status !== "pending" && state.status !== "authenticated" || state.reason === "oauth_pending" || stopOnLoginForm && state.reason === "login_form_visible")
           return state;
         if (state.status === "authenticated" && (typeof this.readIdentity !== "function" || this.now() >= deadline))
@@ -4810,10 +4813,10 @@
           } catch {
           }
           if (identity?.identityPending) {
-            lastIdentityReason = null;
+            lastIdentityReason = classifyLoginState(this.readPage(site), [identity]);
             lastProbeState = null;
             samples = [identity];
-            state = classifyLoginState(this.readPage(site), samples);
+            state = lastIdentityReason;
             if (identity.sessionRejected) return state;
           } else if (identity?.identityConflict || identitySampleKey(identity)) {
             lastProbeState = null;
@@ -4821,12 +4824,14 @@
             state = classifyLoginState(this.readPage(site), samples);
             if (["identity_verifying", "identity_unstable"].includes(state.reason))
               lastIdentityReason = state;
+            else if (state.status === "authenticated") lastIdentityReason = null;
             if (state.status !== "pending" || state.reason === "oauth_pending") return state;
             if (state.reason === "identity_verifying" && (page.successIndicator || page.logoutControl || page.checkinControl))
               continue;
           } else {
             samples = [];
             state = classifyLoginState(this.readPage(site));
+            if (state.status === "authenticated" && lastIdentityReason) state = lastIdentityReason;
             lastProbeState = identityProbePendingState(site, messages) ?? lastProbeState;
             if (lastProbeState?.reason === "session_probe_rejected") return lastProbeState;
             if (state.status !== "pending" || state.reason === "oauth_pending") return state;
@@ -4835,12 +4840,13 @@
           }
         }
         if (this.now() >= deadline) {
-          if (["identity_verifying", "identity_unstable"].includes(state.reason) || lastIdentityReason)
+          if (["identity_verifying", "identity_unstable"].includes(state.reason) || ["identity_verifying", "identity_unstable"].includes(lastIdentityReason?.reason))
             return {
               status: "pending",
               reason: "identity_unstable",
               detail: "核验等待结束，当前登录身份仍未形成连续一致的有效样本"
             };
+          if (lastIdentityReason) return lastIdentityReason;
           if (lastProbeState && ["success_evidence_missing", "account_shell_unverified"].includes(state.reason))
             return {
               ...lastProbeState,
