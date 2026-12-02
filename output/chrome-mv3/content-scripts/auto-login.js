@@ -3208,11 +3208,11 @@
         return false;
       };
     }
-    function Wh(e, t = false) {
-      let n = (0, __contentScope.Ph)(e, t ? __contentScope.rt : __contentScope.Ch);
-      if (n.length) return { kind: `already`, words: n.slice(0, 4) };
-      let r = (0, __contentScope.Ph)(e, t ? __contentScope.nt : __contentScope.Sh);
-      if (r.length) return { kind: `success`, words: r.slice(0, 4) };
+    function Wh(beforeWords, lotteryOnly = false) {
+      const existingWords = new Set(beforeWords), successWords = __contentScope.readCheckinResultWords(document, lotteryOnly ? __contentScope.nt : __contentScope.Sh).filter((word) => !existingWords.has(word));
+      if (successWords.length) return { kind: `success`, words: successWords.slice(0, 4) };
+      const alreadyWords = __contentScope.readCheckinResultWords(document, lotteryOnly ? __contentScope.rt : __contentScope.Ch).filter((word) => !existingWords.has(word));
+      if (alreadyWords.length) return { kind: `already`, words: alreadyWords.slice(0, 4) };
     }
     function Gh(e) {
       return !(!e || e.length > 60 || /@[\w-]+\.[\w-]+/.test(e) || /\d{6,}/.test(e) || /eyJ[\w-]{6,}|bearer\s|password|token|secret|密码/i.test(e) || /\b(?:sk|pk|ghp|gho|ghu|ghs|glpat|xox[baprs])[-_][A-Za-z0-9]/i.test(e) || e.match(/[A-Za-z0-9]{20,}/g)?.some((e2) => /[A-Za-z]/.test(e2) && /\d/.test(e2)));
@@ -3236,8 +3236,11 @@
       }
       return t;
     }
-    function Jh(e, t, n) {
-      let r = new Set(e), i = t.filter((e2) => !r.has(e2)), a = (0, __contentScope.Ph)(`${n} ${i.join(` `)}`, __contentScope.Eh).slice(0, 4), o = i.filter(__contentScope.Gh).filter((e2) => !(0, __contentScope.I)(e2, a)).slice(0, 2), s = [.../* @__PURE__ */ new Set([...a, ...o])];
+    function Jh(e, t, resultWords = []) {
+      let r = new Set(e), i = t.filter((e2) => !r.has(e2)), a = [
+        ...resultWords,
+        ...(0, __contentScope.Ph)(i.join(` `), [...__contentScope.wh, ...__contentScope.Th])
+      ].slice(0, 4), o = i.filter(__contentScope.Gh).filter((e2) => !(0, __contentScope.I)(e2, __contentScope.Eh)).slice(0, 2), s = [.../* @__PURE__ */ new Set([...a, ...o])];
       return s.length ? s : void 0;
     }
     function Xh(e) {
@@ -4359,7 +4362,7 @@
                   ), i();
                 let s = (0, __contentScope.bg)(), c = Date.now(), l = (0, __contentScope.hg)(n, e.downX, e.downY), u = (0, __contentScope.hg)(r, e.upX, e.upY), d = this.takeScroll(), f = (0, __contentScope.Lh)(n), p = (0, __contentScope.Bh)(
                   (0, __contentScope.Vh)(f.scrolled ? f : d?.pageY ? d : f)
-                ), m = (0, __contentScope.yg)(n), h = this.learningKind === `login` ? [] : (0, __contentScope.qh)();
+                ), m = (0, __contentScope.yg)(n), h = this.learningKind === `login` ? [] : (0, __contentScope.qh)(), beforeResults = this.learningKind === `login` ? [] : __contentScope.readCheckinResultWords(document, __contentScope.Eh);
                 return this.onEvent({
                   ...p,
                   type: `drag`,
@@ -4372,14 +4375,7 @@
                   at: c
                 }), this.learningKind === `login` || this.schedule(() => {
                   if (!this.attached || (0, __contentScope.bg)() !== s) return;
-                  let e2 = (0, __contentScope.Jh)(
-                    h,
-                    (0, __contentScope.qh)(),
-                    (0, __contentScope.Sg)()
-                  ), t2 = (0, __contentScope.Wh)(
-                    (0, __contentScope.Sg)(),
-                    __contentScope.it.test(m)
-                  );
+                  let t2 = (0, __contentScope.Wh)(beforeResults, __contentScope.it.test(m)), e2 = (0, __contentScope.Jh)(h, (0, __contentScope.qh)(), t2?.words);
                   (e2 || t2) && this.onEvent({
                     ...p,
                     type: `drag`,
@@ -4439,7 +4435,7 @@
                 }
                 let r = n instanceof HTMLAnchorElement ? n.href : void 0;
                 if (r && /^(?:javascript:|mailto:|tel:)/i.test(r)) return;
-                let i = r ? (0, __contentScope.xg)(r) : void 0, a = (0, __contentScope.bg)(), o = (0, __contentScope._g)(n, this.isPersonal), s = (0, __contentScope.yg)(n), lotteryAction = this.learningKind !== `login` && describeLotteryClick(n, s, a, __contentScope.Eg), c = this.fused || this.learningKind === `login` ? (0, __contentScope.Mg)(n, (0, __contentScope.vg)(n), i, this.passwordSeen) : void 0, l = Date.now(), u = this.learningKind === `login` ? [] : (0, __contentScope.qh)(), lotteryBefore = lotteryAction ? snapshotLotteryResults(document, __contentScope.Kh) : null, d = this.takeScroll(), f = (0, __contentScope.Lh)(n), p = (0, __contentScope.Bh)(
+                let i = r ? (0, __contentScope.xg)(r) : void 0, a = (0, __contentScope.bg)(), o = (0, __contentScope._g)(n, this.isPersonal), s = (0, __contentScope.yg)(n), lotteryAction = this.learningKind !== `login` && describeLotteryClick(n, s, a, __contentScope.Eg), c = this.fused || this.learningKind === `login` ? (0, __contentScope.Mg)(n, (0, __contentScope.vg)(n), i, this.passwordSeen) : void 0, l = Date.now(), u = this.learningKind === `login` ? [] : (0, __contentScope.qh)(), beforeResults = this.learningKind === `login` ? [] : __contentScope.readCheckinResultWords(document, __contentScope.Eh), lotteryBefore = lotteryAction ? snapshotLotteryResults(document, __contentScope.Kh) : null, d = this.takeScroll(), f = (0, __contentScope.Lh)(n), p = (0, __contentScope.Bh)(
                   (0, __contentScope.Vh)(f.scrolled ? f : d?.pageY ? d : f)
                 ), m = (0, __contentScope.hg)(n, e.clientX, e.clientY), h = this.pointerUp?.holdMs ?? (this.pointerDown ? l - this.pointerDown.at : void 0), g;
                 if (c === `submit` && !lotteryAction) {
@@ -4469,16 +4465,12 @@
                 let y = () => {
                   if (!this.attached || (0, __contentScope.bg)() !== a) return;
                   if (lotteryAction && this.lotteryActionAt !== l) return;
-                  let e2 = (0, __contentScope.Jh)(
-                    u,
-                    (0, __contentScope.qh)(),
-                    (0, __contentScope.Sg)()
-                  ), t2 = lotteryBefore ? readLotteryResultEvidence(
+                  let t2 = lotteryBefore ? readLotteryResultEvidence(
                     lotteryBefore,
                     document,
                     __contentScope.Kh,
                     __contentScope.fg
-                  ) : (0, __contentScope.Wh)((0, __contentScope.Sg)());
+                  ) : (0, __contentScope.Wh)(beforeResults), e2 = (0, __contentScope.Jh)(u, (0, __contentScope.qh)(), t2?.words);
                   if (lotteryBefore) e2 = t2?.words;
                   (e2 || t2) && this.onEvent({
                     ...p,
@@ -4519,6 +4511,7 @@
                   path: a,
                   at: Date.now(),
                   before: (0, __contentScope.qh)(),
+                  beforeResults: this.learningKind === `login` ? [] : __contentScope.readCheckinResultWords(document, __contentScope.Eh),
                   hasValue: o,
                   ...n ? { fieldRole: n } : {},
                   scroll: (0, __contentScope.Lh)(t),
@@ -4541,7 +4534,7 @@
                 let r = t && !e.fieldRole && (0, __contentScope.bg)() === e.path ? (0, __contentScope.Jh)(
                   e.before,
                   (0, __contentScope.qh)(),
-                  (0, __contentScope.Sg)()
+                  (0, __contentScope.Wh)(e.beforeResults)?.words
                 ) : void 0, i = (0, __contentScope.Bh)((0, __contentScope.Vh)(e.scroll));
                 this.onEvent({
                   ...i,
@@ -5262,6 +5255,7 @@
       "Bu",
       "Vu",
       "Hu",
+      "readCheckinResultWords",
       "Uu",
       "Wu",
       "Gu",
@@ -6619,21 +6613,33 @@
         `${r === `passkey` ? `Passkey` : r === `github` ? `GitHub` : `OAuth`} 点击后的安全验证未完成`
       ), false) : true;
     }
-    async function yr(e, t, n = 1e4) {
-      let r = location.href, i = Date.now() + n;
+    async function yr(e, t, n = 12e4) {
+      let r = location.href, i = Date.now() + n, nextIdentityRead = Date.now(), identityReadDelay = 1e3, reportedIdentityDiagnostics = /* @__PURE__ */ new Set(), diagnostics = {
+        push(message) {
+          if (!reportedIdentityDiagnostics.has(message)) {
+            reportedIdentityDiagnostics.add(message);
+            t.push(message);
+          }
+        }
+      };
       for (; Date.now() < i; ) {
         if (location.href !== r)
           return t.push(`已离开登录页，等待授权流程返回本站(${location.pathname})`), true;
         if ((0, __contentScope.ar)(e)) return false;
         const page = (0, __contentScope.readLoginSnapshot)(e);
-        if (page.sameOrigin && !page.loginForm && !page.loginEntry && !page.secondFactor && !page.challenge) {
-          await (0, __contentScope.readLoginState)(e, {
+        if (page.sameOrigin && Date.now() >= nextIdentityRead) {
+          const state = await (0, __contentScope.readLoginState)(e, {
             timeoutMs: Math.min(3e3, Math.max(1, i - Date.now())),
-            diagnostics: t
+            diagnostics
           });
           if (location.href !== r)
             return t.push(`已离开登录页，等待授权流程返回本站(${location.pathname})`), true;
-          return false;
+          if (state.status === `authenticated`) {
+            t.push(`OAuth 授权期间已确认当前页面登录状态，继续核对账号身份`);
+            return false;
+          }
+          nextIdentityRead = Date.now() + identityReadDelay;
+          identityReadDelay = Math.min(Math.round(identityReadDelay * 1.5), 5e3);
         }
         await (0, __contentScope.w)(250);
       }
@@ -7806,11 +7812,45 @@
       let n = (0, __contentScope.et)(e, __contentScope.F);
       return n.length > 0 ? { kind: `already`, words: n.slice(0, 4) } : { kind: `unknown` };
     }
+    function readCheckinResultWords(root, words) {
+      const page = root === document ? document.body : root;
+      const elements = [page, ...page.querySelectorAll(`*`)];
+      const pendingCheckin = (0, __contentScope.z)(page).some(
+        (element) => (0, __contentScope.Zu)(element) && !(0, __contentScope.R)(element) && (0, __contentScope.et)((0, __contentScope.L)(element), __contentScope.F).length === 0 && element.getAttribute(`aria-busy`) !== `true` && !__contentScope.Xu.test((0, __contentScope.L)(element))
+      );
+      return words.filter((word) => {
+        const alreadyWord = (0, __contentScope.et)(word, __contentScope.F).length > 0 || /(?:签到|簽到|打卡|领取|領取).*(?:已完成|完成|已领取|已領取|已签到|已簽到)|(?:今日|今天|本日).*(?:已完成|完成)/i.test(
+          word
+        );
+        if (alreadyWord && pendingCheckin) return false;
+        return elements.some((element) => {
+          if (!(0, __contentScope.O)(element)) return false;
+          const text = (element.innerText ?? element.textContent ?? ``).replace(/\s+/g, ` `).trim();
+          if (text.length > 240 || (0, __contentScope.et)(text, [word]).length === 0 || [...element.children].some(
+            (child) => (0, __contentScope.O)(child) && (0, __contentScope.et)(child.innerText ?? child.textContent ?? ``, [word]).length > 0
+          ) || element.closest(
+            `table, [role="grid"], [class*="calendar" i], [class*="legend" i], [data-slot*="calendar" i]`
+          ) || /累计|累計|连续|連續|总计|總計|历史|歷史|记录|記錄|日历|日曆|说明|說明|规则|規則|例如|示例|尚未|未签到|未簽到|签到失败|簽到失敗|未成功|(?:已签到|已簽到)\s*\d+\s*(?:天|日|次)|\bhistory\b|\brecords?\b|\blegend\b|\bexample\b/i.test(
+            text
+          ))
+            return false;
+          if (!alreadyWord) return true;
+          return !!element.closest(
+            `button, [role="button"], input[type="button"], input[type="submit"], [role="alert"], [role="status"]`
+          ) || /(?:今日|今天|本日).*(?:已签到|已簽到|已经签到|已經簽到|已打卡|已领取|已領取|已完成|完成签到|完成簽到|签到完成|簽到完成)|(?:已签到|已簽到|已打卡|已领取|已領取|签到完成|簽到完成|完成签到|完成簽到).*(?:今日|今天|本日)|\balready\s+(?:checked|signed)\b|\bchecked\s+in\s+today\b/i.test(
+            text
+          );
+        });
+      });
+    }
     function Uu() {
-      return (0, __contentScope.Hu)((0, __contentScope.Bu)());
+      return (0, __contentScope.Wu)(document.body);
     }
     function Wu(e) {
-      return (0, __contentScope.Hu)((0, __contentScope.Vu)(e));
+      const successWords = (0, __contentScope.readCheckinResultWords)(e, __contentScope.tt);
+      if (successWords.length > 0) return { kind: `success`, words: successWords.slice(0, 4) };
+      const alreadyWords = (0, __contentScope.readCheckinResultWords)(e, __contentScope.F);
+      return alreadyWords.length > 0 ? { kind: `already`, words: alreadyWords.slice(0, 4) } : { kind: `unknown` };
     }
     function Gu(e, t) {
       return e.kind === `success` ? (t.push(`工作流结束后页面出现签到成功证据：${e.words.join(`、`)}`), { status: `success`, message: `工作流命中签到成功证据` }) : e.kind === `already` ? (t.push(`工作流结束后页面显示今日已完成：${e.words.join(`、`)}`), { status: `already`, message: `工作流确认今日签到已完成` }) : (t.push(
@@ -8031,7 +8071,12 @@
     }
     function Dd(e, t = `any`) {
       if (!e?.length) return false;
-      let n = (0, __contentScope.Ed)(), r = e.filter((e2) => e2.trim()).map((e2) => (0, __contentScope.et)(n, [e2.trim()]).length > 0);
+      let words = e.filter((word) => word.trim()).map((word) => word.trim()), resultWords = [
+        ...__contentScope.tt,
+        ...__contentScope.F,
+        ...__contentScope.nt,
+        ...__contentScope.rt
+      ], resultCondition = words.some((word) => (0, __contentScope.et)(word, resultWords).length > 0), n = resultCondition ? (0, __contentScope.readCheckinResultWords)(document, words) : (0, __contentScope.et)((0, __contentScope.Ed)(), words), r = words.map((word) => n.includes(word));
       return t === `all` ? r.length > 0 && r.every(Boolean) : r.some(Boolean);
     }
     function Od(e) {
@@ -8166,13 +8211,24 @@
         a.length > 1 ? `工作流原选择器失效（${e}），按指纹回退搜索命中 ${a.length} 个候选、无法确定唯一目标，已放弃` : `工作流原选择器失效（${e}），按指纹回退搜索没有找到匹配元素`
       ), null;
     }
-    async function Jd(e, t) {
+    async function Jd(e, t, logs) {
       let n = (0, __contentScope.kd)(e.timeoutMs, __contentScope.td), r = Date.now() + n, i = typeof e.selector == `string` && e.selector.trim().length > 0, a = Array.isArray(e.text) && e.text.some((e2) => typeof e2 == `string` && e2.trim()), o = Math.ceil(n / 150) + 1;
       for (let n2 = 0; n2 < o && Date.now() <= r; n2 += 1) {
         let n3 = Date.now();
         await t?.(), r += Math.max(0, Date.now() - n3);
-        let o2 = i && !!(0, __contentScope.D)(e.selector), s = a && (0, __contentScope.Dd)(e.text);
-        if (o2 || s) return true;
+        const selected = i ? (0, __contentScope.D)(e.selector) : null;
+        const words = a ? e.text : e.result === `already` ? __contentScope.F : e.result === `success` ? [...__contentScope.tt, ...__contentScope.nt, ...__contentScope.rt] : [];
+        const selectorText = i ? /(?:^|>>)\s*text=(.+)$/i.exec(e.selector) : null;
+        const resultWords = selectorText && !a ? [...words, selectorText[1].trim()] : words;
+        const matched = resultWords.length ? e.result ? (0, __contentScope.readCheckinResultWords)(selected ?? document, resultWords) : selected ? (0, __contentScope.et)((0, __contentScope.Vu)(selected), resultWords) : resultWords.filter((word) => (0, __contentScope.Dd)([word])) : [];
+        const selectorMatched = !i || !!selected;
+        const textMatched = a || e.result ? matched.length > 0 : true;
+        if (selectorMatched && textMatched) {
+          logs?.push(
+            `工作流断言命中：${i ? `选择器 ${e.selector}` : `当前可见页面`}；${matched.length ? `结果词「${matched.join(`、`)}」` : `控件已出现`}`
+          );
+          return true;
+        }
         await (0, __contentScope.w)(150);
       }
       return false;
@@ -8682,8 +8738,8 @@
             s
           ), null);
         case `assert`: {
-          let e2 = typeof t.selector == `string` && t.selector.trim().length > 0, n2 = Array.isArray(t.text) && t.text.some((e3) => typeof e3 == `string` && e3.trim());
-          return !e2 && !n2 ? { status: `failed`, message: `工作流断言需要 selector 或 text` } : await (0, __contentScope.Jd)(t, s) ? t.result === `already` ? { status: `already`, message: `工作流确认今日已完成` } : t.result === `success` ? { status: `success`, message: `工作流命中成功证据` } : null : t.optional ? null : { status: `failed`, message: `工作流断言未命中` };
+          let e2 = typeof t.selector == `string` && t.selector.trim().length > 0, hasText = Array.isArray(t.text) && t.text.some((e3) => typeof e3 == `string` && e3.trim());
+          return !e2 && !hasText ? { status: `failed`, message: `工作流断言需要 selector 或 text` } : await (0, __contentScope.Jd)(t, s, n) ? t.result === `already` ? { status: `already`, message: `工作流确认今日已完成` } : t.result === `success` ? { status: `success`, message: `工作流命中成功证据` } : null : t.optional ? null : { status: `failed`, message: `工作流断言未命中` };
         }
         case `leilei-daily`: {
           let i2 = null, a2 = async (e2) => !i2 && (i2 = await r.checkpoint?.({ phase: e2, step: t }) ?? null, !i2), o2 = await (0, __contentScope.So)(e, n, {
@@ -11530,6 +11586,7 @@
     __contentState.Bu = Bu;
     __contentState.Vu = Vu;
     __contentState.Hu = Hu;
+    __contentState.readCheckinResultWords = readCheckinResultWords;
     __contentState.Uu = Uu;
     __contentState.Wu = Wu;
     __contentState.Gu = Gu;

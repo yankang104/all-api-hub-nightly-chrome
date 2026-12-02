@@ -968,7 +968,7 @@ function _f(e, t, n = {}) {
         ]
       : f?.kind === `success`
         ? f.words
-        : bgLearningState.Od,
+        : bgCheckinState.Cs.filter((word) => word !== `已生效`),
     m = u
       ? [
           ...new Set([
@@ -979,7 +979,7 @@ function _f(e, t, n = {}) {
         ]
       : f?.kind === `already`
         ? f.words
-        : bgLearningState.kd,
+        : [],
     resultSelector = u ? lotteryResultAssertionSelector(lotteryScopes, p) : ``;
   return (
     u &&
@@ -993,21 +993,30 @@ function _f(e, t, n = {}) {
         condition: { type: `text`, words: m },
         then: [{ type: `assert`, text: m, result: `already` }],
       })),
-    d.push({
-      type: `if`,
-      condition: resultSelector
-        ? { type: `selector`, selector: resultSelector }
-        : { type: `text`, words: p },
-      then: [
-        {
-          type: `assert`,
-          ...(resultSelector ? { selector: resultSelector } : { text: p }),
-          result: `success`,
-          timeoutMs: 5e3,
-        },
-      ],
-      else: [{ type: `assert`, text: m, result: u ? `success` : `already`, timeoutMs: 5e3 }],
-    }),
+    d.push(
+      u || m.length
+        ? {
+            type: `if`,
+            condition: resultSelector
+              ? { type: `selector`, selector: resultSelector }
+              : { type: `text`, words: p },
+            then: [
+              {
+                type: `assert`,
+                ...(resultSelector ? { selector: resultSelector } : { text: p }),
+                result: `success`,
+                timeoutMs: 5e3,
+              },
+            ],
+            else: [{ type: `assert`, text: m, result: u ? `success` : `already`, timeoutMs: 5e3 }],
+          }
+        : {
+            type: `assert`,
+            text: p,
+            result: `success`,
+            timeoutMs: 5e3,
+          },
+    ),
     {
       workflow: l.length ? { steps: d, route: l, ...(c ? { identityPath: c } : {}) } : { steps: d },
       eventCount: t.length,

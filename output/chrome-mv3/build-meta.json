@@ -120,7 +120,7 @@
       "format": "esm"
     },
     "src/modules/learning/service.js": {
-      "bytes": 102792,
+      "bytes": 103067,
       "imports": [
         {
           "path": "src/modules/accounts/service.js",
@@ -404,7 +404,7 @@
       "format": "esm"
     },
     "src/modules/learning/content.js": {
-      "bytes": 74978,
+      "bytes": 75689,
       "imports": [
         {
           "path": "src/shared/content-runtime.js",
@@ -441,7 +441,7 @@
       "format": "esm"
     },
     "src/modules/checkin/content.js": {
-      "bytes": 424429,
+      "bytes": 429535,
       "imports": [
         {
           "path": "src/shared/content-runtime.js",
@@ -952,7 +952,7 @@
       "imports": [],
       "exports": [],
       "inputs": {},
-      "bytes": 1188416
+      "bytes": 1188825
     },
     "output/chrome-mv3/background/checkin-service.js": {
       "imports": [],
@@ -978,7 +978,7 @@
           "bytesInOutput": 2651
         },
         "src/modules/learning/service.js": {
-          "bytesInOutput": 101784
+          "bytesInOutput": 101961
         },
         "src/modules/settings/service.js": {
           "bytesInOutput": 6554
@@ -999,13 +999,13 @@
           "bytesInOutput": 25531
         }
       },
-      "bytes": 624175
+      "bytes": 624352
     },
     "output/chrome-mv3/content-scripts/auto-login.js.map": {
       "imports": [],
       "exports": [],
       "inputs": {},
-      "bytes": 1390183
+      "bytes": 1398971
     },
     "output/chrome-mv3/content-scripts/auto-login.js": {
       "imports": [],
@@ -1028,7 +1028,7 @@
           "bytesInOutput": 7089
         },
         "src/modules/learning/content.js": {
-          "bytesInOutput": 72026
+          "bytesInOutput": 72527
         },
         "src/shared/login-state.js": {
           "bytesInOutput": 9839
@@ -1037,7 +1037,7 @@
           "bytesInOutput": 3386
         },
         "src/modules/checkin/content.js": {
-          "bytesInOutput": 414010
+          "bytesInOutput": 418896
         },
         "src/modules/slider/content.js": {
           "bytesInOutput": 126160
@@ -1049,7 +1049,7 @@
           "bytesInOutput": 1127
         }
       },
-      "bytes": 753779
+      "bytes": 759166
     },
     "output/chrome-mv3/content-scripts/session-observer.js.map": {
       "imports": [],

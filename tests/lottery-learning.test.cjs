@@ -326,6 +326,107 @@ function baibeiGift(fixture, { semantic = true, disabled = false } = {}) {
   return gift;
 }
 
+test('checkin learning: existing calendar legends and history do not become click evidence', () => {
+  const fixture = recorderFixture({ url: 'https://napi.kid1412.qzz.io/profile' }),
+    button = new Button('立即签到', { id: 'daily-checkin' });
+  fixture.body.append(
+    button,
+    new Element('div', { class: 'calendar-legend' }).append(new Element('span', {}, '已签到')),
+    new Element('p', {}, '累计已签到 12 天'),
+    new Element('table').append(new Element('td', {}, '签到成功')),
+  );
+  fixture.click(button);
+  fixture.advance(700);
+  assert.equal(
+    fixture.events.some((event) => event.evidence || event.afterText),
+    false,
+  );
+  assert.equal(fixture.scope.jm(fixture.events, 'checkin').checkin, 'action');
+});
+
+test('checkin learning: opening a calendar does not record its new legend as completion', () => {
+  const fixture = recorderFixture({ url: 'https://site.test/profile' }),
+    button = new Button('立即签到', { id: 'daily-checkin' });
+  fixture.body.append(button);
+  fixture.click(button);
+  fixture.body.append(
+    new Element('div', { class: 'calendar-legend' }).append(new Element('span', {}, '已签到')),
+    new Element('p', {}, '历史签到成功记录'),
+  );
+  fixture.advance(700);
+  assert.equal(
+    fixture.events.some((event) => event.evidence || event.afterText),
+    false,
+  );
+});
+
+test('checkin learning: unchanged valid result text does not belong to a later click', () => {
+  const fixture = recorderFixture({ url: 'https://site.test/profile' }),
+    button = new Button('展开账户资料', { id: 'expand-profile' });
+  fixture.body.append(button, new Element('div', { role: 'status' }, '今天已签到'));
+  fixture.click(button);
+  fixture.advance(700);
+  assert.equal(
+    fixture.events.some((event) => event.evidence || event.afterText),
+    false,
+  );
+  assert.equal(fixture.scope.jm(fixture.events, 'checkin').checkin, 'none');
+});
+
+test('checkin learning: a fresh success wins over the button completed state', () => {
+  const fixture = recorderFixture({ url: 'https://site.test/profile' }),
+    button = new Button('立即签到', { id: 'daily-checkin' });
+  fixture.body.append(button);
+  fixture.click(button);
+  button.text = '已签到';
+  button.disabled = true;
+  fixture.body.append(new Element('div', { role: 'alert' }, '签到成功'));
+  fixture.advance(700);
+  const event = fixture.events.find((event) => event.evidence);
+  assert.equal(event.evidence.kind, 'success');
+  assert.deepEqual(event.evidence.words, ['签到成功']);
+  assert.deepEqual(event.afterText, ['签到成功']);
+  assert.equal(fixture.scope.jm(fixture.events, 'checkin').checkin, 'confirmed');
+});
+
+test('checkin learning: a new today result remains valid when the button is complete', () => {
+  const fixture = recorderFixture({ url: 'https://site.test/profile' }),
+    button = new Button('立即签到', { id: 'daily-checkin' });
+  fixture.body.append(button);
+  fixture.click(button);
+  button.text = '已签到';
+  button.disabled = true;
+  fixture.body.append(new Element('div', { role: 'alert' }, '今天已签到'));
+  fixture.advance(700);
+  const event = fixture.events.find((event) => event.evidence);
+  assert.equal(event.evidence.kind, 'already');
+  assert.ok(event.evidence.words.includes('已签到'));
+});
+
+test('checkin learning: a new success remains visible beside the clickable button', () => {
+  const fixture = recorderFixture({ url: 'https://site.test/profile' }),
+    button = new Button('立即签到', { id: 'daily-checkin' });
+  fixture.body.append(button);
+  fixture.click(button);
+  fixture.body.append(new Element('div', { role: 'alert' }, '签到成功'));
+  fixture.advance(700);
+  assert.equal(fixture.events.find((event) => event.evidence).evidence.kind, 'success');
+});
+
+test('checkin learning: input changes do not copy an existing completed result', () => {
+  const fixture = recorderFixture({ url: 'https://site.test/profile' }),
+    input = new Input('input', { id: 'display-name', type: 'text' });
+  input.value = 'public name';
+  fixture.body.append(input, new Element('div', { role: 'status' }, '今天已签到'));
+  fixture.recorder.onInput({ composedPath: () => [input, fixture.body] });
+  fixture.advance(700);
+  assert.equal(
+    fixture.events.some((event) => event.evidence || event.afterText),
+    false,
+  );
+  assert.equal(fixture.scope.jm(fixture.events, 'checkin').checkin, 'none');
+});
+
 for (const delay of [0, 1000]) {
   test(`login learning: Enter after a ${delay}ms input pause records one submission without password values`, () => {
     const fixture = recorderFixture({ url: 'https://site.test/login', kind: 'login' }),

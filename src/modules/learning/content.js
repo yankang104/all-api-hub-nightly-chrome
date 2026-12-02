@@ -530,11 +530,16 @@ export function createLearningAutoContent(__contentScope) {
     };
   }
 
-  function Wh(e, t = !1) {
-    let n = (0, __contentScope.Ph)(e, t ? __contentScope.rt : __contentScope.Ch);
-    if (n.length) return { kind: `already`, words: n.slice(0, 4) };
-    let r = (0, __contentScope.Ph)(e, t ? __contentScope.nt : __contentScope.Sh);
-    if (r.length) return { kind: `success`, words: r.slice(0, 4) };
+  function Wh(beforeWords, lotteryOnly = !1) {
+    const existingWords = new Set(beforeWords),
+      successWords = __contentScope
+        .readCheckinResultWords(document, lotteryOnly ? __contentScope.nt : __contentScope.Sh)
+        .filter((word) => !existingWords.has(word));
+    if (successWords.length) return { kind: `success`, words: successWords.slice(0, 4) };
+    const alreadyWords = __contentScope
+      .readCheckinResultWords(document, lotteryOnly ? __contentScope.rt : __contentScope.Ch)
+      .filter((word) => !existingWords.has(word));
+    if (alreadyWords.length) return { kind: `already`, words: alreadyWords.slice(0, 4) };
   }
 
   function Gh(e) {
@@ -575,13 +580,16 @@ export function createLearningAutoContent(__contentScope) {
     return t;
   }
 
-  function Jh(e, t, n) {
+  function Jh(e, t, resultWords = []) {
     let r = new Set(e),
       i = t.filter((e) => !r.has(e)),
-      a = (0, __contentScope.Ph)(`${n} ${i.join(` `)}`, __contentScope.Eh).slice(0, 4),
+      a = [
+        ...resultWords,
+        ...(0, __contentScope.Ph)(i.join(` `), [...__contentScope.wh, ...__contentScope.Th]),
+      ].slice(0, 4),
       o = i
         .filter(__contentScope.Gh)
-        .filter((e) => !(0, __contentScope.I)(e, a))
+        .filter((e) => !(0, __contentScope.I)(e, __contentScope.Eh))
         .slice(0, 2),
       s = [...new Set([...a, ...o])];
     return s.length ? s : void 0;
@@ -1996,7 +2004,11 @@ export function createLearningAutoContent(__contentScope) {
                   (0, __contentScope.Vh)(f.scrolled ? f : d?.pageY ? d : f),
                 ),
                 m = (0, __contentScope.yg)(n),
-                h = this.learningKind === `login` ? [] : (0, __contentScope.qh)();
+                h = this.learningKind === `login` ? [] : (0, __contentScope.qh)(),
+                beforeResults =
+                  this.learningKind === `login`
+                    ? []
+                    : __contentScope.readCheckinResultWords(document, __contentScope.Eh);
               return (
                 this.onEvent({
                   ...p,
@@ -2012,15 +2024,8 @@ export function createLearningAutoContent(__contentScope) {
                 this.learningKind === `login` ||
                   this.schedule(() => {
                     if (!this.attached || (0, __contentScope.bg)() !== s) return;
-                    let e = (0, __contentScope.Jh)(
-                        h,
-                        (0, __contentScope.qh)(),
-                        (0, __contentScope.Sg)(),
-                      ),
-                      t = (0, __contentScope.Wh)(
-                        (0, __contentScope.Sg)(),
-                        __contentScope.it.test(m),
-                      );
+                    let t = (0, __contentScope.Wh)(beforeResults, __contentScope.it.test(m)),
+                      e = (0, __contentScope.Jh)(h, (0, __contentScope.qh)(), t?.words);
                     (e || t) &&
                       this.onEvent({
                         ...p,
@@ -2102,6 +2107,10 @@ export function createLearningAutoContent(__contentScope) {
                     : void 0,
                 l = Date.now(),
                 u = this.learningKind === `login` ? [] : (0, __contentScope.qh)(),
+                beforeResults =
+                  this.learningKind === `login`
+                    ? []
+                    : __contentScope.readCheckinResultWords(document, __contentScope.Eh),
                 lotteryBefore = lotteryAction
                   ? snapshotLotteryResults(document, __contentScope.Kh)
                   : null,
@@ -2148,19 +2157,15 @@ export function createLearningAutoContent(__contentScope) {
               let y = () => {
                 if (!this.attached || (0, __contentScope.bg)() !== a) return;
                 if (lotteryAction && this.lotteryActionAt !== l) return;
-                let e = (0, __contentScope.Jh)(
-                    u,
-                    (0, __contentScope.qh)(),
-                    (0, __contentScope.Sg)(),
-                  ),
-                  t = lotteryBefore
+                let t = lotteryBefore
                     ? readLotteryResultEvidence(
                         lotteryBefore,
                         document,
                         __contentScope.Kh,
                         __contentScope.fg,
                       )
-                    : (0, __contentScope.Wh)((0, __contentScope.Sg)());
+                    : (0, __contentScope.Wh)(beforeResults),
+                  e = (0, __contentScope.Jh)(u, (0, __contentScope.qh)(), t?.words);
 
                 if (lotteryBefore) e = t?.words;
                 (e || t) &&
@@ -2210,6 +2215,10 @@ export function createLearningAutoContent(__contentScope) {
                 path: a,
                 at: Date.now(),
                 before: (0, __contentScope.qh)(),
+                beforeResults:
+                  this.learningKind === `login`
+                    ? []
+                    : __contentScope.readCheckinResultWords(document, __contentScope.Eh),
                 hasValue: o,
                 ...(n ? { fieldRole: n } : {}),
                 scroll: (0, __contentScope.Lh)(t),
@@ -2234,7 +2243,7 @@ export function createLearningAutoContent(__contentScope) {
                     ? (0, __contentScope.Jh)(
                         e.before,
                         (0, __contentScope.qh)(),
-                        (0, __contentScope.Sg)(),
+                        (0, __contentScope.Wh)(e.beforeResults)?.words,
                       )
                     : void 0,
                 i = (0, __contentScope.Bh)((0, __contentScope.Vh)(e.scroll));

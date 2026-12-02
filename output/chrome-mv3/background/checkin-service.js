@@ -6243,13 +6243,13 @@
         ...lotteryScopes.length ? lotteryCompletedWords : [],
         ...f?.kind === `success` ? f.words : []
       ])
-    ] : f?.kind === `success` ? f.words : bgLearningState.Od, m = u ? [
+    ] : f?.kind === `success` ? f.words : bgCheckinState.Cs.filter((word) => word !== `已生效`), m = u ? [
       .../* @__PURE__ */ new Set([
         ...bgCheckinState.Es,
         ...lotteryAlreadyWords,
         ...f?.kind === `already` ? f.words : []
       ])
-    ] : f?.kind === `already` ? f.words : bgLearningState.kd, resultSelector = u ? lotteryResultAssertionSelector(lotteryScopes, p) : ``;
+    ] : f?.kind === `already` ? f.words : [], resultSelector = u ? lotteryResultAssertionSelector(lotteryScopes, p) : ``;
     return u && (d.push({
       type: `assert`,
       ...resultSelector ? { selector: resultSelector, text: m } : { text: [...p, ...m] },
@@ -6258,19 +6258,26 @@
       type: `if`,
       condition: { type: `text`, words: m },
       then: [{ type: `assert`, text: m, result: `already` }]
-    })), d.push({
-      type: `if`,
-      condition: resultSelector ? { type: `selector`, selector: resultSelector } : { type: `text`, words: p },
-      then: [
-        {
-          type: `assert`,
-          ...resultSelector ? { selector: resultSelector } : { text: p },
-          result: `success`,
-          timeoutMs: 5e3
-        }
-      ],
-      else: [{ type: `assert`, text: m, result: u ? `success` : `already`, timeoutMs: 5e3 }]
-    }), {
+    })), d.push(
+      u || m.length ? {
+        type: `if`,
+        condition: resultSelector ? { type: `selector`, selector: resultSelector } : { type: `text`, words: p },
+        then: [
+          {
+            type: `assert`,
+            ...resultSelector ? { selector: resultSelector } : { text: p },
+            result: `success`,
+            timeoutMs: 5e3
+          }
+        ],
+        else: [{ type: `assert`, text: m, result: u ? `success` : `already`, timeoutMs: 5e3 }]
+      } : {
+        type: `assert`,
+        text: p,
+        result: `success`,
+        timeoutMs: 5e3
+      }
+    ), {
       workflow: l.length ? { steps: d, route: l, ...c ? { identityPath: c } : {} } : { steps: d },
       eventCount: t.length
     };

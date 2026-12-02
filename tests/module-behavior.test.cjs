@@ -2229,6 +2229,44 @@ test('learning: quantity draw submits survive the login filter and only the last
   assert.equal(serialized.includes('#dismiss-result'), false);
 });
 
+test('learning: a normal checkin replay requires recorded success or already evidence', () => {
+  const fixture = browserFixture();
+  const { _f } = fixture.services.bgLearningState;
+  const event = (evidence) => ({
+    type: 'click',
+    selector: '#checkin',
+    label: '立即签到',
+    path: '/profile',
+    ...(evidence ? { evidence } : {}),
+    at: 1000,
+  });
+  const site = { loginUrl: 'https://checkin.test/login' };
+
+  const withoutEvidence = _f(site, [event()]).workflow.steps;
+  const requiredSuccess = withoutEvidence.at(-1);
+  assert.equal(requiredSuccess.type, 'assert');
+  assert.equal(requiredSuccess.result, 'success');
+  assert.ok(requiredSuccess.text.includes('签到成功'));
+  assert.equal(
+    requiredSuccess.text.some((word) => /今日已|已签到|已生效|抽奖/.test(word)),
+    false,
+  );
+
+  const withSuccess = _f(site, [event({ kind: 'success', words: ['本次签到成功'] })]).workflow
+    .steps;
+  assert.deepEqual(withSuccess.at(-1).text, ['本次签到成功']);
+  assert.equal(
+    withSuccess.some((step) => step.result === 'already'),
+    false,
+  );
+
+  const withAlready = _f(site, [event({ kind: 'already', words: ['今天已签到'] })]).workflow.steps;
+  const alreadyBranch = withAlready.find(
+    (step) => step.type === 'if' && step.else?.some((branch) => branch.result === 'already'),
+  );
+  assert.deepEqual(alreadyBranch.else[0].text, ['今天已签到']);
+});
+
 test('checkin: a learned site adapter user ID never becomes a new account identity', async () => {
   const fixture = browserFixture({
     sites: [

@@ -338,6 +338,7 @@ export function createCheckinAutoContent(__contentScope, sessionEvidence) {
     'Bu',
     'Vu',
     'Hu',
+    'readCheckinResultWords',
     'Uu',
     'Wu',
     'Gu',
@@ -2397,29 +2398,39 @@ export function createCheckinAutoContent(__contentScope, sessionEvidence) {
     );
   }
 
-  async function yr(e, t, n = 1e4) {
+  async function yr(e, t, n = 12e4) {
     let r = location.href,
-      i = Date.now() + n;
+      i = Date.now() + n,
+      nextIdentityRead = Date.now(),
+      identityReadDelay = 1e3,
+      reportedIdentityDiagnostics = new Set(),
+      diagnostics = {
+        push(message) {
+          if (!reportedIdentityDiagnostics.has(message)) {
+            reportedIdentityDiagnostics.add(message);
+            t.push(message);
+          }
+        },
+      };
     for (; Date.now() < i;) {
       if (location.href !== r)
         return (t.push(`已离开登录页，等待授权流程返回本站(${location.pathname})`), !0);
 
       if ((0, __contentScope.ar)(e)) return !1;
       const page = (0, __contentScope.readLoginSnapshot)(e);
-      if (
-        page.sameOrigin &&
-        !page.loginForm &&
-        !page.loginEntry &&
-        !page.secondFactor &&
-        !page.challenge
-      ) {
-        await (0, __contentScope.readLoginState)(e, {
+      if (page.sameOrigin && Date.now() >= nextIdentityRead) {
+        const state = await (0, __contentScope.readLoginState)(e, {
           timeoutMs: Math.min(3000, Math.max(1, i - Date.now())),
-          diagnostics: t,
+          diagnostics,
         });
         if (location.href !== r)
           return (t.push(`已离开登录页，等待授权流程返回本站(${location.pathname})`), !0);
-        return !1;
+        if (state.status === `authenticated`) {
+          t.push(`OAuth 授权期间已确认当前页面登录状态，继续核对账号身份`);
+          return !1;
+        }
+        nextIdentityRead = Date.now() + identityReadDelay;
+        identityReadDelay = Math.min(Math.round(identityReadDelay * 1.5), 5e3);
       }
       await (0, __contentScope.w)(250);
     }
@@ -4096,12 +4107,67 @@ export function createCheckinAutoContent(__contentScope, sessionEvidence) {
     return n.length > 0 ? { kind: `already`, words: n.slice(0, 4) } : { kind: `unknown` };
   }
 
+  function readCheckinResultWords(root, words) {
+    const page = root === document ? document.body : root;
+    const elements = [page, ...page.querySelectorAll(`*`)];
+    const pendingCheckin = (0, __contentScope.z)(page).some(
+      (element) =>
+        (0, __contentScope.Zu)(element) &&
+        !(0, __contentScope.R)(element) &&
+        (0, __contentScope.et)((0, __contentScope.L)(element), __contentScope.F).length === 0 &&
+        element.getAttribute(`aria-busy`) !== `true` &&
+        !__contentScope.Xu.test((0, __contentScope.L)(element)),
+    );
+    return words.filter((word) => {
+      const alreadyWord =
+        (0, __contentScope.et)(word, __contentScope.F).length > 0 ||
+        /(?:签到|簽到|打卡|领取|領取).*(?:已完成|完成|已领取|已領取|已签到|已簽到)|(?:今日|今天|本日).*(?:已完成|完成)/i.test(
+          word,
+        );
+      if (alreadyWord && pendingCheckin) return !1;
+      return elements.some((element) => {
+        if (!(0, __contentScope.O)(element)) return !1;
+        const text = (element.innerText ?? element.textContent ?? ``).replace(/\s+/g, ` `).trim();
+        if (
+          text.length > 240 ||
+          (0, __contentScope.et)(text, [word]).length === 0 ||
+          [...element.children].some(
+            (child) =>
+              (0, __contentScope.O)(child) &&
+              (0, __contentScope.et)(child.innerText ?? child.textContent ?? ``, [word]).length > 0,
+          ) ||
+          element.closest(
+            `table, [role="grid"], [class*="calendar" i], [class*="legend" i], [data-slot*="calendar" i]`,
+          ) ||
+          /累计|累計|连续|連續|总计|總計|历史|歷史|记录|記錄|日历|日曆|说明|說明|规则|規則|例如|示例|尚未|未签到|未簽到|签到失败|簽到失敗|未成功|(?:已签到|已簽到)\s*\d+\s*(?:天|日|次)|\bhistory\b|\brecords?\b|\blegend\b|\bexample\b/i.test(
+            text,
+          )
+        )
+          return !1;
+        if (!alreadyWord) return !0;
+        return (
+          !!element.closest(
+            `button, [role="button"], input[type="button"], input[type="submit"], [role="alert"], [role="status"]`,
+          ) ||
+          /(?:今日|今天|本日).*(?:已签到|已簽到|已经签到|已經簽到|已打卡|已领取|已領取|已完成|完成签到|完成簽到|签到完成|簽到完成)|(?:已签到|已簽到|已打卡|已领取|已領取|签到完成|簽到完成|完成签到|完成簽到).*(?:今日|今天|本日)|\balready\s+(?:checked|signed)\b|\bchecked\s+in\s+today\b/i.test(
+            text,
+          )
+        );
+      });
+    });
+  }
+
   function Uu() {
-    return (0, __contentScope.Hu)((0, __contentScope.Bu)());
+    return (0, __contentScope.Wu)(document.body);
   }
 
   function Wu(e) {
-    return (0, __contentScope.Hu)((0, __contentScope.Vu)(e));
+    const successWords = (0, __contentScope.readCheckinResultWords)(e, __contentScope.tt);
+    if (successWords.length > 0) return { kind: `success`, words: successWords.slice(0, 4) };
+    const alreadyWords = (0, __contentScope.readCheckinResultWords)(e, __contentScope.F);
+    return alreadyWords.length > 0
+      ? { kind: `already`, words: alreadyWords.slice(0, 4) }
+      : { kind: `unknown` };
   }
 
   function Gu(e, t) {
@@ -4434,8 +4500,18 @@ export function createCheckinAutoContent(__contentScope, sessionEvidence) {
 
   function Dd(e, t = `any`) {
     if (!e?.length) return !1;
-    let n = (0, __contentScope.Ed)(),
-      r = e.filter((e) => e.trim()).map((e) => (0, __contentScope.et)(n, [e.trim()]).length > 0);
+    let words = e.filter((word) => word.trim()).map((word) => word.trim()),
+      resultWords = [
+        ...__contentScope.tt,
+        ...__contentScope.F,
+        ...__contentScope.nt,
+        ...__contentScope.rt,
+      ],
+      resultCondition = words.some((word) => (0, __contentScope.et)(word, resultWords).length > 0),
+      n = resultCondition
+        ? (0, __contentScope.readCheckinResultWords)(document, words)
+        : (0, __contentScope.et)((0, __contentScope.Ed)(), words),
+      r = words.map((word) => n.includes(word));
     return t === `all` ? r.length > 0 && r.every(Boolean) : r.some(Boolean);
   }
 
@@ -4635,7 +4711,7 @@ export function createCheckinAutoContent(__contentScope, sessionEvidence) {
     );
   }
 
-  async function Jd(e, t) {
+  async function Jd(e, t, logs) {
     let n = (0, __contentScope.kd)(e.timeoutMs, __contentScope.td),
       r = Date.now() + n,
       i = typeof e.selector == `string` && e.selector.trim().length > 0,
@@ -4644,9 +4720,31 @@ export function createCheckinAutoContent(__contentScope, sessionEvidence) {
     for (let n = 0; n < o && Date.now() <= r; n += 1) {
       let n = Date.now();
       (await t?.(), (r += Math.max(0, Date.now() - n)));
-      let o = i && !!(0, __contentScope.D)(e.selector),
-        s = a && (0, __contentScope.Dd)(e.text);
-      if (o || s) return !0;
+      const selected = i ? (0, __contentScope.D)(e.selector) : null;
+      const words = a
+        ? e.text
+        : e.result === `already`
+          ? __contentScope.F
+          : e.result === `success`
+            ? [...__contentScope.tt, ...__contentScope.nt, ...__contentScope.rt]
+            : [];
+      const selectorText = i ? /(?:^|>>)\s*text=(.+)$/i.exec(e.selector) : null;
+      const resultWords = selectorText && !a ? [...words, selectorText[1].trim()] : words;
+      const matched = resultWords.length
+        ? e.result
+          ? (0, __contentScope.readCheckinResultWords)(selected ?? document, resultWords)
+          : selected
+            ? (0, __contentScope.et)((0, __contentScope.Vu)(selected), resultWords)
+            : resultWords.filter((word) => (0, __contentScope.Dd)([word]))
+        : [];
+      const selectorMatched = !i || !!selected;
+      const textMatched = a || e.result ? matched.length > 0 : !0;
+      if (selectorMatched && textMatched) {
+        logs?.push(
+          `工作流断言命中：${i ? `选择器 ${e.selector}` : `当前可见页面`}；${matched.length ? `结果词「${matched.join(`、`)}」` : `控件已出现`}`,
+        );
+        return !0;
+      }
       await (0, __contentScope.w)(150);
     }
     return !1;
@@ -5362,10 +5460,10 @@ export function createCheckinAutoContent(__contentScope, sessionEvidence) {
               null);
       case `assert`: {
         let e = typeof t.selector == `string` && t.selector.trim().length > 0,
-          n = Array.isArray(t.text) && t.text.some((e) => typeof e == `string` && e.trim());
-        return !e && !n
+          hasText = Array.isArray(t.text) && t.text.some((e) => typeof e == `string` && e.trim());
+        return !e && !hasText
           ? { status: `failed`, message: `工作流断言需要 selector 或 text` }
-          : (await (0, __contentScope.Jd)(t, s))
+          : (await (0, __contentScope.Jd)(t, s, n))
             ? t.result === `already`
               ? { status: `already`, message: `工作流确认今日已完成` }
               : t.result === `success`
@@ -9397,6 +9495,7 @@ export function createCheckinAutoContent(__contentScope, sessionEvidence) {
   __contentState.Bu = Bu;
   __contentState.Vu = Vu;
   __contentState.Hu = Hu;
+  __contentState.readCheckinResultWords = readCheckinResultWords;
   __contentState.Uu = Uu;
   __contentState.Wu = Wu;
   __contentState.Gu = Gu;

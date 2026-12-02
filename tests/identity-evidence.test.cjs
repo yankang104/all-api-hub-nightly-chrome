@@ -1910,6 +1910,33 @@ test('Orevx login: OAuth completing in the opener does not wait for a nonexisten
   assert.equal(runtime.requests.length, 2);
 });
 
+test('Orevx login: OAuth keeps checking current-user evidence when the login entry remains visible', async () => {
+  const runtime = appearanceFixture({ origin: 'https://site.test', pathname: '/login' });
+  runtime.site = { ...runtime.site, loginUrl: 'https://site.test/login' };
+  runtime.scope.readLoginSnapshot = () => ({
+    sameOrigin: true,
+    loginForm: false,
+    loginEntry: true,
+    secondFactor: null,
+    challenge: null,
+  });
+  runtime.scope.ar = () => false;
+  let identityReads = 0;
+  runtime.scope.readLoginState = async () => {
+    identityReads += 1;
+    await runtime.scope.w(300);
+    return runtime.now() >= 15000
+      ? { status: 'authenticated', reason: 'stable_api_identity' }
+      : { status: 'pending', reason: 'login_entry_visible' };
+  };
+  const logs = [];
+  const navigated = await runtime.scope.yr(runtime.site, logs, 30000);
+  assert.equal(navigated, false);
+  assert.ok(identityReads > 1);
+  assert.ok(runtime.now() >= 15000);
+  assert.match(logs.join('\n'), /OAuth 授权期间已确认当前页面登录状态/);
+});
+
 for (const [boundId, expectedCheckins] of [
   ['299', 1],
   ['300', 0],
