@@ -1,4 +1,5 @@
 import { createUiModuleRuntime, createUiScope, initializeUiScope } from '../../shared/ui-scope.js';
+import { compareBalances } from '../../shared/checkin-results.js';
 
 export let ExecutionRecordsView, summarizeBalances;
 export const sharedUiRuntime = createUiModuleRuntime({
@@ -144,11 +145,12 @@ export const sharedUiRuntime = createUiModuleRuntime({
         executionRecords = (0, scope.k.useMemo)(
           () =>
             accounts
-              .map((account) => ({
-                account: account,
-                result: resultOf(account.id),
-                status: statusOf(account.id),
-              }))
+              .map((account) => {
+                const result = resultOf(account.id),
+                  status = statusOf(account.id),
+                  outcome = status === `attention` ? `attention` : result?.ok ? `done` : `failed`;
+                return { account, result, outcome };
+              })
               .filter((executionRecord) => executionRecord.result != null)
               .sort(
                 (leftRecord, rightRecord) =>
@@ -156,20 +158,14 @@ export const sharedUiRuntime = createUiModuleRuntime({
               ),
           [accounts, resultOf, statusOf],
         ),
-        filteredExecutionRecords = executionRecords.filter((executionRecord) =>
-          resultFilter === `成功`
-            ? executionRecord.result?.ok === !0
-            : resultFilter !== `失败` || executionRecord.result?.ok === !1,
+        filteredExecutionRecords = executionRecords.filter(
+          ({ outcome }) =>
+            resultFilter === `全部` || outcome === (resultFilter === `成功` ? `done` : `failed`),
         ),
-        successCount = executionRecords.filter(
-          (executionRecord) => executionRecord.result?.ok === !0,
-        ).length,
-        failureCount = executionRecords.filter(
-          (executionRecord) => executionRecord.result?.ok === !1,
-        ).length,
-        successRate = executionRecords.length
-          ? Math.round((successCount / executionRecords.length) * 100)
-          : 0;
+        successCount = executionRecords.filter(({ outcome }) => outcome === `done`).length,
+        failureCount = executionRecords.filter(({ outcome }) => outcome === `failed`).length,
+        finishedCount = successCount + failureCount,
+        successRate = finishedCount ? Math.round((successCount / finishedCount) * 100) : 0;
       return (0, scope.O.jsxs)(`div`, {
         className: `space-y-4`,
         children: [
@@ -206,14 +202,14 @@ export const sharedUiRuntime = createUiModuleRuntime({
               (0, scope.O.jsx)(scope.jm, {
                 label: `失败`,
                 value: failureCount,
-                detail: `最近一次未成功`,
+                detail: `最近一次执行失败`,
                 tone: `coral`,
                 icon: scope.b,
               }),
               (0, scope.O.jsx)(scope.jm, {
                 label: `需处理`,
                 value: accounts.filter((account) => statusOf(account.id) === `attention`).length,
-                detail: `等待人工验证`,
+                detail: `仍需人工处理的任务`,
                 tone: `amber`,
                 icon: scope._,
               }),
@@ -249,110 +245,101 @@ export const sharedUiRuntime = createUiModuleRuntime({
             className: `space-y-2`,
             'aria-label': `执行流水`,
             children: [
-              filteredExecutionRecords.map(
-                ({ account: account, result: result, status: status }) => {
-                  let succeeded = result?.ok === !0,
-                    executionSteps = result?.steps ?? [];
-                  return (0, scope.O.jsxs)(
-                    `article`,
-                    {
-                      className: `overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-950`,
-                      children: [
-                        (0, scope.O.jsxs)(`header`, {
-                          className: `flex flex-wrap items-center gap-3 px-4 py-3`,
-                          children: [
-                            (0, scope.O.jsx)(`span`, {
-                              className: (0, scope.$)(
-                                `grid size-7 shrink-0 place-items-center rounded-lg`,
-                                succeeded
-                                  ? `bg-mint-50 text-mint-700 dark:bg-mint-600/15 dark:text-mint-300`
-                                  : `bg-rose-50 text-rose-700 dark:bg-rose-950/40 dark:text-rose-300`,
-                              ),
-                              children: succeeded
-                                ? (0, scope.O.jsx)(scope.o, { className: `size-3.5` })
-                                : (0, scope.O.jsx)(scope.b, { className: `size-3.5` }),
-                            }),
-                            (0, scope.O.jsxs)(`span`, {
-                              className: `min-w-0 flex-1`,
-                              children: [
-                                (0, scope.O.jsxs)(`strong`, {
-                                  className: `block truncate text-xs font-semibold text-ink-900 dark:text-ink-50`,
-                                  children: [
-                                    account.label || account.username,
-                                    (0, scope.O.jsx)(`em`, {
-                                      className: `ml-1.5 rounded bg-slate-100 px-1.5 py-0.5 text-[9px] font-medium not-italic text-ink-800/55 dark:bg-slate-800 dark:text-ink-100/50`,
-                                      children: siteNamesById.get(account.siteId) ?? `未知站点`,
+              filteredExecutionRecords.map(({ account, result, outcome }) => {
+                let resultIcon =
+                    outcome === `attention` ? scope._ : outcome === `done` ? scope.o : scope.b,
+                  executionSteps = result?.steps ?? [];
+                return (0, scope.O.jsxs)(
+                  `article`,
+                  {
+                    className: `overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-950`,
+                    children: [
+                      (0, scope.O.jsxs)(`header`, {
+                        className: `flex flex-wrap items-center gap-3 px-4 py-3`,
+                        children: [
+                          (0, scope.O.jsx)(`span`, {
+                            className: (0, scope.$)(
+                              `grid size-7 shrink-0 place-items-center rounded-lg`,
+                              scope.Am[outcome],
+                            ),
+                            children: (0, scope.O.jsx)(resultIcon, { className: `size-3.5` }),
+                          }),
+                          (0, scope.O.jsxs)(`span`, {
+                            className: `min-w-0 flex-1`,
+                            children: [
+                              (0, scope.O.jsxs)(`strong`, {
+                                className: `block truncate text-xs font-semibold text-ink-900 dark:text-ink-50`,
+                                children: [
+                                  account.label || account.username,
+                                  (0, scope.O.jsx)(`em`, {
+                                    className: `ml-1.5 rounded bg-slate-100 px-1.5 py-0.5 text-[9px] font-medium not-italic text-ink-800/55 dark:bg-slate-800 dark:text-ink-100/50`,
+                                    children: siteNamesById.get(account.siteId) ?? `未知站点`,
+                                  }),
+                                ],
+                              }),
+                              (0, scope.O.jsx)(`span`, {
+                                className: `mt-0.5 block truncate text-[11px] text-ink-800/55 dark:text-ink-100/50`,
+                                children: result?.message || `无附加说明`,
+                              }),
+                            ],
+                          }),
+                          (0, scope.O.jsx)(`span`, {
+                            className: (0, scope.$)(
+                              `inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold`,
+                              scope.Am[outcome],
+                            ),
+                            children: scope.km[outcome],
+                          }),
+                        ],
+                      }),
+                      executionSteps.length > 0 &&
+                        (0, scope.O.jsx)(`ol`, {
+                          className: `divide-y divide-slate-100 border-t border-slate-100 dark:divide-slate-800/70 dark:border-slate-800/70`,
+                          children: executionSteps.map((stepMessage, stepIndex) => {
+                            let isLastStep = stepIndex === executionSteps.length - 1,
+                              stepOutcome = isLastStep ? outcome : `done`;
+                            return (0, scope.O.jsxs)(
+                              `li`,
+                              {
+                                className: `flex items-start gap-2.5 px-4 py-2`,
+                                children: [
+                                  (0, scope.O.jsx)(`span`, {
+                                    className: (0, scope.$)(
+                                      `mt-0.5 grid size-4 shrink-0 place-items-center rounded-full`,
+                                      scope.Am[stepOutcome],
+                                    ),
+                                    children: (0, scope.O.jsx)(isLastStep ? resultIcon : scope.o, {
+                                      className: `size-2.5`,
                                     }),
-                                  ],
-                                }),
-                                (0, scope.O.jsx)(`span`, {
-                                  className: `mt-0.5 block truncate text-[11px] text-ink-800/55 dark:text-ink-100/50`,
-                                  children: result?.message || `无附加说明`,
-                                }),
-                              ],
-                            }),
-                            (0, scope.O.jsx)(`span`, {
-                              className: (0, scope.$)(
-                                `inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold`,
-                                scope.Am[status],
-                              ),
-                              children: scope.km[status],
-                            }),
-                          ],
-                        }),
-                        executionSteps.length > 0 &&
-                          (0, scope.O.jsx)(`ol`, {
-                            className: `divide-y divide-slate-100 border-t border-slate-100 dark:divide-slate-800/70 dark:border-slate-800/70`,
-                            children: executionSteps.map((stepMessage, stepIndex) => {
-                              let isLastStep = stepIndex === executionSteps.length - 1,
-                                isFailedStep = isLastStep && result?.ok === !1;
-                              return (0, scope.O.jsxs)(
-                                `li`,
-                                {
-                                  className: `flex items-start gap-2.5 px-4 py-2`,
-                                  children: [
+                                  }),
+                                  (0, scope.O.jsx)(`span`, {
+                                    className: `min-w-0 flex-1 text-[11px] text-ink-800/75 dark:text-ink-100/65`,
+                                    children: stepMessage,
+                                  }),
+                                  isLastStep &&
                                     (0, scope.O.jsx)(`span`, {
                                       className: (0, scope.$)(
-                                        `mt-0.5 grid size-4 shrink-0 place-items-center rounded-full`,
-                                        isFailedStep
-                                          ? `bg-rose-50 text-rose-600 dark:bg-rose-950/40`
-                                          : `bg-mint-50 text-mint-700 dark:bg-mint-600/15`,
+                                        `shrink-0 text-[10px]`,
+                                        scope.Am[stepOutcome],
                                       ),
-                                      children: isFailedStep
-                                        ? (0, scope.O.jsx)(scope.b, { className: `size-2.5` })
-                                        : (0, scope.O.jsx)(scope.o, { className: `size-2.5` }),
+                                      children: scope.km[stepOutcome],
                                     }),
-                                    (0, scope.O.jsx)(`span`, {
-                                      className: `min-w-0 flex-1 text-[11px] text-ink-800/75 dark:text-ink-100/65`,
-                                      children: stepMessage,
-                                    }),
-                                    isLastStep &&
-                                      (0, scope.O.jsx)(`span`, {
-                                        className: (0, scope.$)(
-                                          `shrink-0 text-[10px]`,
-                                          isFailedStep
-                                            ? `text-rose-600 dark:text-rose-400`
-                                            : `text-mint-700 dark:text-mint-300`,
-                                        ),
-                                        children: isFailedStep ? `中断` : `完成`,
-                                      }),
-                                  ],
-                                },
-                                `${account.id}-${stepIndex}`,
-                              );
-                            }),
+                                ],
+                              },
+                              `${account.id}-${stepIndex}`,
+                            );
                           }),
-                        result?.manual &&
-                          (0, scope.O.jsx)(`p`, {
-                            className: `border-t border-amber-100 bg-amber-50/60 px-4 py-2 text-[10px] text-amber-800 dark:border-amber-900/50 dark:bg-amber-950/20 dark:text-amber-300`,
-                            children: `用户手动标记的结果：这条没有扩展的守恒差分证据，仅作记录。`,
-                          }),
-                      ],
-                    },
-                    account.id,
-                  );
-                },
-              ),
+                        }),
+                      result?.manual &&
+                        (0, scope.O.jsx)(`p`, {
+                          className: `border-t border-amber-100 bg-amber-50/60 px-4 py-2 text-[10px] text-amber-800 dark:border-amber-900/50 dark:bg-amber-950/20 dark:text-amber-300`,
+                          children: `用户手动标记的结果：这条没有扩展的守恒差分证据，仅作记录。`,
+                        }),
+                    ],
+                  },
+                  account.id,
+                );
+              }),
               !filteredExecutionRecords.length &&
                 (0, scope.O.jsxs)(`div`, {
                   className: `flex flex-col items-center gap-2 rounded-xl border border-dashed border-slate-300 px-4 py-14 text-center dark:border-slate-700`,
@@ -394,7 +381,6 @@ export const appRuntime = createUiModuleRuntime({
     'Dr',
     'Or',
     'kr',
-    'Ar',
     'jr',
     'Mr',
     'Nr',
@@ -438,6 +424,10 @@ export const appRuntime = createUiModuleRuntime({
         ...(balance.symbol ? { symbol: balance.symbol } : {}),
         at: balance.at,
         source: balance.source ?? `api`,
+        ...(balance.fromVisibleText || balance.source === `visible`
+          ? { fromVisibleText: true }
+          : {}),
+        ...(balance.visiblePath ? { visiblePath: balance.visiblePath } : {}),
       };
     };
     scope.Cr = function Cr(timestamp) {
@@ -543,20 +533,9 @@ export const appRuntime = createUiModuleRuntime({
         .reverse();
     };
     scope.jr = function jr(previousBalance, currentBalance) {
-      let reward =
-          currentBalance.quota +
-          currentBalance.usedQuota -
-          (previousBalance.quota + previousBalance.usedQuota),
-        usageDelta = currentBalance.usedQuota - previousBalance.usedQuota;
       return {
-        reward: reward,
-        usageDelta: usageDelta,
-        balanceDelta: currentBalance.quota - previousBalance.quota,
-        verdict:
-          reward > scope.Ar ? `rewarded` : usageDelta > scope.Ar ? `already-used` : `unchanged`,
+        ...(0, compareBalances)(previousBalance, currentBalance),
         source: `balance-diff`,
-        quotaAfter: currentBalance.quota,
-        ...(currentBalance.symbol ? { balanceSymbol: currentBalance.symbol } : {}),
       };
     };
     scope.Mr = function Mr(balance, currentDay = (0, scope.q)()) {
@@ -996,10 +975,6 @@ export const appRuntime = createUiModuleRuntime({
         scope.kr = `手动标记为已签到`;
         break;
       }
-      case 2: {
-        scope.Ar = 1e-9;
-        break;
-      }
       case 3: {
         scope.Yi = {
           pending: `bg-amber-500/15 text-amber-600 dark:text-amber-400 ring-amber-500/30`,
@@ -1048,6 +1023,8 @@ export const appRuntime = createUiModuleRuntime({
           ACCESS_DENIED: `access-denied`,
           MANUAL_REQUIRED: `manual-required`,
           NO_CHECKIN_ENTRY: `no-checkin-entry`,
+          CHECKIN_TIMEOUT: `checkin-timeout`,
+          CHECKIN_SUBMITTED_UNVERIFIED: `checkin-submitted-unverified`,
           PAGE_TIMEOUT: `page-timeout`,
           OBSCURED: `obscured`,
           CHECKIN_UNVERIFIED: `checkin-unverified`,
@@ -1055,7 +1032,6 @@ export const appRuntime = createUiModuleRuntime({
           CONTROL_DISABLED: `control-disabled`,
           PROXY_UNREACHABLE: `proxy-unreachable`,
           NETWORK_FAILURE: `network-failure`,
-          ALREADY_DONE: `already-done`,
           UNKNOWN: `unknown`,
         };
         break;
@@ -1189,11 +1165,11 @@ export const appRuntime = createUiModuleRuntime({
             ],
           },
           [scope.Z.MANUAL_REQUIRED]: {
-            title: `需要你在页面上完成一步`,
-            detail: `站点弹出了验证码、滑块或二次验证，扩展不会替你绕过。任务会停在这里等你，不会自动跳过。`,
+            title: `网站要求本人验证或授权`,
+            detail: `网站要求本人完成验证或授权。无人值守签到遇到这一步会结束本次任务，记为失败。队列会继续处理下一个账号。`,
             nextActions: [
-              `切到扩展打开的站点标签页，按页面提示完成验证`,
-              `完成后回到扩展页，点该账号的「执行」继续；扩展会接着往下跑`,
+              `打开网站，核对登录账号，按网站提示完成验证或授权`,
+              `查看今天的签到记录。若还未签到，回到扩展重新执行该账号的签到`,
             ],
           },
           [scope.Z.NO_CHECKIN_ENTRY]: {
@@ -1203,6 +1179,14 @@ export const appRuntime = createUiModuleRuntime({
               `若该站点登录即算签到：编辑本站，把签到方式改为「登录即签到」`,
               `若签到入口在特定页面：编辑本站，手动指定签到页地址和按钮选择器`,
               scope.ra,
+            ],
+          },
+          [scope.Z.CHECKIN_TIMEOUT]: {
+            title: `签到任务超时`,
+            detail: `本次签到超过时限，后台已结束任务并记为失败。队列会继续处理下一个账号。`,
+            nextActions: [
+              `先查看网站今天的签到记录，确认该账号是否已经签到`,
+              `若还未签到，查看执行记录的最后一步，确认页面能正常打开后重新执行`,
             ],
           },
           [scope.Z.PAGE_TIMEOUT]: {
@@ -1224,12 +1208,19 @@ export const appRuntime = createUiModuleRuntime({
             ],
           },
           [scope.Z.CHECKIN_UNVERIFIED]: {
-            title: `登录即签到尚未确认`,
-            detail: `本站配置为「登录即签到」：登录本身就算签到，页面上没有签到按钮。这一轮打开页面时已经是登录状态，扩展没有重新登录，所以没有一次可以归到今天的登录动作；页面上也没有「已签到 / 签到成功」之类的完成提示。为了不给你一个无法核实的绿色对勾，扩展没有把它记成已完成。`,
+            title: `无法确认今天的签到结果`,
+            detail: `扩展没有取得足够的信息来确认该账号今天是否签到。无人值守签到会将本次任务记为失败，继续处理下一个账号。`,
             nextActions: [
-              `切到本站标签页确认今天的额度/余额是否已经增加；增加了就在账号行手动标记完成`,
-              `想每轮都强制拿到奖励：编辑本站，把签到方式改成「退出再登录」（配好退出接口或退出按钮），每轮都重新走一次登录`,
-              `若本站其实是登录后仍需点一次签到按钮的站点：在账号行点「学习本站流程」重录一遍（先过一遍资料页再进签到页）`,
+              `打开网站，核对当前账号和今天的签到记录`,
+              `若还未签到，确认本站的签到方式与实际操作一致后重新执行`,
+            ],
+          },
+          [scope.Z.CHECKIN_SUBMITTED_UNVERIFIED]: {
+            title: `签到结果未确认`,
+            detail: `已提交签到操作，但页面没有返回明确的今日签到结果。扩展未重复提交，避免重复签到。无人值守队列会继续处理下一个账号，本次记为失败。`,
+            nextActions: [
+              `查看网站今天的签到记录，确认这次提交是否已经生效`,
+              `若今天仍未签到，确认页面状态后重新执行该账号`,
             ],
           },
           [scope.Z.CHECKIN_NO_BASELINE]: {
@@ -1268,14 +1259,6 @@ export const appRuntime = createUiModuleRuntime({
               `若只有这个站点失败，多半是站点侧或该出口被墙，换一个节点再试`,
             ],
           },
-          [scope.Z.ALREADY_DONE]: {
-            title: `今天已经签到过了`,
-            detail: `站点明确显示今日已完成。这不是失败，重复签到一般也不会再发奖励。`,
-            nextActions: [
-              `无需处理：这就是「今天已经签到」的结论，扩展已把该账号记为今日完成`,
-              `若站点显示的不是你的账号，说明登录态串了 —— 重新执行一次，扩展会先核对身份`,
-            ],
-          },
           [scope.Z.UNKNOWN]: {
             title: `没能归类的失败`,
             detail: `日志里的线索不足以判断属于哪一类。`,
@@ -1294,22 +1277,24 @@ export const appRuntime = createUiModuleRuntime({
             patterns: [/登录状态核验\[identity_conflict\]/, /身份证据冲突/, /不同用户\s*ID/i],
           },
           {
-            code: scope.Z.ALREADY_DONE,
-            patterns: [
-              /(?:今日|今天)[^，。；\n]{0,12}已(?:经)?签到/,
-              /已(?:经)?签到[^，。；\n]{0,8}(?:无需|不用|不必)/,
-              /(?:变为|变成|标记为|确认)今日已完成/,
-              /今日签到已完成/,
-            ],
+            code: scope.Z.CHECKIN_TIMEOUT,
+            patterns: [/签到超过 \d+ 分钟未完成，后台已结束任务/],
           },
           { code: scope.Z.CHECKIN_NO_BASELINE, patterns: [/本轮已登录，但没有签到动作可确认/] },
           {
             code: scope.Z.CHECKIN_UNVERIFIED,
             patterns: [
               /没有签到动作可确认/,
+              /未读到签到结果证据/,
+              /未确认今日签到/,
+              /未显示今日签到结果/,
               /无法确认「登录即签到」/,
               /无法把「登录即签到」归因到本轮/,
             ],
+          },
+          {
+            code: scope.Z.CHECKIN_SUBMITTED_UNVERIFIED,
+            patterns: [/提交后未能确认今日签到结果，未重复提交/],
           },
           {
             code: scope.Z.WORKFLOW_CONFIG,
@@ -1332,6 +1317,14 @@ export const appRuntime = createUiModuleRuntime({
             code: scope.Z.IDENTITY_UNCONFIRMED,
             patterns: [
               /登录身份核验未通过/,
+              /账号身份核验未通过/,
+              /账号发生变化/,
+              /无法确认当前账号/,
+              /无法核对学习流程中的当前账号/,
+              /本轮未确认当前页面属于该账号/,
+              /尚未确认页面账号/,
+              /本次登录后还不能确认是账号/,
+              /当前登录身份与账号 .+ 不一致/,
               /Token 身份(?:尚未|未能)确认/,
               /身份核验页仍未显示可核对的账号身份/,
               /本站用户 ID 尚未绑定/,
@@ -1349,6 +1342,7 @@ export const appRuntime = createUiModuleRuntime({
           {
             code: scope.Z.MANUAL_REQUIRED,
             patterns: [
+              /(?:要求|需要)本人/,
               /验证码/,
               /人机验证/,
               /安全验证/,

@@ -175,7 +175,7 @@ async function fixture({
     crypto: webcrypto,
     setTimeout(callback, delay = 0, ...args) {
       const at = now + delay,
-        scaled = probeClock && delay <= 6000,
+        scaled = probeClock && delay <= 30000,
         timer = setTimeout(
           () => {
             timers.delete(timer);
@@ -744,6 +744,56 @@ test('login page probe: loading and changing method sets need consistent samples
   assert.deepEqual(plain(result.methods), ['form', 'github']);
   assert.equal(calls, 4);
   assert.equal(runtime.now() - before, 520);
+});
+
+for (const loadTime of [6800, 17800]) {
+  test(`login page probe: a ${loadTime} ms initial page load leaves time to read controls`, async (t) => {
+    let openedAt;
+    const runtime = await fixture({
+      create: async (options, tabs) => {
+        openedAt = runtime.now();
+        const tab = { id: 105, url: options.url, status: 'loading' };
+        tabs.set(tab.id, tab);
+        return tab;
+      },
+      reply: (request, tab) => {
+        if (runtime.now() - openedAt < loadTime) throw new Error('Receiving end does not exist');
+        tab.status = 'complete';
+        const methods =
+          runtime.now() - openedAt < loadTime + 600 ? [] : ['form', 'github', 'oauth'];
+        return {
+          ok: true,
+          feature: { loginOptions: { siteId: request.site.id, pageUrl: tab.url, methods } },
+        };
+      },
+    });
+    t.after(runtime.stop);
+    const result = (await runtime.probe()).feature.loginOptions;
+    assert.deepEqual(plain(result.methods), ['form', 'github', 'oauth']);
+    assert.equal(result.status, 'multiple');
+    assert.deepEqual(runtime.removed, [105]);
+    assert.equal(runtime.created.length, 1);
+  });
+}
+
+test('login page probe: an unfinished navigation has a bounded wait and a distinct explanation', async (t) => {
+  const runtime = await fixture({
+    create: async (options, tabs) => {
+      const tab = { id: 106, url: options.url, status: 'loading' };
+      tabs.set(tab.id, tab);
+      return tab;
+    },
+    reply: () => {
+      throw new Error('Receiving end does not exist');
+    },
+  });
+  t.after(runtime.stop);
+  const before = runtime.now();
+  const result = (await runtime.probe()).feature.loginOptions;
+  assert.equal(runtime.now() - before, 30000);
+  assert.equal(result.status, 'unavailable');
+  assert.match(result.evidence[0], /登录页.*加载/);
+  assert.deepEqual(runtime.removed, [106]);
 });
 
 test('login page probe: a delayed tab creation is also closed after the request times out', async (t) => {

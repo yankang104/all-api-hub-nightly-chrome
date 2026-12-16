@@ -294,6 +294,14 @@ test('login catalog: the installed content listener survives GET_TASK with no ac
   assert.equal(response.feature.loginOptions.siteId, current.site.id);
 });
 
+test('login catalog: a site challenge explains why no login choices were visible', () => {
+  const current = fixture({ document: page([]) });
+  current.scope.readLoginSnapshot = () => ({ sameOrigin: true, challenge: { kind: 'Slider' } });
+  const result = plain(current.api.readLoginOptions(current.site));
+  assert.equal(result.status, 'unknown');
+  assert.deepEqual(result.entries, []);
+  assert.match(result.evidence[0], /网站验证尚未完成，暂时无法读取登录入口/);
+});
 test('login catalog: a foreign extension cannot invoke read-only discovery', async () => {
   const current = fixture({ document: page([], { native: true }) });
   await current.api.install();

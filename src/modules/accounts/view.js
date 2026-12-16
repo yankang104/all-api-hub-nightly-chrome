@@ -275,6 +275,15 @@ export let AccountRow,
   matchImportedAccounts,
   RecoverAccountsPanel,
   SavedCredentialsPanel;
+function interactiveLoginHint(method, label) {
+  const intro = {
+    oauth: `需要登录时将使用「${label || `第三方登录`}」入口。扩展不收集第三方密码。`,
+    manual: `「${label || `页面验证登录`}」无需填写密码。`,
+    passkey: `扩展不会保存或模拟 Passkey 私钥。`,
+  }[method];
+  return `${intro}当前已登录身份与本账号一致时，签到可以继续。登录未完成时，扩展记录原因，队列继续处理下一个账号。`;
+}
+
 export const appRuntime = createUiModuleRuntime({
   bindingNames: [
     'Pr',
@@ -283,7 +292,6 @@ export const appRuntime = createUiModuleRuntime({
     'Lr',
     'Rr',
     'zr',
-    'Br',
     'Ii',
     'Aa',
     'Wa',
@@ -410,9 +418,6 @@ export const appRuntime = createUiModuleRuntime({
       } catch {
         return ``;
       }
-    };
-    scope.Br = function Br(e) {
-      return (0, scope.zr)(e) === `agentrouter.org` || (0, scope.zr)(e) === `ps.air-outer.com`;
     };
     scope.Ii = function Ii(e, t) {
       let n = { ...e, ...t, id: e.id };
@@ -1064,7 +1069,7 @@ export const appRuntime = createUiModuleRuntime({
                         type: `button`,
                         'data-learning-login-as-checkin': !0,
                         onClick: () => N(e.id, P.kind ?? `both`, { loginAsCheckin: !0 }),
-                        title: `本站是「登录即签到」时点这里：登录成功后即算完成签到，不再需要点签到按钮。保存后自动签到按登录即签到收尾`,
+                        title: `本站是「登录即签到」时点这里：先核对今天是否已签到。本轮登录后出现签到成功提示或总额度增加，才记录本次签到成功；证据不足时不记成功，队列继续处理下一个账号。保存后按这个规则收尾`,
                         className: `rounded-md bg-violet-600 px-2 py-1 text-[11px] font-medium text-white transition-colors hover:bg-violet-700`,
                         children: `登录即签到（没有签到按钮）`,
                       }),
@@ -2276,11 +2281,7 @@ export const appRuntime = createUiModuleRuntime({
             : detectedChoices.length === 1
               ? [`form`, `github`].includes(detectedChoices[0].method)
                 ? `填写此入口对应的账号密码即可。`
-                : detectedChoices[0].method === `oauth`
-                  ? `请在「${detectedChoices[0].label}」的第三方授权页登录；这里只填写用于核对身份的账号标识，不收集第三方密码。`
-                  : detectedChoices[0].method === `manual`
-                    ? `填写账号标识，签到时在页面完成验证码或其他验证，无需填写密码。`
-                    : `填写账号标识，签到时在浏览器或系统的 Passkey 提示中确认。`
+                : `填写本站用户名或完整邮箱，用于核对当前登录账号。`
               : chosenDetectedEntry
                 ? `下方填写此入口对应的账号信息；需要切换时，可从上方选择其他入口。`
                 : `本站支持${detectedChoices.map((choice) => choice.label).join(`、`)}。请选择你已有的账号使用哪种方式。`
@@ -2583,6 +2584,12 @@ export const appRuntime = createUiModuleRuntime({
                         className: `font-medium text-brand-700 dark:text-brand-300`,
                         children: probeTitle,
                       }),
+                      [`unknown`, `unavailable`].includes(loginProbe.status) &&
+                        loginProbe.evidence?.[0] &&
+                        (0, scope.W.jsx)(`p`, {
+                          className: `mt-1 leading-relaxed text-amber-700 dark:text-amber-300`,
+                          children: loginProbe.evidence[0],
+                        }),
                       (0, scope.W.jsx)(`p`, {
                         className: `mt-1 leading-relaxed text-ink-800/70 dark:text-ink-100/70`,
                         children: probeDetail,
@@ -2715,20 +2722,10 @@ export const appRuntime = createUiModuleRuntime({
                         }),
                       ],
                     }),
-                  B.passkey &&
-                    (0, scope.W.jsx)(`div`, {
-                      className: `rounded-xl bg-ink-50 p-3 text-[11px] leading-relaxed text-ink-800/60 dark:bg-ink-900/60 dark:text-ink-100/50`,
-                      children: `将使用浏览器/系统保存的 Passkey。扩展不会保存或模拟 Passkey 私钥；签到时会点站点的 Passkey 按钮，并等待你在原生系统提示中确认。`,
-                    }),
-                  de === `oauth` &&
+                  [`oauth`, `manual`, `passkey`].includes(de) &&
                     (0, scope.W.jsx)(`div`, {
                       className: `rounded-xl bg-ink-50 p-3 text-xs leading-relaxed text-ink-800/70 dark:bg-ink-900/60 dark:text-ink-100/65`,
-                      children: `将打开「${selectedLoginEntry?.label || `第三方登录`}」入口。请在第三方授权页登录并完成授权；这里只保存用于核对身份的账号标识，不收集第三方密码。`,
-                    }),
-                  de === `manual` &&
-                    (0, scope.W.jsx)(`div`, {
-                      className: `rounded-xl bg-ink-50 p-3 text-xs leading-relaxed text-ink-800/70 dark:bg-ink-900/60 dark:text-ink-100/65`,
-                      children: `将使用「${selectedLoginEntry?.label || `页面验证登录`}」。填写账号标识，签到时在页面完成验证码或其他验证，无需填写密码。`,
+                      children: interactiveLoginHint(de, selectedLoginEntry?.label),
                     }),
                   B.token
                     ? (0, scope.W.jsx)(scope.Q, {
@@ -2770,7 +2767,7 @@ export const appRuntime = createUiModuleRuntime({
                           R
                             ? `执行本站已保存的签到流程`
                             : ue
-                              ? `登录成功后直接视为签到完成，不再寻找签到按钮`
+                              ? `先核对今天是否已签到；本轮登录后出现签到成功提示或总额度增加才记成功，证据不足时不记成功并继续处理下一个账号`
                               : ce?.checkin?.method === `relogin`
                                 ? `按本站退出设置退出，再重新登录并确认账号`
                                 : `自动完成签到；可从账号旁「学习本站流程」一次教会登录与签到`,

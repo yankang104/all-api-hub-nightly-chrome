@@ -3,11 +3,22 @@ import { bgCheckinState } from '../checkin/service.js';
 import { bgProxiesState } from '../proxies/service.js';
 import { bgPlatformState } from '../../shared/background-platform.js';
 import { bgEntryState } from '../../entries/background.js';
+import {
+  createRouterTemplates,
+  importLoginUrls,
+  migrateLegacyCheckin,
+  newSiteWithDefaults,
+  siteLoginPatch,
+  siteTemplateForAddress,
+  usesLegacyBuiltinCheckin,
+  withTaBiAiButtons,
+} from './checkin-presets.js';
 
 export const bgSitesState = { store: {} };
 
 const loginPageProbePending = new Map();
 const loginPageProbeTimeout = 6000;
+const loginPageLoadTimeout = 30000;
 
 function ae(e, t, n, r) {
   return {
@@ -50,37 +61,9 @@ function ue(e) {
   return n(t);
 }
 
-function de(e, t) {
-  let n = t.checkin;
-  return (
-    e.id === `builtin-futurehub` &&
-    n?.method === `auto` &&
-    n.workflow === void 0 &&
-    (!n.url || n.url === `/console/personal`) &&
-    !n.buttonSelector &&
-    !n.alreadySelector &&
-    !n.successSelector
-  );
-}
-
-function fe(e, t) {
-  let n = t.checkin;
-  return (
-    e.id === `builtin-anyrouter` &&
-    n?.method === `auto` &&
-    n.workflow === void 0 &&
-    (!n.url || n.url === `/console/personal`) &&
-    !n.buttonSelector &&
-    !n.alreadySelector &&
-    !n.successSelector
-  );
-}
-
 function pe(e, t) {
   if (!t) return { ...e, builtin: !0 };
-  let n = de(e, t),
-    r = fe(e, t),
-    i = n || r,
+  let i = usesLegacyBuiltinCheckin(e.id, t.checkin),
     a = !!t.checkin && se(t);
   return {
     ...e,
@@ -142,17 +125,11 @@ async function Ht(e) {
   }
 }
 
-function Ut(e) {
-  let t;
-  try {
-    t = new URL(e).hostname.toLowerCase();
-  } catch {
-    return null;
-  }
-  for (let e of bgSitesState.ie)
-    if ((e.fingerprints.hostnames ?? []).some((e) => e.toLowerCase() === t))
-      return Vt(e, `域名 ${t} 是已知的${e.label}站点`);
-  return null;
+function Ut(address) {
+  const match = siteTemplateForAddress(address, bgSitesState.ie);
+  return match?.template
+    ? Vt(match.template, `域名 ${match.hostname} 是已知的${match.template.label}站点`)
+    : null;
 }
 
 async function Wt(e) {
@@ -343,91 +320,6 @@ function F(e) {
   } catch {
     return ``;
   }
-}
-
-function Ca(e) {
-  return F(e) === `agentrouter.org` || F(e) === `ps.air-outer.com`;
-}
-
-function wa(e) {
-  let t = (() => {
-      try {
-        let t = new URL(e.loginUrl);
-        return ((t.pathname = `/login`), (t.search = ``), (t.hash = ``), t.href);
-      } catch {
-        return e.loginUrl;
-      }
-    })(),
-    n =
-      !e.successIndicator ||
-      e.successIndicator === `a[href="/console/token"], a[href="/console/topup"]`,
-    r =
-      e.checkin?.method === `relogin`
-        ? {
-            ...bgSitesState.f.checkin,
-            ...e.checkin,
-            logoutStorageKeys: [
-              ...new Set([
-                ...(e.checkin.logoutStorageKeys ?? []),
-                ...(bgSitesState.f.checkin?.logoutStorageKeys ?? []),
-              ]),
-            ],
-          }
-        : e.checkin;
-  const identitySource = { ...bgSitesState.f.identitySource, ...e.identitySource };
-  if (
-    e.identitySource?.endpoint === `/api/user/self` &&
-    e.identitySource.storageKey === `user` &&
-    e.identitySource.storageType === `localStorage` &&
-    e.identitySource.pagePath === `/console/personal` &&
-    Object.keys(e.identitySource).every((key) =>
-      [`endpoint`, `storageKey`, `storageType`, `pagePath`].includes(key),
-    )
-  )
-    delete identitySource.endpoint;
-  return {
-    ...e,
-    loginUrl: t,
-    pointerMode: e.pointerMode ?? bgSitesState.f.pointerMode,
-    successIndicator: n ? bgSitesState.f.successIndicator : e.successIndicator,
-    identitySource,
-    closeModalSelectors: [
-      ...new Set([
-        `button >> text=今日关闭`,
-        `button >> text=关闭公告`,
-        ...(e.closeModalSelectors ?? []).filter(
-          (e) => e !== `button >> text=今日关闭` && e !== `button >> text=关闭公告`,
-        ),
-      ]),
-    ],
-    ...(r ? { checkin: r } : {}),
-  };
-}
-
-function Ta(e) {
-  if (F(e) !== `api.futureppo.top` || se(e)) return !1;
-  let t = e.checkin;
-  return (
-    !t ||
-    ((t.method === `auto` || t.method === `none`) &&
-      t.workflow === void 0 &&
-      !t.buttonSelector &&
-      !t.alreadySelector &&
-      !t.successSelector)
-  );
-}
-
-function Ea(e) {
-  if (F(e) !== `anyrouter.top` || se(e)) return !1;
-  let t = e.checkin;
-  return (
-    !t ||
-    ((t.method === `auto` || t.method === `none`) &&
-      t.workflow === void 0 &&
-      !t.buttonSelector &&
-      !t.alreadySelector &&
-      !t.successSelector)
-  );
 }
 
 function Da(e) {
@@ -1172,34 +1064,11 @@ function so(e) {
   else if (za(t)) t = Ba(t);
   else if (Ka(t)) t = qa(t);
   else if (Ja(t)) t = Xa(t);
-  else if (Ca(t)) t = wa(t);
   else if (Da(t)) t = Aa(t);
   else if ($a(t)) t = eo(t);
   else if (Za(t)) t = Qa(t);
   else if (to(t)) t = lo(t);
-  else if (Ea(t)) t = uo(t);
-  else if (Ta(t))
-    t = {
-      ...t,
-      loginUrl: `https://api.futureppo.top/login`,
-      loginMethod: e.loginMethod || `auto`,
-      checkin: {
-        method: `button`,
-        url: `/console/personal`,
-        buttonSelector: `button >> text=立即签到`,
-        alreadySelector: `button >> text=今日已签到`,
-        alreadyText: [`今日已签到`],
-      },
-      adapter: {
-        ...e.adapter,
-        siteType: bgSitesState.u.NEW_API,
-        family: bgSitesState.d.NEW_API,
-        checkinPath: `/console/personal`,
-        checkin: { pathPatterns: [`/console/personal*`], titleWords: [`每日签到`] },
-        quotaPerUnit: 5e5,
-      },
-    };
-  else return no(e, t);
+  else t = migrateLegacyCheckin(t, F(t), bgSitesState.routerTemplates);
   return no(e, t);
 }
 
@@ -1250,7 +1119,7 @@ function lo(e) {
           },
         }
       : n && i
-        ? { checkin: { ...e.checkin, entry: i } }
+        ? { checkin: { ...withTaBiAiButtons(e.checkin), entry: i } }
         : {}),
     adapter: {
       ...e.adapter,
@@ -1262,22 +1131,6 @@ function lo(e) {
             checkin: { pathPatterns: [`/profile*`], titleWords: [`每日签到`] },
           }
         : {}),
-      quotaPerUnit: e.adapter?.quotaPerUnit ?? 5e5,
-    },
-  };
-}
-
-function uo(e) {
-  return {
-    ...e,
-    loginMethod: e.loginMethod || `auto`,
-    checkin: { method: `none` },
-    adapter: {
-      ...e.adapter,
-      siteType: bgSitesState.u.ANYROUTER,
-      family: bgSitesState.d.NEW_API,
-      checkinPath: ``,
-      checkin: { pathPatterns: [], titleWords: [] },
       quotaPerUnit: e.adapter?.quotaPerUnit ?? 5e5,
     },
   };
@@ -1345,8 +1198,6 @@ Object.assign(bgSitesState, {
   se,
   ce,
   ue,
-  de,
-  fe,
   pe,
   me,
   Vt,
@@ -1369,10 +1220,6 @@ Object.assign(bgSitesState, {
   xa,
   Sa,
   F,
-  Ca,
-  wa,
-  Ta,
-  Ea,
   Da,
   Oa,
   ka,
@@ -1407,7 +1254,6 @@ Object.assign(bgSitesState, {
   so,
   co,
   lo,
-  uo,
   fo,
   po,
   mo,
@@ -1639,6 +1485,7 @@ async function loginProbeBounded(operation, deadline) {
 async function runLoginPageProbe(site, loginUrl, deadline) {
   let ownedTabId,
     finished = !1,
+    waitingForPage = false,
     lastMethodsSignature,
     last = loginProbeResult(
       site.id,
@@ -1649,6 +1496,19 @@ async function runLoginPageProbe(site, loginUrl, deadline) {
     );
   async function bounded(operation) {
     return loginProbeBounded(operation, deadline);
+  }
+  function startReadingControls() {
+    waitingForPage = false;
+    deadline = Date.now() + loginPageProbeTimeout;
+  }
+  function loadingTimeout() {
+    return loginProbeResult(
+      site.id,
+      `unavailable`,
+      [],
+      [`登录页加载超时，未能读取登录入口`],
+      loginUrl.href,
+    );
   }
   async function closeOwnedTab() {
     if (ownedTabId == null) return;
@@ -1678,10 +1538,13 @@ async function runLoginPageProbe(site, loginUrl, deadline) {
     }
     if (tabId == null)
       return loginProbeResult(site.id, `unavailable`, [], [`无法打开本站登录页`], loginUrl.href);
+    waitingForPage = true;
+    deadline = Date.now() + loginPageLoadTimeout;
     for (; Date.now() < deadline;) {
       let nextPollMs = 120;
       const tab = await bounded(() => chrome.tabs.get(tabId)),
         observedUrl = tab.url || tab.pendingUrl || ``;
+      if (waitingForPage && tab.status === `complete`) startReadingControls();
       if (loginProbeGithubPage(observedUrl))
         return loginProbeResult(
           site.id,
@@ -1737,6 +1600,7 @@ async function runLoginPageProbe(site, loginUrl, deadline) {
           );
           const options = response?.feature?.loginOptions;
           if (response?.ok && options && options.siteId === site.id) {
+            if (waitingForPage) startReadingControls();
             const responseUrl = options.pageUrl || observedUrl;
             if (loginProbePageUrl(responseUrl) !== loginProbePageUrl(observedUrl)) {
               lastMethodsSignature = void 0;
@@ -1822,14 +1686,16 @@ async function runLoginPageProbe(site, loginUrl, deadline) {
       if (remaining > 0)
         await new Promise((resolve) => setTimeout(resolve, Math.min(nextPollMs, remaining)));
     }
-    return last;
+    return waitingForPage ? loadingTimeout() : last;
   } catch (error) {
+    const timedOut = /超时/.test(error instanceof Error ? error.message : String(error));
+    if (waitingForPage && timedOut) return loadingTimeout();
     return loginProbeResult(
       site.id,
       `unavailable`,
       [],
       [
-        /超时/.test(error instanceof Error ? error.message : String(error))
+        timedOut
           ? `登录页未能在 6 秒内完成识别，请确认页面可正常打开后重试`
           : `登录页已关闭或无法读取，请重新打开后重试`,
       ],
@@ -1971,55 +1837,11 @@ export function initializeBackgroundSites(step) {
       break;
     }
     case 11: {
-      bgSitesState.f = {
-        pointerMode: `trusted`,
-        loginMethod: `github`,
-        oauthButtonSelector: `text=GitHub`,
-        selectors: {
-          username: `#username, input[name="username"]`,
-          password: `#password, input[name="password"]`,
-          submit: `button[type="submit"]`,
-        },
-        closeModalSelectors: [
-          `button >> text=今日关闭`,
-          `button >> text=关闭公告`,
-          ...bgCheckinState.o,
-        ],
-        successIndicator: `div >> text=账户数据, div >> text=Account Data, a[href="/console/token"], a[href="/console/topup"]`,
-        identitySource: {
-          storageKey: `user`,
-          storageType: `localStorage`,
-          pagePath: `/console/personal`,
-        },
-        checkin: {
-          method: `relogin`,
-          url: `/console`,
-          logoutApiUrl: `/api/user/logout`,
-          logoutStorageKeys: [`user`, `token`, `access_token`],
-          logoutMenuSelector: `.semi-navigation-footer .semi-avatar, .semi-navigation-footer .semi-dropdown`,
-          logoutSelector: `text=退出`,
-        },
-        adapter: {
-          siteType: bgSitesState.u.NEW_API,
-          family: bgSitesState.d.NEW_API,
-          checkinPath: `/console`,
-          checkin: { pathPatterns: [`/console*`], titleWords: [`每日签到`, `daily check-in`] },
-          quotaPerUnit: 5e5,
-        },
-      };
-      break;
-    }
-    case 12: {
-      bgSitesState.p = {
-        id: `agentrouter`,
-        label: `Agent Router`,
-        siteType: bgSitesState.u.NEW_API,
-        fingerprints: {
-          hostnames: [`agentrouter.org`, `ps.air-outer.com`],
-          titleWords: [`agent router`, `agentrouter`],
-        },
-        preset: bgSitesState.f,
-      };
+      bgSitesState.routerTemplates = createRouterTemplates({
+        closeModalSelectors: bgCheckinState.o,
+        username: bgCheckinState.s,
+        password: bgCheckinState.c,
+      });
       break;
     }
     case 13: {
@@ -2147,31 +1969,6 @@ export function initializeBackgroundSites(step) {
             family: bgSitesState.d.NEW_API,
             checkinPath: `/console/personal`,
             checkin: { pathPatterns: [`/console/personal*`], titleWords: [`每日签到`] },
-            quotaPerUnit: 5e5,
-          },
-        },
-      };
-      break;
-    }
-    case 17: {
-      bgSitesState.v = {
-        id: `anyrouter`,
-        label: `AnyRouter（登录即签到）`,
-        siteType: bgSitesState.u.ANYROUTER,
-        fingerprints: { hostnames: [`anyrouter.top`], titleWords: [`any router`, `anyrouter`] },
-        preset: {
-          selectors: {
-            username: bgCheckinState.s.join(`, `),
-            password: bgCheckinState.c.join(`, `),
-            submit: `button[type="submit"], button.semi-button-primary`,
-          },
-          loginMethod: `auto`,
-          closeModalSelectors: bgCheckinState.o,
-          checkin: { method: `none` },
-          adapter: {
-            siteType: bgSitesState.u.ANYROUTER,
-            family: bgSitesState.d.NEW_API,
-            checkinPath: ``,
             quotaPerUnit: 5e5,
           },
         },
@@ -2393,7 +2190,7 @@ export function initializeBackgroundSites(step) {
         closeModalSelectors: [...bgSitesState.E.preset.closeModalSelectors],
         oauthButtonSelector: `text=GitHub`,
         checkin: {
-          ...bgSitesState.E.preset.checkin,
+          ...withTaBiAiButtons(bgSitesState.E.preset.checkin),
           entry: {
             readySelector: [
               `button >> text=立即签到`,
@@ -2603,12 +2400,12 @@ export function initializeBackgroundSites(step) {
     }
     case 34: {
       bgSitesState.ie = [
-        bgSitesState.p,
+        bgSitesState.routerTemplates.agentRouter,
         bgSitesState.m,
         bgSitesState.h,
         bgSitesState.g,
         bgSitesState._,
-        bgSitesState.v,
+        bgSitesState.routerTemplates.anyRouter,
         bgSitesState.b,
         bgSitesState.x,
         bgSitesState.C,
@@ -2822,17 +2619,18 @@ export function initializeBackgroundSites(step) {
     }
     case 127: {
       Object.assign(bgSitesState.store, {
-        addSite(e) {
+        addSite(input) {
           return bgPlatformState.withAppDataLock(async () => {
-            bgCheckinState.Dt(e);
+            const site = newSiteWithDefaults(input, bgSitesState.routerTemplates);
+            bgCheckinState.Dt(site);
             let [n, i] = await Promise.all([
               bgPlatformState.t.get(bgPlatformState.r.sites, []),
               bgPlatformState.t.get(bgPlatformState.r.proxies, []),
             ]);
-            (bgProxiesState.vo(e.proxyId, bgProxiesState.go(i)),
+            (bgProxiesState.vo(site.proxyId, bgProxiesState.go(i)),
               await bgPlatformState.t.set(
                 bgPlatformState.r.sites,
-                n.concat({ ...e, id: bgPlatformState.createPrefixedId(`site`) }),
+                n.concat({ ...site, id: bgPlatformState.createPrefixedId(`site`) }),
               ));
           });
         },
@@ -2841,18 +2639,20 @@ export function initializeBackgroundSites(step) {
     }
     case 128: {
       Object.assign(bgSitesState.store, {
-        addSites(e, n, i = !1) {
+        addSites(inputs, n, i = !1) {
           return bgPlatformState.withAppDataLock(async () => {
-            e.forEach(bgCheckinState.Dt);
+            const sites = inputs.map((input) =>
+              newSiteWithDefaults(input, bgSitesState.routerTemplates),
+            );
+            sites.forEach(bgCheckinState.Dt);
             let [a, o] = await Promise.all([
                 bgPlatformState.t.get(bgPlatformState.r.sites, []),
                 bgPlatformState.t.get(bgPlatformState.r.proxies, []),
               ]),
               s = bgProxiesState.go(o),
-              c = new Set(n);
-            a.forEach((e) => c.add(e.loginUrl.trim()));
+              c = importLoginUrls(n, a);
             let l = [];
-            for (let t of e) {
+            for (let t of sites) {
               let e = t.loginUrl.trim();
               !e ||
                 (!i && c.has(e)) ||
@@ -2870,8 +2670,9 @@ export function initializeBackgroundSites(step) {
     }
     case 129: {
       Object.assign(bgSitesState.store, {
-        updateSite(e, n) {
+        updateSite(e, patch) {
           return bgPlatformState.withAppDataLock(async () => {
+            const n = siteLoginPatch(patch);
             let [i, a] = await Promise.all([
                 bgPlatformState.t.get(bgPlatformState.r.sites, []),
                 bgPlatformState.t.get(bgPlatformState.r.proxies, []),

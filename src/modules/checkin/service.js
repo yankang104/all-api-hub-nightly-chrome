@@ -7,8 +7,23 @@ import { bgSliderState } from '../slider/service.js';
 import { bgSettingsState } from '../settings/service.js';
 import { bgPlatformState } from '../../shared/background-platform.js';
 import { bgEntryState } from '../../entries/background.js';
-import { readIdentitySource } from '../../shared/account-identity.js';
+import {
+  compareAccountIdentity,
+  parseIdentityResponse,
+  readIdentitySource,
+  stableIdentitySamples,
+} from '../../shared/account-identity.js';
 import { withSiteIdentityRecipe } from '../../shared/site-login-recipes.js';
+import {
+  checkinSuccessWords,
+  checkinAlreadyWords,
+  readCheckinResponse,
+  checkinRequestHeaders,
+  directCheckinOutcome,
+  responseObject,
+  responseMessage,
+  isHtmlResponse,
+} from '../../shared/checkin-results.js';
 
 export const bgCheckinState = { store: {} };
 
@@ -563,6 +578,10 @@ function wi(e, t = bgPlatformState.formatLocalDate()) {
   return `${e}:${t}`;
 }
 
+function checkinDay(startedAt = Date.now()) {
+  return bgPlatformState.formatLocalDate(new Date(startedAt));
+}
+
 function Ki(e) {
   if (!e || typeof e != `object`) return { ...bgCheckinState.Wi };
   let t = e,
@@ -627,22 +646,6 @@ function Xi(e, t = new Date()) {
   return null;
 }
 
-function Zi(e, t, n = new Date()) {
-  let r = Ki(e);
-  if (!r.enabled || !Number.isFinite(t)) return !1;
-  let i = new Date(t);
-  if (Number.isNaN(i.getTime())) return !1;
-  let [a = 0, o = 0] = r.time.split(`:`).map(Number);
-  return (
-    i.getFullYear() === n.getFullYear() &&
-    i.getMonth() === n.getMonth() &&
-    i.getDate() === n.getDate() &&
-    i.getHours() === a &&
-    i.getMinutes() === o &&
-    r.weekdays.includes(i.getDay())
-  );
-}
-
 function Qi(e, t) {
   return `${e.getFullYear()}-${String(e.getMonth() + 1).padStart(2, `0`)}-${String(e.getDate()).padStart(2, `0`)}@${t}`;
 }
@@ -698,8 +701,23 @@ function wo(e) {
   async function o() {
     return bgPlatformState.n.get(bgCheckinState.bo, bgCheckinState.xo());
   }
-  async function s(e) {
-    await bgPlatformState.n.set(bgCheckinState.bo, e);
+  async function s(queue) {
+    const run = queue.scheduledRun;
+    if (run) {
+      const remaining = new Set(queue.pendingAccountIds);
+      const active = queue.active?.accountId;
+      if (active && !remaining.has(active) && run.pendingAccountIds.includes(active)) {
+        run.activeAccountId = active;
+        run.startedAt = queue.active.startedAt;
+      } else if (active !== run.activeAccountId) {
+        delete run.activeAccountId;
+        delete run.startedAt;
+      }
+      run.pendingAccountIds = run.pendingAccountIds.filter((accountId) => remaining.has(accountId));
+      await bgPlatformState.t.set(bgCheckinState.Vp, run);
+      if (!run.activeAccountId && !run.pendingAccountIds.length) delete queue.scheduledRun;
+    }
+    await bgPlatformState.n.set(bgCheckinState.bo, queue);
   }
   function c() {
     return (
@@ -714,24 +732,28 @@ function wo(e) {
   }
   async function l() {
     for (;;) {
-      let t = await a(async () => {
+      const active = await a(async () => {
         let e = await o();
         if (e.active || e.pendingAccountIds.length === 0) return null;
         let t = e.pendingAccountIds.shift();
         return (
           (e.active = { accountId: t, tabId: 0, startedAt: Date.now(), launching: !0 }),
           await s(e),
-          t
+          e.active
         );
       });
-      if (!t) return;
+      if (!active) return;
+      const { accountId: t, startedAt } = active;
       let n = await e
-        .launch(t, (e) =>
-          a(async () => {
-            let n = await o();
-            if (n.active?.accountId !== t) throw Error(`签到任务已被取消`);
-            ((n.active = { accountId: t, tabId: e, startedAt: Date.now() }), await s(n));
-          }),
+        .launch(
+          t,
+          (e) =>
+            a(async () => {
+              let n = await o();
+              if (n.active?.accountId !== t) throw Error(`签到任务已被取消`);
+              ((n.active = { accountId: t, tabId: e, startedAt }), await s(n));
+            }),
+          startedAt,
         )
         .catch((e) => ({ ok: !1, error: e instanceof Error ? e.message : String(e) }));
       if (n.ok && n.completedResult) {
@@ -739,15 +761,18 @@ function wo(e) {
           i = await a(async () => {
             let n = await o();
             if (n.active?.accountId !== t) return { kind: `stolen` };
-            (delete n.active, await s(n));
             try {
-              return (await e.complete?.(t, r), { kind: `done` });
+              return (await e.complete(r, startedAt), { kind: `done` });
             } catch (e) {
               return { kind: `failed`, message: e instanceof Error ? e.message : String(e) };
+            } finally {
+              delete n.active;
+              await s(n);
             }
           });
         if (i.kind === `stolen`) return;
-        i.kind === `failed` && (await e.fail(t, `签到结果落库失败：${i.message}`), e.changed());
+        if (i.kind === `failed`) await e.fail(t, `签到结果落库失败：${i.message}`, startedAt);
+        e.changed();
       } else {
         if (n.ok && n.tabId != null) {
           if (
@@ -755,13 +780,11 @@ function wo(e) {
               let e = await o();
               return (
                 e.active?.accountId === t &&
-                ((e.active = { accountId: t, tabId: n.tabId, startedAt: Date.now() }),
-                await s(e),
-                !0)
+                ((e.active = { accountId: t, tabId: n.tabId, startedAt }), await s(e), !0)
               );
             }))
           ) {
-            await e.abandon({ accountId: t, tabId: n.tabId, startedAt: Date.now() });
+            await e.abandon({ accountId: t, tabId: n.tabId, startedAt });
             return;
           }
           e.changed();
@@ -773,20 +796,31 @@ function wo(e) {
             return e.active?.accountId === t && (delete e.active, await s(e), !0);
           })
         )
-          (await e.fail(t, n.error || `无法启动签到任务`), e.changed());
+          (await e.fail(t, n.error || `无法启动签到任务`, startedAt), e.changed());
         else return;
       }
     }
   }
   return {
-    async enqueue(t) {
+    async enqueue(t, scheduledRun) {
       let n = await a(async () => {
         let e = await o(),
           n = new Set(e.pendingAccountIds);
-        e.active && n.add(e.active.accountId);
-        let r = 0;
-        for (let i of t) i && !n.has(i) && (n.add(i), e.pendingAccountIds.push(i), (r += 1));
-        return (await s(e), { queued: r, skipped: t.length - r });
+        const previousDay =
+          scheduledRun && e.active && checkinDay(e.active.startedAt) !== checkinDay();
+        if (e.active && !previousDay) n.add(e.active.accountId);
+        const added = [...new Set(t)].filter((accountId) => accountId && !n.has(accountId));
+        e.pendingAccountIds.push(...added);
+        if (scheduledRun) {
+          const previous = e.scheduledRun;
+          e.scheduledRun = { ...scheduledRun, pendingAccountIds: added };
+          if (previousDay && previous?.activeAccountId) {
+            e.scheduledRun.activeAccountId = previous.activeAccountId;
+            e.scheduledRun.startedAt = previous.startedAt;
+          }
+        }
+        await s(e);
+        return { queued: added.length, skipped: t.length - added.length };
       });
       return (e.changed(), c(), n);
     },
@@ -818,6 +852,7 @@ function wo(e) {
     },
     async recover() {
       let t = await o();
+      if (!t.active && !t.pendingAccountIds.length) await recordInterruptedSchedule();
       if (t.active && !Co(t.active) && !(await e.isAlive(t.active))) {
         let n = t.active;
         await e.abandon(n);
@@ -830,7 +865,7 @@ function wo(e) {
           let e = await o();
           (e.active?.accountId === n.accountId && delete e.active, await s(e));
         }),
-          await e.fail(n.accountId, `浏览器后台重启，原签到页面已失效`));
+          await e.fail(n.accountId, `浏览器后台重启，原签到页面已失效`, n.startedAt));
       }
       (e.changed(), await c());
     },
@@ -839,10 +874,7 @@ function wo(e) {
         let r = await o();
         return !r.active || r.active.tabId !== t
           ? !1
-          : ((r.active = { ...r.active, tabId: n, startedAt: Date.now() }),
-            await s(r),
-            e.changed(),
-            !0);
+          : ((r.active = { ...r.active, tabId: n }), await s(r), e.changed(), !0);
       });
     },
     async active() {
@@ -1079,63 +1111,8 @@ function js(e, t, n) {
       : null;
 }
 
-function Ms(e) {
-  return typeof e == `object` && e && !Array.isArray(e) ? e : null;
-}
-
-function Ns(e) {
-  let t = Ms(e.data),
-    n = e.message ?? e.msg ?? t?.message ?? t?.msg;
-  return typeof n == `string` ? n : ``;
-}
-
-function Ps(e, t) {
-  let n = e.toLowerCase(),
-    r = t.trimStart().slice(0, 512).toLowerCase();
-  return (
-    n.includes(`text/html`) ||
-    n.includes(`application/xhtml+xml`) ||
-    /^<!doctype\s+html\b/.test(r) ||
-    /^<html\b/.test(r) ||
-    /<(?:head|body|form)\b/.test(r)
-  );
-}
-
-function Fs(e, t, n, r) {
-  if (e === 401 || e === 403)
-    return { verdict: `auth-expired`, message: `登录态无效（HTTP ${e}）` };
-  if (e === 404 || e === 405)
-    return { verdict: `unsupported`, message: `站点没有这个签到接口（HTTP ${e}）` };
-  if (Ps(t, n)) return { verdict: `unsupported`, message: `接口返回 HTML 页面而非 JSON` };
-  let i = null;
-  try {
-    i = Ms(JSON.parse(n));
-  } catch {
-    i = null;
-  }
-  if (!i)
-    return e >= 400
-      ? { verdict: `unsupported`, message: `接口返回 HTTP ${e}` }
-      : bgRecordsState.Is(n, r.already)
-        ? { verdict: `claims-already`, message: `接口提示今日已签到` }
-        : bgRecordsState.Is(n, r.success)
-          ? { verdict: `claims-success`, message: `接口返回签到成功` }
-          : { verdict: `unreadable`, message: `响应不是 JSON 且无可识别文案` };
-  let a = Ms(i.data),
-    o = Ns(i);
-  return e >= 400 || i.success === !1 || a?.success === !1
-    ? bgRecordsState.Is(o, r.already)
-      ? { verdict: `claims-already`, message: o || `接口提示今日已签到` }
-      : { verdict: `claims-failure`, message: o || `接口返回失败（HTTP ${e}）` }
-    : i.already === !0 || a?.already === !0
-      ? { verdict: `claims-already`, message: o || `接口提示今日已签到` }
-      : bgRecordsState.Is(o, r.already)
-        ? { verdict: `claims-already`, message: o }
-        : i.success === !0 || a?.success === !0 || i.code === 0 || i.ret === 1
-          ? { verdict: `claims-success`, message: o || `接口返回成功标志` }
-          : bgRecordsState.Is(o, r.success)
-            ? { verdict: `claims-success`, message: o }
-            : { verdict: `unreadable`, message: o || `响应缺少可识别的成功或已签到标志` };
+function Fs(status, contentType, body, words) {
+  return readCheckinResponse(status, contentType, body, words, bgRecordsState.Is);
 }
 
 function Ws(e) {
@@ -1262,189 +1239,185 @@ function tc(e) {
   };
 }
 
-async function nc(e, t, n = bgCheckinState.qs) {
-  let r = [];
-  if (bgSitesState.oe(t))
-    return {
-      verdict: `inconclusive`,
-      message: `本站已保存签到流程，完成登录后由浏览器回放，不使用接口签到替代`,
-      steps: r,
-    };
-  if (bgSitesState.se(t))
-    return {
-      verdict: `inconclusive`,
-      message: `本站已学会「登录即签到」，由浏览器完成登录后确认，不使用接口签到替代`,
-      steps: r,
-    };
-  let i = n.now() + bgCheckinState.Hs,
-    a = bgSitesState.fr(t).family,
-    o = js(a, t.checkin?.apiUrl, t.checkin?.apiMethod);
-  if (!o)
-    return {
-      verdict: `unsupported`,
-      message: `站点类型未知且未配置签到接口地址，无法直连`,
-      steps: r,
-    };
-  if (!o.checkin.some((e) => Qs(t, e)))
-    return { verdict: `unsupported`, message: `站点没有可安全访问的同源签到接口`, steps: r };
-  let s = Js(e, t, o.auth);
-  if (s.__missingBearer)
-    return (
-      delete s.__missingBearer,
-      {
-        verdict: `auth-expired`,
-        message: `该站点需要 Bearer 令牌，但账号还没有抓取过登录态`,
-        steps: r,
-      }
-    );
-  if (Ys(e, n.now()))
-    return { verdict: `auth-expired`, message: `抓取的访问令牌已过期，需要重新登录`, steps: r };
-  r.push(`尝试 API 直连签到（${o.explicit ? `站点配置的接口` : `${a} 家族默认接口`}）`);
-  let c = bgRecordsState.Rs(n.now()),
-    l = o.checkin[0],
-    u = !!l && $s(a, t, o, l),
-    d = u && l ? await ec(n, t, l, s, c) : null;
-  if (d) {
-    if ((r.push(`已读到站点签到台账（本月 ${d.records.length} 条记录）`), !d.enabled))
-      return { verdict: `unsupported`, message: `站点已关闭签到功能`, steps: r };
-    if (d.checkedInToday) {
-      r.push(`台账显示今日已签到，无需再发签到请求`);
-      let e = await Zs(n, t, o.balance, s);
-      return (
-        e && r.push(`已采集当前额度`),
-        {
-          verdict: `already`,
-          message: `站点台账显示今日已签到`,
-          steps: r,
-          ...(e ? { balance: e } : {}),
-        }
-      );
-    }
+async function readDirectCheckinIdentity(site, client, headers) {
+  const source = pt(site);
+  const endpoint = source?.endpoint && Qs(site, source.endpoint);
+  if (!endpoint) return null;
+  const response = await Xs(client, endpoint, { method: `GET`, headers, cache: `no-store` }, 4000);
+  if (response?.status !== 200) return null;
+  let payload;
+  try {
+    payload = JSON.parse(response.body);
+  } catch {
+    return null;
   }
-  let f = await Zs(n, t, o.balance, s);
-  if (
-    (f ? r.push(`已采集签到前额度快照`) : r.push(`读不到签到前额度，本次无法用守恒差分确认结果`),
-    !d && !f)
-  )
-    return (
-      r.push(`缺少可用的只读验证通道，已在发送签到请求前停止直连`),
-      { verdict: `inconclusive`, message: `直连缺少可用的只读验证通道，改用浏览器签到`, steps: r }
-    );
-  let p = { ...s },
-    m = t.checkin?.apiBody;
-  m && o.method !== `GET` && (p[`Content-Type`] = `application/json`);
-  let h = null;
-  for (let a of o.checkin) {
-    if (n.now() > i)
-      return { verdict: `error`, message: `直连超出时间预算，改用浏览器签到`, steps: r };
-    let g = Qs(t, a);
-    if (!g) {
-      r.push(`跳过非本站签到地址 ${a}`);
-      continue;
-    }
-    let _ = await Xs(n, g, {
-      method: o.method,
-      headers: p,
-      body: o.method === `GET` ? void 0 : (m ?? void 0),
-    });
-    if (!_)
-      return (
-        r.push(`签到接口请求失败或超时`),
-        r.push(`写请求可能已到达站点，为避免重复签到不再自动重试`),
-        {
-          verdict: `write-unverified`,
-          message: `签到请求已发出但未收到可验证响应；为避免重复签到，未再自动重试`,
-          steps: r,
-        }
-      );
-    let v = Fs(_.status, _.contentType, _.body, tc(t));
-    if (
-      ((h = v), r.push(`签到接口返回 HTTP ${_.status}：${v.message}`), v.verdict === `auth-expired`)
-    )
-      return { verdict: `auth-expired`, message: v.message, steps: r };
-    if (v.verdict !== `unsupported`)
-      return v.verdict === `claims-failure`
-        ? { verdict: `inconclusive`, message: v.message, steps: r }
-        : rc(n, e, t, o, s, f, d, u && d && a === l ? () => ec(n, t, l, s, c) : null, v, r);
-  }
-  return { verdict: `unsupported`, message: h?.message ?? `站点没有可用的签到接口`, steps: r };
+  const identity = parseIdentityResponse(payload, source.responseFields);
+  return identity && { ...identity, source: `api` };
 }
 
-async function rc(e, t, n, r, i, a, o, s, c, l) {
-  await e.sleep(bgCheckinState.Us);
-  let u = s ? await s() : null,
-    d = bgRecordsState.Bs(o, u);
-  d != null && l.push(`签到台账已记入本次奖励`);
-  let f = await Zs(e, n, r.balance, i);
-  f ? l.push(`已采集签到后额度快照`) : l.push(`读不到签到后额度快照`);
-  let p = (e) => (f ? { ...e, balance: f } : e);
-  if (d != null) {
-    let e = {
-      ...bgRecordsState.xi(a ?? void 0, f ?? void 0),
-      reward: d,
-      verdict: `rewarded`,
-      ...(f ? { quotaAfter: f.quota } : {}),
-      ...(f?.symbol ? { balanceSymbol: f.symbol } : {}),
-    };
-    return p({ verdict: `confirmed`, message: c.message, steps: l, metrics: e });
-  }
-  if (c.verdict === `claims-already`) {
-    if (a && f) {
-      let e = bgRecordsState.xi(a, f);
-      return (
-        l.push(`额度差分：${e.verdict}`),
-        p({
-          verdict: e.verdict === `rewarded` ? `confirmed` : `already`,
-          message: c.message,
-          steps: l,
-          metrics: e,
-        })
-      );
+async function runDirectCheckin(
+  account,
+  site,
+  client = bgCheckinState.qs,
+  startedAt = client.now(),
+) {
+  const steps = [];
+  const result = (verdict, message) => ({ verdict, message, steps });
+  if (bgSitesState.oe(site))
+    return result(`inconclusive`, `本站已保存签到流程，完成登录后由浏览器回放，不使用接口签到替代`);
+  if (bgSitesState.se(site))
+    return result(
+      `inconclusive`,
+      `本站已学会「登录即签到」，由浏览器完成登录后确认，不使用接口签到替代`,
+    );
+  const deadline = startedAt + bgCheckinState.Hs;
+  const family = bgSitesState.fr(site).family;
+  const adapter = js(family, site.checkin?.apiUrl, site.checkin?.apiMethod);
+  if (!adapter) return result(`unsupported`, `站点类型未知且未配置签到接口地址，无法直连`);
+  const endpoints = adapter.checkin.map((path) => Qs(site, path)).filter(Boolean);
+  if (!endpoints.length) return result(`unsupported`, `站点没有可安全访问的同源签到接口`);
+  const headers = Js(account, site, adapter.auth);
+  if (headers.__missingBearer)
+    return result(`auth-expired`, `该站点需要 Bearer 令牌，但账号还没有抓取过登录态`);
+  if (Ys(account, client.now()))
+    return result(`auth-expired`, `抓取的访问令牌已过期，需要重新登录`);
+  const identityPending = result(`inconclusive`, `后台未能连续确认目标账号，交由网页核对身份`);
+  if (!account.identity?.userId) return identityPending;
+  const initialIdentity = await readDirectCheckinIdentity(site, client, headers);
+  if (
+    compareAccountIdentity(initialIdentity, account.username, account.identity.userId).match !==
+    `confirmed`
+  )
+    return identityPending;
+  const sameAccount = async () =>
+    stableIdentitySamples(initialIdentity, await readDirectCheckinIdentity(site, client, headers));
+  const readBalance = () => Zs(client, site, adapter.balance, headers);
+  const today = checkinDay(startedAt);
+  const ledgerEndpoint = endpoints[0];
+  const readLedger = () => ec(client, site, ledgerEndpoint, headers, today.slice(0, 7));
+  steps.push(
+    `尝试 API 直连签到（${adapter.explicit ? `站点配置的接口` : `${family} 家族默认接口`}）`,
+  );
+  const ledgerBefore = $s(family, site, adapter, ledgerEndpoint) ? await readLedger() : null;
+  if (ledgerBefore) {
+    steps.push(`已读到站点签到台账（本月 ${ledgerBefore.records.length} 条记录）`);
+    if (!ledgerBefore.enabled) return result(`unsupported`, `站点已关闭签到功能`);
+    if (ledgerBefore.checkedInToday) {
+      const balance = await readBalance();
+      if (!(await sameAccount())) return identityPending;
+      steps.push(`台账显示今日已签到，无需再发签到请求`);
+      if (balance) steps.push(`已采集当前额度`);
+      return { ...result(`already`, `站点台账显示今日已签到`), ...(balance ? { balance } : {}) };
     }
-    return p({ verdict: `already`, message: c.message, steps: l });
   }
-  if (u?.checkedInToday && !o?.checkedInToday) {
-    l.push(`台账已从未签到翻为已签到`);
-    let e = a && f ? bgRecordsState.xi(a, f) : null,
-      t =
-        e?.verdict === `rewarded`
-          ? e
-          : f
-            ? {
-                verdict: `unknown`,
-                quotaAfter: f.quota,
-                ...(f.symbol ? { balanceSymbol: f.symbol } : {}),
-              }
-            : null;
-    return p({
-      verdict: `confirmed`,
-      message: c.message,
-      steps: l,
-      ...(t ? { metrics: t } : {}),
+  const balanceBefore = await readBalance();
+  steps.push(
+    balanceBefore ? `已采集签到前额度快照` : `读不到签到前额度，本次无法用额度变化确认结果`,
+  );
+  if (!ledgerBefore && !balanceBefore) {
+    steps.push(`无法读取签到记录或额度，未发送签到请求`);
+    return result(`inconclusive`, `直连缺少可用的只读验证通道，改用浏览器签到`);
+  }
+  const body = adapter.method === `GET` ? undefined : (site.checkin?.apiBody ?? undefined);
+  const requestHeaders = checkinRequestHeaders(adapter.method, body, headers);
+  let unsupportedMessage;
+  for (const endpoint of endpoints) {
+    if (client.now() > deadline) return result(`error`, `直连超出时间预算，改用浏览器签到`);
+    if (!(await sameAccount())) return identityPending;
+    const reply = await Xs(client, endpoint, {
+      method: adapter.method,
+      headers: requestHeaders,
+      body,
+    });
+    const response = reply
+      ? Fs(reply.status, reply.contentType, reply.body, tc(site))
+      : { verdict: `unreadable`, message: `签到请求发出后未收到响应` };
+    steps.push(reply ? `签到接口返回 HTTP ${reply.status}：${response.message}` : response.message);
+    if (response.verdict === `auth-expired`) return result(`auth-expired`, response.message);
+    if (response.verdict === `claims-failure`) return result(`inconclusive`, response.message);
+    if (response.verdict === `unsupported`) {
+      unsupportedMessage = response.message;
+      continue;
+    }
+    await client.sleep(bgCheckinState.Us);
+    const ledgerAfter = ledgerBefore && endpoint === ledgerEndpoint ? await readLedger() : null;
+    const balanceAfter = await readBalance();
+    return resolveDirectCheckin({
+      sameAccount: await sameAccount(),
+      ledgerReward: bgRecordsState.newDailyReward(ledgerBefore, ledgerAfter, today),
+      checkedToday: ledgerAfter?.checkedInToday === true,
+      balanceBefore,
+      balanceAfter,
+      response,
+      steps,
     });
   }
-  if (!a || !f)
-    return (
-      l.push(`写请求已发出但验证证据不完整，为避免重复签到不再自动重试`),
-      p({
-        verdict: `write-unverified`,
-        message: `接口声称成功但无法取得完整额度差分；为避免重复签到，未再自动重试`,
-        steps: l,
-      })
-    );
-  let m = bgRecordsState.xi(a, f);
-  return (
-    l.push(`额度差分：${m.verdict}`),
-    m.verdict === `rewarded`
-      ? p({ verdict: `confirmed`, message: c.message, steps: l, metrics: m })
-      : (l.push(`写请求已发出但额度未增加，为避免重复签到不再自动重试`),
-        p({
-          verdict: `write-unverified`,
-          message: `接口声称成功但额度未增加；为避免重复签到，未再自动重试`,
-          steps: l,
-          metrics: m,
-        }))
-  );
+  return result(`unsupported`, unsupportedMessage);
+}
+
+function resolveDirectCheckin({
+  sameAccount,
+  ledgerReward,
+  checkedToday,
+  balanceBefore,
+  balanceAfter,
+  response,
+  steps,
+}) {
+  const balanceChange = bgRecordsState.xi(balanceBefore, balanceAfter);
+  const outcome = directCheckinOutcome({
+    sameAccount,
+    ledgerReward,
+    checkedToday,
+    balanceChange,
+    response,
+  });
+  if (outcome === `identity-unverified`)
+    return {
+      verdict: `write-unverified`,
+      message: `提交后未能核对原账号身份，未保存奖励和余额，扩展未重复提交`,
+      steps,
+    };
+  steps.push(balanceAfter ? `已采集签到后额度快照` : `读不到签到后额度快照`);
+  const result = (verdict, message, metrics) => ({
+    verdict,
+    message,
+    steps,
+    ...(balanceAfter ? { balance: balanceAfter } : {}),
+    ...(metrics ? { metrics } : {}),
+  });
+  const currentBalance = balanceAfter
+    ? {
+        verdict: `unknown`,
+        quotaAfter: balanceAfter.quota,
+        ...(balanceAfter.symbol ? { balanceSymbol: balanceAfter.symbol } : {}),
+      }
+    : undefined;
+  const comparable = balanceBefore && balanceAfter ? balanceChange : undefined;
+  switch (outcome) {
+    case `ledger-reward`:
+      steps.push(`签到台账已记入本次奖励`);
+      return result(`confirmed`, `站点已记录今日签到奖励`, {
+        ...currentBalance,
+        ...balanceChange,
+        reward: ledgerReward,
+        verdict: `rewarded`,
+      });
+    case `balance-reward`:
+      steps.push(`签到后总额度增加`);
+      return result(`confirmed`, `总额度增加，签到奖励已到账`, balanceChange);
+    case `already`:
+      return result(`already`, response.message, comparable);
+    case `checked-today`:
+      steps.push(`台账已从未签到改为已签到`);
+      return result(`confirmed`, `站点记录显示今日已签到`, currentBalance);
+    case `unverified`: {
+      const submission = response.verdict === `unreadable` ? response.message : `签到接口返回成功`;
+      const reason = comparable ? `未读到额度增加` : `无法核对签到前后的额度`;
+      steps.push(`签到请求已发出，${reason}，扩展未重复提交`);
+      return result(`write-unverified`, `${submission}，${reason}，扩展未重复提交`, comparable);
+    }
+  }
 }
 
 async function Pp(e, t = bgPlatformState.Np) {
@@ -1677,7 +1650,7 @@ function pm() {
         i = [...new Set([...(t ? [t.tabId] : []), ...n, ...r])];
       await bgProxiesState.W.recover(i);
     }
-    (await gm(), await bm());
+    (await gm(), await runScheduleInOrder(runDueCheckin));
   };
   return (
     (bgEntryState.Qp = bgEntryState.Qp.then(e, e).catch((e) => {
@@ -1715,94 +1688,119 @@ async function _m() {
     : await chrome.alarms.clear(bgCheckinState.zp).catch(() => !1);
 }
 
-function vm(e) {
-  let t = bgPlatformState.tm.then(
-    () => ym(e),
-    () => ym(e),
+let pendingScheduledCheckin = null;
+
+function runScheduleInOrder(run) {
+  const result = bgPlatformState.tm.then(run, run);
+  bgPlatformState.tm = result.then(
+    () => undefined,
+    () => undefined,
   );
-  return (
-    (bgPlatformState.tm = t.then(
-      () => void 0,
-      () => void 0,
-    )),
-    t
-  );
+  return result;
 }
 
-async function ym(e) {
+async function handleScheduleAlarm() {
+  await bgEntryState.Qp;
   try {
-    await bgEntryState.Qp;
-    let n = Ki(await bgPlatformState.t.get(bgPlatformState.r.schedule, bgCheckinState.Wi));
-    if (e == null || !Zi(n, e, new Date())) return;
-    await Sm(n, new Date(e));
-  } catch (e) {
-    console.error(`[定时签到] 执行失败`, e);
+    await runScheduleInOrder(runDueCheckin);
   } finally {
     await gm().catch((e) => console.error(`[定时签到] 重排闹钟失败`, e));
   }
 }
 
-async function bm() {
-  let e = bgPlatformState.tm.then(xm, xm);
-  return (
-    (bgPlatformState.tm = e.then(
-      () => void 0,
-      () => void 0,
-    )),
-    e
-  );
+async function retryScheduledCheckin() {
+  const pending = pendingScheduledCheckin;
+  if (!pending) return;
+  await bgEntryState.Qp;
+  return runScheduleInOrder(() => runDueCheckin(pending));
 }
 
-async function xm() {
+async function runDueCheckin(pending) {
   try {
-    let e = Ki(await bgPlatformState.t.get(bgPlatformState.r.schedule, bgCheckinState.Wi)),
-      n = $i(e, new Date());
-    if (!n) return;
-    await Sm(e, n);
+    const schedule = Ki(await bgPlatformState.t.get(bgPlatformState.r.schedule, bgCheckinState.Wi));
+    const due = $i(schedule, new Date());
+    if (pending && (pending.time !== due?.getTime() || pending.signature !== Yi(schedule))) {
+      if (pending === pendingScheduledCheckin) pendingScheduledCheckin = null;
+      return;
+    }
+    if (due) await Sm(schedule, due);
   } catch (e) {
     console.error(`[定时签到] 补跑检查失败`, e);
   }
 }
 
-async function Sm(e, i) {
-  let a = Qi(i, e.time),
-    o = await bgPlatformState.n.get(bgCheckinState.Vp, {}),
-    s = Yi(e);
-  if (o.key === a && o.signature === s) return;
-  let c = bgPlatformState.formatLocalDate(new Date()),
-    [l, u, d, f] = await Promise.all([
-      bgPlatformState.t.get(bgPlatformState.r.accounts, []),
-      bgPlatformState.t.get(bgPlatformState.r.status, {}),
-      bgPlatformState.t.get(bgPlatformState.r.sites, []),
-      bgPlatformState.t.get(bgPlatformState.r.removedBuiltinSiteIds, []),
-    ]),
-    p = new Set(f),
-    m = new Set([
-      ...d.map((e) => e.id),
-      ...bgSitesState.j.filter((e) => !p.has(e.id)).map((e) => e.id),
-    ]),
-    h = Ji(
-      e,
-      l.map((e) => e.id),
-    ),
-    g = new Set(h),
-    _ = l
-      .filter((e) => {
-        if (!m.has(e.siteId) || !g.has(e.id)) return !1;
-        let t = u[wi(e.id, c)];
-        return t !== `done` && t !== `running` && t !== `attention`;
-      })
-      .map((e) => e.id);
-  if (_.length) {
-    let e = await $m(_);
-    if (e.ok) console.info(`[定时签到] 已加入 ${e.queued ?? 0} 个账号，跳过 ${e.skipped ?? 0} 个`);
-    else {
-      console.warn(`[定时签到] 入队失败：${e.error}`);
+async function recordInterruptedSchedule() {
+  const run = await bgPlatformState.t.get(bgCheckinState.Vp, {});
+  const { activeAccountId: accountId, startedAt, ...remaining } = run;
+  if (!accountId) return;
+  await bgPlatformState.withAppDataLock(async () => {
+    const { status, results } = bgPlatformState.r;
+    const statuses = await bgPlatformState.t.get(status, {});
+    const key = wi(accountId, checkinDay(startedAt));
+    const changes = { [bgCheckinState.Vp]: remaining };
+    if (statuses[key] !== `done` && statuses[key] !== `failed`) {
+      const outcomes = await bgPlatformState.t.get(results, {});
+      statuses[key] = `failed`;
+      outcomes[accountId] = {
+        accountId,
+        ok: false,
+        scheduledCheckinInterrupted: true,
+        message: `浏览器关闭，定时签到中断，无法确认网站是否已签到。请先查看网站记录，再决定是否重试。`,
+        steps: [],
+        at: startedAt,
+      };
+      changes[status] = statuses;
+      changes[results] = outcomes;
+    }
+    await bgPlatformState.t.setMany(changes);
+  });
+}
+
+async function Sm(schedule, due) {
+  const run = { key: Qi(due, schedule.time), signature: Yi(schedule) };
+  const previous = await bgPlatformState.t.get(bgCheckinState.Vp, {});
+  const resuming = previous.key === run.key && previous.signature === run.signature;
+  if (
+    resuming &&
+    (!previous.pendingAccountIds?.length || (await bgCheckinState.Z.snapshot()).scheduledRun)
+  )
+    return;
+  const day = bgPlatformState.formatLocalDate(due);
+  const [accounts, statuses, results, sites, removedBuiltinSiteIds] = await Promise.all([
+    bgPlatformState.t.get(bgPlatformState.r.accounts, []),
+    bgPlatformState.t.get(bgPlatformState.r.status, {}),
+    bgPlatformState.t.get(bgPlatformState.r.results, {}),
+    bgPlatformState.t.get(bgPlatformState.r.sites, []),
+    bgPlatformState.t.get(bgPlatformState.r.removedBuiltinSiteIds, []),
+  ]);
+  const removed = new Set(removedBuiltinSiteIds);
+  const siteIds = new Set([
+    ...sites.map((site) => site.id),
+    ...bgSitesState.j.filter((site) => !removed.has(site.id)).map((site) => site.id),
+  ]);
+  const eligible = accounts
+    .filter((account) => siteIds.has(account.siteId))
+    .map((account) => account.id);
+  const eligibleIds = new Set(eligible);
+  const selected = resuming ? previous.pendingAccountIds : Ji(schedule, eligible);
+  const ids = selected.filter((id) => {
+    const status = statuses[wi(id, day)];
+    if (status === `failed` && results[id]?.scheduledCheckinInterrupted) return false;
+    return (
+      eligibleIds.has(id) && status !== `done` && status !== `running` && status !== `attention`
+    );
+  });
+  if (ids.length) {
+    const result = await $m(ids, run);
+    if (!result.ok) {
+      pendingScheduledCheckin = { time: due.getTime(), signature: run.signature };
+      console.warn(`[定时签到] 入队失败：${result.error}`);
       return;
     }
+    console.info(`[定时签到] 已加入 ${result.queued} 个账号，跳过 ${result.skipped} 个`);
     bgPlatformState.notifyStatusChanged();
-  }
-  await bgPlatformState.n.set(bgCheckinState.Vp, { key: a, signature: s });
+  } else await bgPlatformState.t.set(bgCheckinState.Vp, run);
+  pendingScheduledCheckin = null;
 }
 
 function Cm(e, t) {
@@ -1814,6 +1812,7 @@ function Cm(e, t) {
     : {
         tabId: e.tabId,
         runId: e.runId,
+        unattended: e.unattended,
         accountId: e.accountId,
         siteId: e.siteId,
         username: ``,
@@ -1949,7 +1948,7 @@ async function Qm(e, n) {
     }));
 }
 
-async function $m(e) {
+async function $m(e, scheduledRun) {
   return bgPlatformState.X(async () => {
     let { accounts: t, userSites: n, removedBuiltinSiteIds: r } = await bgEntryState.store.load(),
       i = new Set(r),
@@ -1964,7 +1963,7 @@ async function $m(e) {
       let e = await bgProxiesState.jm(`queue`);
       if (e) return { ok: !1, error: e };
     }
-    let c = await bgCheckinState.Z.enqueue(s);
+    let c = await bgCheckinState.Z.enqueue(s, scheduledRun);
     return { ok: !0, queued: c.queued, skipped: e.length - c.queued };
   });
 }
@@ -1990,10 +1989,12 @@ async function eh(accountIds) {
       await Pp(tabId).catch(() => {}));
   let canceledQueueTaskCount = await bgCheckinState.Z.cancel(uniqueAccountIds),
     clearedInFlightTaskCount = 0;
-  for (let accountId of uniqueAccountIds)
-    (await bgCheckinState.V.clearInFlight(accountId)) && (clearedInFlightTaskCount += 1);
-  let storedTaskAccountCount = new Set(storedSessionTasks.map((storedTask) => storedTask.accountId))
-    .size;
+  const starts = new Map(storedSessionTasks.map((task) => [task.accountId, task.startedAt]));
+  const storedTaskAccountCount = starts.size;
+  if (activeTask) starts.set(activeTask.accountId, activeTask.startedAt);
+  for (const accountId of uniqueAccountIds)
+    if (await bgCheckinState.V.clearInFlight(accountId, starts.get(accountId)))
+      clearedInFlightTaskCount += 1;
   return Math.max(canceledQueueTaskCount, clearedInFlightTaskCount, storedTaskAccountCount);
 }
 
@@ -2122,7 +2123,7 @@ async function kh(e, t) {
       await new Promise((e) => setTimeout(e, 100));
       let t = await chrome.tabs.get(e).catch(() => null);
       if (!t) throw Error(`任务标签页已关闭`);
-      let n = t.url ?? t.pendingUrl ?? ``;
+      let n = t.pendingUrl ?? t.url ?? ``;
       if (
         (i && n && new URL(n).origin === i) ||
         (n && n !== `about:blank` && !n.startsWith(`chrome://`))
@@ -2134,7 +2135,7 @@ async function kh(e, t) {
   throw Error(bgProxiesState.Ee(n, await bgProxiesState.we().catch(() => null)));
 }
 
-async function Ah(e, n) {
+async function Ah(e, n, startedAt = Date.now()) {
   let i = await bgPlatformState.t.get(bgPlatformState.r.accounts, []),
     a = i.find((t) => t.id === e);
   if (!a) return { ok: !1, error: `账号不存在` };
@@ -2212,10 +2213,19 @@ async function Ah(e, n) {
         error: `${e === `scan` ? `本机端口扫描` : `代理测活`}正在使用网络配置，请完成后再开始签到`,
       };
   }
-  if (f.loginMethod !== `manual` && !bgSitesState.ce(d) && !S && !v && g.length === 1) {
+  if (
+    [`auto`, `api`].includes(f.checkinMethod) &&
+    f.loginMethod !== `manual` &&
+    !bgSitesState.ce(d) &&
+    _?.userId &&
+    pt(d)?.endpoint &&
+    !S &&
+    !v &&
+    g.length === 1
+  ) {
     let e = await bgPlatformState.t.get(bgPlatformState.r.headlessStats, {});
     if (sa(e, d.id, Date.now())) {
-      let n = await nc(a, b),
+      let n = await runDirectCheckin(a, b, bgCheckinState.qs, startedAt),
         i = ca(e, d.id, Ks(n.verdict), Date.now());
       if ((await bgPlatformState.t.set(bgPlatformState.r.headlessStats, i), Ws(n.verdict)))
         return (
@@ -2249,13 +2259,13 @@ async function Ah(e, n) {
   }
   let C = await chrome.tabs.create({ url: `about:blank`, active: !0 }).catch(() => null);
   if (!C || C.id == null) return { ok: !1, error: `无法创建标签页` };
-  let w = Date.now(),
-    T = a.githubUsername?.trim(),
-    E = bgRecordsState.ki(h, w),
+  let T = a.githubUsername?.trim(),
+    E = bgRecordsState.ki(h, startedAt),
     loginEntry = sanitizeLoginEntry(a.loginEntry),
     D = {
       tabId: C.id,
       runId: bgPlatformState.createPrefixedId(`run`),
+      unattended: true,
       accountId: a.id,
       siteId: d.id,
       username: a.username,
@@ -2295,7 +2305,7 @@ async function Ah(e, n) {
           .filter((e) => e.id !== a.id && e.identity?.userId)
           .map((e) => [e.identity.userId, e.label || e.username]),
       ),
-      createdAt: w,
+      createdAt: startedAt,
       stage: `login`,
       ...(E ? { context: { loginCheckinBalanceBefore: E } } : {}),
       steps: [
@@ -2309,7 +2319,9 @@ async function Ah(e, n) {
               return `已启用扩展代理「${S.name}」(${e.scheme}://${e.host}:${e.port}${t})，来自${n}配置`;
             })()
           : `使用 Chrome/系统网络设置（扩展未覆盖代理）`,
-        ...(f.checkinMethod === `none` ? [E ? bgRecordsState.Pi : bgRecordsState.Vi(h, w)] : []),
+        ...(f.checkinMethod === `none`
+          ? [E ? bgRecordsState.Pi : bgRecordsState.Vi(h, startedAt)]
+          : []),
         ...(v
           ? [
               `检测到旧数据冲突：站点用户 ID ${a.identity.userId} 也绑定给账号 ${v.label || v.username}，已禁用 API 直连并改为页面重新核对`,
@@ -2354,37 +2366,50 @@ async function jh(e, t = !1) {
   await bgProxiesState.W.release(e);
 }
 
-async function Mh(e) {
-  return bgPlatformState.rm(async () => {
-    let t = await bgCheckinState.Z.active();
-    if (
-      e.requireActive &&
-      (!t || t.tabId !== e.tabId || (e.accountId && t.accountId !== e.accountId))
-    )
-      return !1;
-    let n = await bgCheckinState.V.take(e.tabId, e.runId, e.accountId);
-    if (!n) return !1;
-    try {
-      e.result
-        ? await bgCheckinState.V.complete(e.result)
-        : e.keepAttention
-          ? await bgCheckinState.V.closedTab(
-              n.accountId,
-              e.failure ?? `签到任务已中断`,
-              n.steps ?? [],
-            )
-          : await bgCheckinState.V.fail(n.accountId, e.failure ?? `签到任务已中断`, n.steps ?? []);
-    } catch (t) {
-      throw (await bgCheckinState.V.put(e.tabId, n).catch(() => {}), t);
+function Mh(options) {
+  return bgPlatformState.rm(() => finishCheckinWhileLocked(options));
+}
+
+async function finishCheckinWhileLocked(options) {
+  const { tabId, runId, accountId, result, failure = `签到任务已中断` } = options;
+  if (options.requireActive) {
+    const active = await bgCheckinState.Z.active();
+    if (!active || active.tabId !== tabId || (accountId && active.accountId !== accountId))
+      return false;
+  }
+  const task = await bgCheckinState.V.take(tabId, runId, accountId);
+  if (!task) return false;
+  try {
+    if (result) await bgCheckinState.V.complete(result, task.createdAt);
+    else if (options.keepAttention) {
+      await bgCheckinState.V.closedTab(task.accountId, failure, task.steps, task.createdAt);
+    } else {
+      await bgCheckinState.V.fail(task.accountId, failure, task.steps, task.createdAt);
     }
-    return (
-      e.closeTab && (await Jm(e.tabId)),
-      await qm(`释放代理`, () => jh(e.tabId)),
-      await qm(`推进签到队列`, () => bgCheckinState.Z.finish(e.tabId)),
-      bgPlatformState.notifyStatusChanged(),
-      !0
-    );
+  } catch (error) {
+    await bgCheckinState.V.put(tabId, task).catch(() => {});
+    throw error;
+  }
+  if (options.closeTab) await Jm(tabId);
+  await qm(`释放代理`, () => jh(tabId));
+  await qm(`推进签到队列`, () => bgCheckinState.Z.finish(tabId));
+  bgPlatformState.notifyStatusChanged();
+  return true;
+}
+
+async function endUnattendedCheckinWhileLocked(task, report) {
+  const { tabId, accountId } = task;
+  const completed = await finishCheckinWhileLocked({
+    tabId,
+    accountId,
+    runId: report.runId,
+    requireActive: true,
+    closeTab: true,
+    result: { accountId, ok: false, message: report.message, steps: report.steps },
   });
+  return completed
+    ? { ok: true, feature: { unattendedEnded: true } }
+    : { ok: false, error: `任务已结束` };
 }
 
 async function Nh(e, t) {
@@ -2420,7 +2445,7 @@ async function Ph() {
     });
   !e ||
     Date.now() - e.startedAt <= bgCheckinState.Hp ||
-    ((await bgCheckinState.V.statusOf(e.accountId)) === `attention`
+    ((await bgCheckinState.V.statusOf(e.accountId, e.startedAt)) === `attention`
       ? (await jh(e.tabId).catch(() => {}),
         await bgCheckinState.Z.finish(e.tabId),
         bgPlatformState.notifyStatusChanged())
@@ -2436,10 +2461,15 @@ async function Ph() {
           let t = await bgCheckinState.Z.active();
           if (!t || t.accountId !== e.accountId || t.tabId !== e.tabId) return;
           t.tabId > 0 && (await Pp(t.tabId).catch(() => {}), await jh(t.tabId));
-          let n = await bgCheckinState.V.statusOf(t.accountId);
+          let n = await bgCheckinState.V.statusOf(t.accountId, t.startedAt);
           (n !== `done` &&
             n !== `failed` &&
-            (await bgCheckinState.V.fail(t.accountId, `签到任务状态丢失，后台已安全结束`)),
+            (await bgCheckinState.V.fail(
+              t.accountId,
+              `签到任务状态丢失，后台已安全结束`,
+              [],
+              t.startedAt,
+            )),
             await bgCheckinState.Z.finish(t.tabId),
             bgPlatformState.notifyStatusChanged());
         })));
@@ -2511,7 +2541,6 @@ Object.assign(bgCheckinState, {
   Ji,
   Yi,
   Xi,
-  Zi,
   Qi,
   $i,
   sa,
@@ -2538,9 +2567,9 @@ Object.assign(bgCheckinState, {
   xs,
   Ss,
   js,
-  Ms,
-  Ns,
-  Ps,
+  Ms: responseObject,
+  Ns: responseMessage,
+  Ps: isHtmlResponse,
   Fs,
   Ws,
   Gs,
@@ -2553,8 +2582,8 @@ Object.assign(bgCheckinState, {
   $s,
   ec,
   tc,
-  nc,
-  rc,
+  nc: runDirectCheckin,
+  resolveDirectCheckin,
   Pp,
   Fp,
   Ip,
@@ -2573,10 +2602,9 @@ Object.assign(bgCheckinState, {
   hm,
   gm,
   _m,
-  vm,
-  ym,
-  bm,
-  xm,
+  handleScheduleAlarm,
+  retryScheduledCheckin,
+  runDueCheckin,
   Sm,
   Cm,
   wm,
@@ -2647,7 +2675,8 @@ export async function handleCheckinMessage(e, i) {
           r = Cm(t, n);
         return r
           ? { ok: !0, task: r }
-          : (t.stage === `verify-oauth` &&
+          : (!t.unattended &&
+              t.stage === `verify-oauth` &&
               !vt(n) &&
               (await bgCheckinState.V.markAttention(
                 e,
@@ -2831,11 +2860,12 @@ export async function handleCheckinMessage(e, i) {
     case `NEEDS_USER`: {
       let t = i.tab?.id;
       if (t == null) return { ok: !1, error: `缺少任务标签页` };
-      let n = (await bgCheckinState.V.get(t))?.runId
-        ? t
-        : yt(i.url ?? i.tab?.url)
-          ? ((await bgCheckinState.Z.active())?.tabId ?? t)
-          : t;
+      let task = await bgCheckinState.V.get(t);
+      if (!task?.runId && yt(i.url ?? i.tab?.url)) task = await Tm(t, i.tab?.openerTabId);
+      if (!task?.runId || task.runId !== e.runId) return { ok: false, error: `任务已结束` };
+      if (task.unattended)
+        return bgPlatformState.rm(() => endUnattendedCheckinWhileLocked(task, e));
+      const n = task.tabId;
       return (
         ht(i.url ?? i.tab?.url) &&
           (await bgCheckinState.V.setGithubCredentialsSubmitted(n, e.runId, !1)),
@@ -2868,6 +2898,7 @@ export async function handleCheckinMessage(e, i) {
           return { ok: !1, error: `页面登录任务已结束或不再持有当前执行队列` };
         if (typeof e.message !== `string` || !Array.isArray(e.steps))
           return { ok: !1, error: `页面登录等待提示格式无效` };
+        if (task.unattended) return endUnattendedCheckinWhileLocked(task, e);
         const deadline =
           task.manualLoginWaitUntil ??
           Math.min(Date.now() + 3e5, active.startedAt + bgCheckinState.Hp);
@@ -2891,15 +2922,12 @@ export async function handleCheckinMessage(e, i) {
       if (t == null) return { ok: !1, error: `缺少任务标签页` };
       let n = await bgCheckinState.V.get(t),
         r =
-          e.result.ok && (n?.siteAccountCount ?? 0) > 1 && !n?.identityConfirmed
+          e.result.ok && (n?.unattended || n?.siteAccountCount > 1) && !n.identityConfirmed
             ? {
                 accountId: n?.accountId ?? e.result.accountId,
                 ok: !1,
                 message: `本轮未确认当前页面属于该账号，已拒绝记录签到成功和增加量`,
-                steps: [
-                  ...(e.result.steps ?? []),
-                  `最终身份闸门未通过：多账号站点必须先确认页面账号，结果已改记为失败`,
-                ],
+                steps: [...(e.result.steps ?? []), `尚未确认页面账号，已将本次签到记为失败`],
               }
             : e.result,
         a = await Mh({
@@ -3194,13 +3222,13 @@ export function initializeBackgroundCheckin(step) {
     }
     case 153: {
       Object.assign(bgCheckinState.store, {
-        setStatusAndResult(e, n) {
+        setStatusAndResult(e, n, startedAt) {
           return bgPlatformState.withAppDataLock(async () => {
             let [i, a] = await Promise.all([
               bgPlatformState.t.get(bgPlatformState.r.status, {}),
               bgPlatformState.t.get(bgPlatformState.r.results, {}),
             ]);
-            ((i[wi(n.accountId)] = e),
+            ((i[wi(n.accountId, checkinDay(startedAt))] = e),
               (a[n.accountId] = { ...n, at: Date.now() }),
               await bgPlatformState.t.setMany({
                 [bgPlatformState.r.status]: i,
@@ -3213,8 +3241,8 @@ export function initializeBackgroundCheckin(step) {
     }
     case 154: {
       Object.assign(bgCheckinState.store, {
-        setOutcome(e) {
-          return this.setStatusAndResult(e.ok ? `done` : `failed`, e);
+        setOutcome(e, startedAt) {
+          return this.setStatusAndResult(e.ok ? `done` : `failed`, e, startedAt);
         },
       });
       break;
@@ -3280,7 +3308,10 @@ export function initializeBackgroundCheckin(step) {
         start(e, t) {
           return B(async () => {
             (await bgPlatformState.n.set(bgCheckinState.i(e), t),
-              await bgCheckinState.store.setStatus(wi(t.accountId), `running`));
+              await bgCheckinState.store.setStatus(
+                wi(t.accountId, checkinDay(t.createdAt)),
+                `running`,
+              ));
           });
         },
         remove(e) {
@@ -3315,7 +3346,10 @@ export function initializeBackgroundCheckin(step) {
                   (s.githubCredentialsSubmitted = !1)),
                 r !== `relogin` && (s.githubCredentialsSubmitted = !1)),
               await bgPlatformState.n.set(bgCheckinState.i(e), s),
-              await bgCheckinState.store.setStatusUnlessTerminal(wi(o.accountId), `running`),
+              await bgCheckinState.store.setStatusUnlessTerminal(
+                wi(o.accountId, checkinDay(o.createdAt)),
+                `running`,
+              ),
               s
             );
           });
@@ -3438,7 +3472,11 @@ export function initializeBackgroundCheckin(step) {
             let r = await bgPlatformState.n.get(bgCheckinState.i(e), null);
             return !r || r.runId !== t
               ? !1
-              : bgCheckinState.store.setStatusIfExpected(wi(r.accountId), `attention`, `running`);
+              : bgCheckinState.store.setStatusIfExpected(
+                  wi(r.accountId, checkinDay(r.createdAt)),
+                  `attention`,
+                  `running`,
+                );
           });
         },
         markAttention(e, t, r, a) {
@@ -3448,12 +3486,16 @@ export function initializeBackgroundCheckin(step) {
             let s = { ...o, steps: a };
             return (
               await bgPlatformState.n.set(bgCheckinState.i(e), s),
-              await bgCheckinState.store.setStatusAndResult(`attention`, {
-                accountId: o.accountId,
-                ok: !1,
-                message: r,
-                steps: a,
-              }),
+              await bgCheckinState.store.setStatusAndResult(
+                `attention`,
+                {
+                  accountId: o.accountId,
+                  ok: !1,
+                  message: r,
+                  steps: a,
+                },
+                o.createdAt,
+              ),
               s
             );
           });
@@ -3464,30 +3506,36 @@ export function initializeBackgroundCheckin(step) {
         async markDone(e) {
           await bgCheckinState.store.markDone(e);
         },
-        async clearInFlight(e) {
-          return bgCheckinState.store.clearInFlightStatus(wi(e));
+        async clearInFlight(e, startedAt) {
+          return bgCheckinState.store.clearInFlightStatus(wi(e, checkinDay(startedAt)));
         },
-        async statusOf(e) {
-          return bgCheckinState.store.getStatus(wi(e));
+        async statusOf(e, startedAt) {
+          return bgCheckinState.store.getStatus(wi(e, checkinDay(startedAt)));
         },
-        complete(e) {
-          return B(() => bgCheckinState.store.setOutcome(e));
+        complete(e, startedAt) {
+          return B(() => bgCheckinState.store.setOutcome(e, startedAt));
         },
-        fail(e, t, n = []) {
+        fail(e, t, n = [], startedAt) {
           return B(() =>
-            bgCheckinState.store.setOutcome({ accountId: e, ok: !1, message: t, steps: n }),
+            bgCheckinState.store.setOutcome(
+              { accountId: e, ok: !1, message: t, steps: n },
+              startedAt,
+            ),
           );
         },
-        closedTab(e, t, n = []) {
+        closedTab(e, t, n = [], startedAt) {
           return B(
             async () =>
-              (await bgCheckinState.store.getStatus(wi(e))) === `attention` ||
-              (await bgCheckinState.store.setOutcome({
-                accountId: e,
-                ok: !1,
-                message: t,
-                steps: n,
-              }),
+              (await this.statusOf(e, startedAt)) === `attention` ||
+              (await bgCheckinState.store.setOutcome(
+                {
+                  accountId: e,
+                  ok: !1,
+                  message: t,
+                  steps: n,
+                },
+                startedAt,
+              ),
               !1),
           );
         },
@@ -3690,28 +3738,11 @@ export function initializeBackgroundCheckin(step) {
       break;
     }
     case 181: {
-      bgCheckinState.Cs = [
-        `签到成功`,
-        `打卡成功`,
-        `领取成功`,
-        `奖励到账`,
-        `已生效`,
-        `check-in success`,
-        `checked in successfully`,
-      ];
+      bgCheckinState.Cs = checkinSuccessWords;
       break;
     }
     case 182: {
-      bgCheckinState.ws = [
-        `已签到`,
-        `已经签到`,
-        `今日已`,
-        `重复签到`,
-        `already checked`,
-        `already signed`,
-        `已打卡`,
-        `已领取`,
-      ];
+      bgCheckinState.ws = checkinAlreadyWords;
       break;
     }
     case 183: {
@@ -3814,12 +3845,12 @@ export function initializeBackgroundCheckin(step) {
     case 311: {
       bgCheckinState.Z = wo({
         launch: Ah,
-        async fail(e, t) {
-          let n = await bgCheckinState.V.statusOf(e);
-          n !== `done` && n !== `failed` && (await bgCheckinState.V.fail(e, t));
+        async fail(e, t, startedAt) {
+          let n = await bgCheckinState.V.statusOf(e, startedAt);
+          n !== `done` && n !== `failed` && (await bgCheckinState.V.fail(e, t, [], startedAt));
         },
-        async complete(e, t) {
-          (await bgCheckinState.V.complete(t), bgPlatformState.notifyStatusChanged());
+        complete(result, startedAt) {
+          return bgCheckinState.V.complete(result, startedAt);
         },
         async isAlive(e) {
           if (e.tabId <= 0) return !1;

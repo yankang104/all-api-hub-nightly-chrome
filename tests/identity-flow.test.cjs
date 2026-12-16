@@ -32,6 +32,8 @@ function readScript(base, relativePath) {
         ),
         path.join(root, 'src', 'shared', 'account-identity.js'),
         path.join(root, 'src', 'shared', 'login-state.js'),
+        path.join(root, 'src', 'shared', 'checkin-results.js'),
+        path.join(root, 'output', 'rust', 'checkin-rules.js'),
         ...(kind === 'background' ? [path.join(root, 'src', 'entries', 'background.js')] : []),
       ].filter((filename) => fs.existsSync(filename));
   const functions = new Map();
@@ -55,6 +57,9 @@ function readScript(base, relativePath) {
   return {
     functions(...names) {
       const sharedIdentityFunctions = [
+        'checkinRules',
+        'compareBalances',
+        'loginCheckinConfirmed',
         'readIdentitySource',
         'readIdentityFieldRules',
         'parseVisibleUserIdLabel',
@@ -189,10 +194,21 @@ for (const base of ['', 'output/chrome-mv3']) {
       detail: '页面显示登录表单',
     },
     loginStates,
+    pageSnapshot,
     postLoginConfirmed = true,
     identityConfirmed = false,
+    pageAccountMatch,
+    checkinMethod,
+    pageResult = 'already',
+    unattended = false,
+    verification,
+    balanceBefore,
+    balanceAfter = null,
+    invokeCheckinHooks = false,
+    checkinResult,
     workflowPhases = [],
     checkpointLoginForm = false,
+    onIdentityPage = workflow,
     profileEntry = false,
     readIdentity,
     resolveLoginState,
@@ -208,12 +224,15 @@ for (const base of ['', 'output/chrome-mv3']) {
       identityReads: 0,
       identityTokens: [],
       balanceReads: 0,
+      savedBalances: [],
       githubLogouts: 0,
       loginReads: 0,
       oauthClicks: 0,
       credentialFills: 0,
       noticeChecks: [],
+      verificationReads: 0,
       checkpoints: [],
+      stages: [],
       entryCalls: 0,
       operationOrder: [],
     };
@@ -232,6 +251,10 @@ for (const base of ['', 'output/chrome-mv3']) {
         return now;
       }
     };
+    function verificationStep(phase) {
+      actions.verificationReads += 1;
+      return verification?.(actions, phase) ?? { resolved: true, detected: false };
+    }
     const emptyStorage = { length: 0, key() {}, removeItem() {} };
     const context = vm.createContext({
       URL,
@@ -252,10 +275,12 @@ for (const base of ['', 'output/chrome-mv3']) {
       rh: '个人资料身份已核验:',
       ih: '本轮已全新登录:',
       nh: 12000,
+      ad: 6000,
+      od: 400,
       $: 300000,
       p: (site) => site.checkin?.method === 'workflow',
       rf: () => workflow,
-      cf: () => workflow,
+      cf: () => onIdentityPage,
       sf: () => (workflow ? 'https://skybaby.us.ci/profile' : null),
       of: () => true,
       lh: () => false,
@@ -264,7 +289,8 @@ for (const base of ['', 'output/chrome-mv3']) {
       An: () => stage === 'relogin',
       ir: () => true,
       W: (site, url) => new URL(url).origin === new URL(site.loginUrl).origin,
-      Gi: () => null,
+      Gi: () => pageAccountMatch,
+      Uu: () => ({ kind: pageResult }),
       Dr: () => 'https://skybaby.us.ci',
       xr: (site, log, options) => {
         options.onResult(latestLoginState);
@@ -280,12 +306,17 @@ for (const base of ['', 'output/chrome-mv3']) {
         actions.loginReads += 1;
         return latestLoginState;
       },
-      readLoginSnapshot: () => ({
-        sameOrigin: true,
-        loginForm: latestLoginState.reason === 'login_form_visible',
-        loginEntry: latestLoginState.reason === 'login_entry_visible',
-        logoutControl: latestLoginState.status === 'authenticated',
-      }),
+      readLoginSnapshot: () => {
+        if (pageSnapshot) return { sameOrigin: true, ...pageSnapshot(actions) };
+        if (['checkin', 'checkin-reward', 'checkin-result'].includes(stage) && !checkpointLoginForm)
+          return { sameOrigin: true, logoutControl: true };
+        return {
+          sameOrigin: true,
+          loginForm: latestLoginState.reason === 'login_form_visible',
+          loginEntry: latestLoginState.reason === 'login_entry_visible',
+          logoutControl: latestLoginState.status === 'authenticated',
+        };
+      },
       rr: () => pathname !== '/login',
       mr: async () => {},
       vr: async () => {
@@ -302,7 +333,7 @@ for (const base of ['', 'output/chrome-mv3']) {
       ea: () => true,
       za: async () => {
         actions.balanceReads += 1;
-        return null;
+        return balanceAfter;
       },
       qi: async (site, token, options) => {
         actions.identityReads += 1;
@@ -325,9 +356,9 @@ for (const base of ['', 'output/chrome-mv3']) {
       di: () => {},
       Wp: () => null,
       nr: () => null,
-      Lu: async () => ({ resolved: true, detected: false }),
-      zu: async () => ({ resolved: true, detected: false }),
-      Vp: async () => ({ resolved: true, detected: false }),
+      Lu: async () => verificationStep('page'),
+      zu: async () => verificationStep('before'),
+      Vp: async () => verificationStep('after'),
       qm: '恢复登录:',
       Jm: 2,
       Nf: async (site, log, callbacks) => {
@@ -336,13 +367,22 @@ for (const base of ['', 'output/chrome-mv3']) {
           context.ir = () => false;
         }
         for (const phase of workflowPhases) {
+          if (phase === 'submitted') {
+            await callbacks.beforeCheckinSubmit();
+            actions.checkins += 1;
+            await callbacks.afterCheckinClick({ checkinAction: true });
+            continue;
+          }
           const checkpoint = await callbacks.workflowCheckpoint({ phase, step: { type: 'click' } });
           actions.checkpoints.push(plain(checkpoint));
           if (checkpoint) return checkpoint;
         }
+        if (invokeCheckinHooks) await callbacks.beforeCheckinClick();
         actions.checkins += 1;
         actions.operationOrder.push('checkin');
-        return { status: 'already', message: '已确认签到' };
+        if (invokeCheckinHooks) await callbacks.afterCheckinClick();
+        if (balanceAfter) await callbacks.saveBalance(balanceAfter);
+        return checkinResult ?? { status: 'already', message: '已确认签到' };
       },
     });
     vm.runInContext(
@@ -351,6 +391,8 @@ for (const base of ['', 'output/chrome-mv3']) {
     );
     const task = {
       accountId: 'account-3914',
+      unattended,
+      context: { balanceBefore },
       username,
       password: 'test-only',
       apiToken: loginMethod === 'token' ? 'test-only-token' : undefined,
@@ -384,7 +426,7 @@ for (const base of ['', 'output/chrome-mv3']) {
           : {}),
         ...(identitySource ? { identitySource } : {}),
         checkin: {
-          method: profileEntry ? 'button' : workflow ? 'workflow' : 'none',
+          method: checkinMethod ?? (profileEntry ? 'button' : workflow ? 'workflow' : 'none'),
           ...(profileEntry
             ? { entry: { readySelector: '#profile', steps: [{ selector: '#avatar' }] } }
             : {}),
@@ -395,6 +437,9 @@ for (const base of ['', 'output/chrome-mv3']) {
       },
     };
     const result = await context.hh(task, {
+      async saveBalance(snapshot) {
+        actions.savedBalances.push(plain(snapshot));
+      },
       async clearSiteCookies() {
         actions.clears += 1;
         return cookies ?? { matched: 2, removed: 2, failed: 0 };
@@ -425,7 +470,9 @@ for (const base of ['', 'output/chrome-mv3']) {
             },
           }
         : {}),
-      async markStage() {},
+      async markStage(stage) {
+        actions.stages.push(stage);
+      },
     });
     if (identitySaveOk) assert.ok(!result?.message?.startsWith('异常:'), result?.message);
     assert.equal(task.accountIdentityUserId, boundId);
@@ -907,6 +954,428 @@ for (const base of ['', 'output/chrome-mv3']) {
     assert.deepEqual(actions.navigations, [{ url: 'https://skybaby.us.ci/login', stage: 'login' }]);
     assert.deepEqual(actions.identities, []);
     assert.deepEqual(actions.handoffs, []);
+  });
+
+  test(`${label}: a name mentioned in ordinary page text cannot confirm the selected account`, async () => {
+    const { actions } = await replay({
+      username: 'alice',
+      boundId: null,
+      boundUsername: 'alice',
+      samples: [null],
+      pageAccountMatch: { matched: 'alice', masked: false },
+      workflow: false,
+      stage: 'checkin',
+    });
+    assert.equal(actions.checkins, 0);
+    assert.equal(actions.confirms, 0);
+  });
+
+  test(`${label}: Agent Router keeps a successful second login separate from its reward amount`, async () => {
+    for (const pageResult of ['unknown', 'already', 'success']) {
+      const { result, actions } = await replay({
+        stage: 'relogin-verify',
+        checkinMethod: 'relogin',
+        workflow: false,
+        samples: [{ userId: '304', source: 'visible', evidence: 'profile-card' }],
+        pageResult,
+      });
+      assert.equal(actions.confirms, 1);
+      assert.equal(result?.ok, true, result?.message);
+      if (pageResult === 'unknown') assert.equal(result.metrics.verdict, 'unknown');
+    }
+  });
+
+  test(`${label}: Agent Router distinguishes a reward from normal balance use`, async () => {
+    for (const [quota, usedQuota, expected] of [
+      [90, 10, false],
+      [100, 0, false],
+      [102, 10, true],
+    ]) {
+      const { result } = await replay({
+        stage: 'relogin-verify',
+        workflow: false,
+        checkinMethod: 'relogin',
+        pageResult: 'unknown',
+        balanceBefore: { quota: 100, usedQuota: 0 },
+        balanceAfter: { quota, usedQuota },
+      });
+      assert.equal(result.ok, true, result.message);
+      assert.equal(result.metrics.verdict === 'rewarded', expected, result.message);
+    }
+  });
+
+  test(`${label}: unattended login does not open an interactive method or wait for a prompt`, async () => {
+    for (const loginMethod of ['manual', 'passkey']) {
+      for (const stage of ['login', 'relogin']) {
+        const { actions, result } = await replay({ unattended: true, loginMethod, stage });
+        assert.equal(result?.ok, false);
+        assert.match(result.message, /本人/);
+        assert.equal(actions.oauthClicks, 0);
+        assert.equal(actions.checkins, 0);
+        assert.deepEqual(actions.handoffs, []);
+      }
+    }
+  });
+
+  test(`${label}: unattended manual accounts can use a verified existing login`, async () => {
+    const { actions, result } = await replay({
+      unattended: true,
+      loginMethod: 'manual',
+      stage: 'login',
+      workflow: false,
+      loginState: { status: 'authenticated', reason: 'stable_api_identity', detail: '已登录' },
+      samples: [{ userId: '304', source: 'api' }],
+    });
+    assert.equal(result?.ok, true, result?.message);
+    assert.equal(actions.checkins, 1);
+    assert.equal(actions.confirms, 1);
+  });
+
+  for (const loginMethod of ['manual', 'passkey']) {
+    test(`${label}: unattended ${loginMethod} keeps another user's login intact`, async () => {
+      for (const workflow of [false, true]) {
+        const other = { userId: '303', source: 'api' };
+        const { actions, result } = await replay({
+          unattended: true,
+          loginMethod,
+          stage: 'login',
+          workflow,
+          loginState: {
+            status: 'authenticated',
+            reason: 'stable_api_identity',
+            detail: '当前登录的是其他账号',
+            identity: other,
+          },
+          samples: [other],
+        });
+        assert.equal(actions.clears, 0);
+        assert.equal(actions.checkins, 0);
+        assert.equal(actions.oauthClicks, 0);
+        assert.deepEqual(actions.navigations, []);
+        assert.deepEqual(actions.handoffs, []);
+        assert.deepEqual(actions.identities, []);
+        assert.equal(result?.ok, false);
+        assert.match(result.message, /本人操作.*保留当前登录状态/);
+        assert.doesNotMatch(result.steps.join('\n'), /清除当前会话/);
+      }
+    });
+  }
+
+  test(`${label}: automatic tasks keep the page, pre-click and post-click verification sequence`, async () => {
+    const phases = [];
+    const { actions, result } = await replay({
+      unattended: true,
+      workflow: false,
+      checkinMethod: 'button',
+      invokeCheckinHooks: true,
+      verification: (_, phase) => {
+        phases.push(phase);
+        return { detected: true, resolved: true, kind: 'Site check' };
+      },
+    });
+    assert.equal(result?.ok, true, result?.message);
+    assert.equal(phases[0], 'page');
+    assert.ok(phases.includes('before'));
+    assert.equal(phases.at(-1), 'after');
+    assert.equal(actions.checkins, 1);
+    assert.deepEqual(actions.handoffs, []);
+  });
+
+  test(`${label}: a rejected identity after a workflow redirect overrides a stale profile`, async () => {
+    const { actions, result } = await replay({
+      unattended: true,
+      identityConfirmed: true,
+      workflowPhases: ['action'],
+      pageIdentity: { userId: '304', source: 'visible' },
+      samples: [{ sessionRejected: true }],
+    });
+    assert.equal(result?.ok, false);
+    assert.match(result.message, /未接受当前登录状态/);
+    assert.equal(actions.checkins, 0);
+  });
+
+  test(`${label}: a changed account before a button click prevents submission`, async () => {
+    const { actions, result } = await replay({
+      unattended: true,
+      workflow: false,
+      checkinMethod: 'button',
+      identityConfirmed: true,
+      invokeCheckinHooks: true,
+      samples: [
+        { userId: '304', source: 'api' },
+        { userId: '303', source: 'api' },
+      ],
+    });
+    assert.equal(result?.ok, false);
+    assert.match(result.message, /账号.*变化/);
+    assert.equal(actions.checkins, 0);
+  });
+
+  for (const [page, reason] of [
+    [{ loginForm: true }, /登录表单/],
+    [{ secondFactor: '短信验证码' }, /短信验证码/],
+    [{ loginError: '会话过期' }, /会话过期/],
+    [{ completionRequired: true }, /补充账号资料/],
+    [{ sameOrigin: false }, /本站/],
+  ]) {
+    test(`${label}: ${Object.keys(page)[0]} supersedes a stale identity when resuming a check-in`, async () => {
+      const { actions, result } = await replay({
+        unattended: true,
+        workflow: false,
+        identityConfirmed: true,
+        pageSnapshot: () => ({ logoutControl: true, ...page }),
+        samples: [{ userId: '304', source: 'api' }],
+      });
+      assert.equal(result?.ok, false, result?.message);
+      assert.match(result.message, reason);
+      assert.equal(actions.checkins, 0);
+      assert.deepEqual(actions.savedBalances, []);
+      assert.deepEqual(actions.identities, []);
+    });
+  }
+
+  test(`${label}: a login form appearing during the final identity read stops a button submission`, async () => {
+    const { actions, result } = await replay({
+      unattended: true,
+      workflow: false,
+      identityConfirmed: true,
+      checkinMethod: 'button',
+      invokeCheckinHooks: true,
+      pageSnapshot: ({ identityReads }) => ({ loginForm: identityReads >= 2 }),
+      samples: [{ userId: '304', source: 'api' }],
+    });
+    assert.equal(result?.ok, false);
+    assert.match(result.message, /登录表单/);
+    assert.equal(actions.checkins, 0);
+    assert.deepEqual(actions.navigations, []);
+  });
+
+  test(`${label}: a login form during the first binding prevents saving an old account`, async () => {
+    const { actions, result } = await replay({
+      unattended: true,
+      formSubmitted: true,
+      boundId: null,
+      pageSnapshot: ({ identityReads }) => ({ loginForm: identityReads >= 2 }),
+      samples: [{ userId: '304', source: 'api' }],
+    });
+    assert.equal(result?.ok, false);
+    assert.match(result.message, /登录表单/);
+    assert.equal(actions.checkins, 0);
+    assert.equal(actions.confirms, 0);
+    assert.deepEqual(actions.identities, []);
+  });
+
+  test(`${label}: a learned action returns to login even when a stale API reports the target user`, async () => {
+    const { actions, result } = await replay({
+      unattended: true,
+      identityConfirmed: true,
+      checkpointLoginForm: true,
+      workflowPhases: ['action'],
+      samples: [{ userId: '304', source: 'api' }],
+    });
+    assert.equal(result, null);
+    assert.equal(actions.checkins, 0);
+    assert.deepEqual(actions.navigations, [{ url: 'https://skybaby.us.ci/login', stage: 'login' }]);
+    assert.equal(actions.clears, 0);
+  });
+
+  test(`${label}: a learned result cannot restart a possibly submitted action after logout`, async () => {
+    const { actions, result } = await replay({
+      unattended: true,
+      identityConfirmed: true,
+      workflowPhases: ['result'],
+      pageSnapshot: ({ identityReads }) => ({ loginForm: identityReads > 0 }),
+      samples: [{ userId: '304', source: 'api' }],
+    });
+    assert.equal(result?.ok, false, result?.message);
+    assert.match(result.message, /登录表单/);
+    assert.deepEqual(actions.navigations, []);
+    assert.deepEqual(actions.savedBalances, []);
+  });
+
+  for (const phase of ['action', 'waiting', 'after', 'result']) {
+    test(`${label}: an unattended workflow leaves a changed account untouched at ${phase}`, async () => {
+      const { actions, result } = await replay({
+        unattended: true,
+        identityConfirmed: true,
+        workflowPhases: [phase],
+        pageIdentity: { userId: '303', source: 'visible' },
+        samples: [{ userId: '303', source: 'api' }],
+      });
+      assert.equal(result?.ok, false, result?.message);
+      assert.match(result.message, /账号.*变化/);
+      assert.equal(actions.checkins, 0);
+      assert.equal(actions.clears, 0);
+      assert.deepEqual(actions.navigations, []);
+      assert.deepEqual(actions.identities, []);
+    });
+  }
+
+  for (const [sample, reason] of [
+    [{ sessionRejected: true }, /未接受当前登录状态/],
+    [{ identityPending: '接口和页面的用户不同' }, /接口和页面的用户不同/],
+    [{ identityConflict: '两个用户 ID' }, /身份证据冲突/],
+    [{ source: 'api', userId: '303' }, /账号.*变化/],
+  ]) {
+    test(`${label}: a login screen cannot restart a disputed learned action with ${Object.keys(sample)[0]}`, async () => {
+      const { actions, result } = await replay({
+        unattended: true,
+        identityConfirmed: true,
+        checkpointLoginForm: true,
+        workflowPhases: ['action'],
+        samples: [sample],
+      });
+      assert.equal(result?.ok, false, result?.message);
+      assert.match(result.message, reason);
+      assert.equal(actions.checkins, 0);
+      assert.equal(actions.clears, 0);
+      assert.deepEqual(actions.navigations, []);
+    });
+  }
+
+  test(`${label}: a login form during an early API sample stops a learned identity binding`, async () => {
+    const { actions, result } = await replay({
+      unattended: true,
+      boundId: null,
+      formSubmitted: true,
+      onIdentityPage: false,
+      pageSnapshot: ({ identityReads }) => ({ loginForm: identityReads >= 2 }),
+      samples: [{ userId: '304', source: 'api' }],
+    });
+    assert.equal(result?.ok, false, result?.message);
+    assert.match(result.message, /登录表单/);
+    assert.equal(actions.checkins, 0);
+    assert.equal(actions.confirms, 0);
+    assert.deepEqual(actions.identities, []);
+  });
+
+  test(`${label}: a login screen on a later learned step cannot repeat an earlier submission`, async () => {
+    const { actions, result } = await replay({
+      unattended: true,
+      identityConfirmed: true,
+      workflowPhases: ['action', 'submitted', 'before'],
+      pageSnapshot: ({ checkins }) => ({ loginForm: checkins > 0 }),
+      samples: [{ userId: '304', source: 'api' }],
+    });
+    assert.equal(result?.ok, false, result?.message);
+    assert.match(result.message, /登录表单/);
+    assert.equal(actions.checkins, 1);
+    assert.deepEqual(actions.stages, ['checkin-result']);
+    assert.deepEqual(actions.navigations, []);
+  });
+
+  for (const [name, page, userId, pageResult, ok, message] of [
+    ['same user', {}, '304', 'already', true, /今日已签到/],
+    ['missing receipt', {}, '304', 'unknown', false, /未能确认|无法确认/],
+    ['account change', {}, '303', 'already', false, /账号.*变化/],
+    ['logged out', { loginForm: true }, '304', 'already', false, /登录表单/],
+  ]) {
+    test(`${label}: after a submission redirect the extension only reads the receipt for ${name}`, async () => {
+      const { actions, result } = await replay({
+        unattended: true,
+        identityConfirmed: true,
+        stage: 'checkin-result',
+        pageSnapshot: () => page,
+        samples: [{ userId, source: 'api' }],
+        pageResult,
+      });
+      assert.equal(result?.ok, ok, result?.message);
+      assert.match(result.message, message);
+      assert.equal(actions.checkins, 0);
+      assert.equal(actions.clears, 0);
+      assert.equal(actions.credentialFills, 0);
+      assert.deepEqual(actions.navigations, []);
+    });
+  }
+
+  test(`${label}: a reward redirect cannot credit or act on another account`, async () => {
+    for (const userId of ['304', '303']) {
+      const { actions, result } = await replay({
+        unattended: true,
+        identityConfirmed: true,
+        workflow: false,
+        checkinMethod: 'auto',
+        stage: 'checkin-reward',
+        samples: [{ userId, source: 'api' }],
+      });
+      assert.equal(result.ok, userId === '304', result.message);
+      assert.equal(actions.checkins, userId === '304' ? 1 : 0);
+      if (userId !== '304') assert.match(result.message, /进入领奖页.*账号发生变化/);
+      assert.equal(actions.clears, 0);
+      assert.deepEqual(actions.navigations, []);
+    }
+  });
+
+  test(`${label}: verification during result collection cannot credit a stale identity`, async () => {
+    const { actions, result } = await replay({
+      unattended: true,
+      workflow: false,
+      identityConfirmed: true,
+      pageSnapshot: ({ checkins }) => (checkins ? { secondFactor: '邮箱验证' } : {}),
+      samples: [{ userId: '304', source: 'api' }],
+      balanceAfter: { quota: 123, usedQuota: 0 },
+    });
+    assert.equal(result?.ok, false);
+    assert.match(result.message, /邮箱验证/);
+    assert.equal(actions.checkins, 1);
+    assert.deepEqual(actions.savedBalances, []);
+    assert.deepEqual(actions.navigations, []);
+  });
+
+  test(`${label}: an account change while waiting for the result cannot overwrite the balance`, async () => {
+    for (const finalId of ['304', '303']) {
+      const balanceAfter = { quota: 123, usedQuota: 2 };
+      const { actions, result } = await replay({
+        unattended: true,
+        workflow: false,
+        identityConfirmed: true,
+        balanceAfter,
+        samples: [
+          { userId: '304', source: 'api' },
+          { userId: finalId, source: 'api' },
+        ],
+      });
+      assert.equal(result?.ok, finalId === '304', result?.message);
+      assert.deepEqual(actions.savedBalances, finalId === '304' ? [balanceAfter] : []);
+    }
+  });
+
+  test(`${label}: an unverified login reward keeps the reason without waiting for user input`, async () => {
+    const { result, actions } = await replay({
+      unattended: true,
+      workflow: false,
+      checkinResult: { status: 'unverified', message: '本站未显示今日签到结果' },
+    });
+    assert.equal(result.ok, false);
+    assert.equal(result.message, '本站未显示今日签到结果');
+    assert.deepEqual(actions.handoffs, []);
+  });
+
+  for (const checkinMethod of ['none', 'relogin', 'button']) {
+    test(`${label}: ${checkinMethod} stops when the account changed after confirmation`, async () => {
+      const { actions, result } = await replay({
+        workflow: false,
+        stage: 'checkin',
+        identityConfirmed: true,
+        checkinMethod,
+        samples: [{ userId: '303', source: 'api' }],
+      });
+      assert.equal(actions.checkins, 0);
+      assert.equal(result, null);
+      assert.match(actions.handoffs[0], /账号.*变化|其他账号/);
+    });
+  }
+
+  test(`${label}: alternating personal IDs cannot confirm the last read on timeout`, async () => {
+    let count = 0;
+    const { actions } = await replay({
+      stage: 'checkin',
+      workflow: false,
+      identitySource: { pagePath: '/profile' },
+      readIdentity: () => ({ source: 'api', userId: ++count % 2 ? '303' : '304' }),
+    });
+    assert.equal(actions.confirms, 0);
+    assert.equal(actions.checkins, 0);
   });
 
   for (const stage of ['relogin', 'relogin-verify']) {

@@ -1,5 +1,17 @@
 import { createUiModuleRuntime, createUiScope, initializeUiScope } from '../../shared/ui-scope.js';
 import { readIdentitySource } from '../../shared/account-identity.js';
+import {
+  createRouterTemplates,
+  importLoginUrls,
+  isRouterHostname,
+  migrateLegacyCheckin,
+  newSiteLoginUrl,
+  newSiteWithDefaults,
+  siteLoginPatch,
+  siteTemplateForAddress,
+  usesLegacyBuiltinCheckin,
+  withTaBiAiButtons,
+} from './checkin-presets.js';
 
 export const sharedUiRuntime = createUiModuleRuntime({
   bindingNames: ['td', 'nd', 'Ed', 'Dd'],
@@ -86,13 +98,11 @@ export const appRuntime = createUiModuleRuntime({
     'zt',
     'Bt',
     'Vt',
-    'Ht',
-    'Ut',
+    'routerTemplates',
     'Wt',
     'Gt',
     'Kt',
     'qt',
-    'Jt',
     'Yt',
     'Xt',
     'Zt',
@@ -117,8 +127,6 @@ export const appRuntime = createUiModuleRuntime({
     'gn',
     '_n',
     'vn',
-    'yn',
-    'bn',
     'xn',
     'Sn',
     'Zn',
@@ -131,9 +139,6 @@ export const appRuntime = createUiModuleRuntime({
     'ir',
     'ar',
     'or',
-    'Vr',
-    'Hr',
-    'Ur',
     'Wr',
     'Gr',
     'Kr',
@@ -173,7 +178,6 @@ export const appRuntime = createUiModuleRuntime({
     'Ti',
     'Ei',
     'Di',
-    'Oi',
     'ki',
     'Ai',
     'ji',
@@ -275,15 +279,14 @@ export const appRuntime = createUiModuleRuntime({
     };
     scope._n = function _n(loginUrl, siteTemplate = (0, scope.vn)(loginUrl)) {
       try {
+        if (siteTemplate?.loginPath) return newSiteLoginUrl(loginUrl);
         let url = new URL(loginUrl);
         return (
           siteTemplate?.id === `hvoy`
             ? ((url.pathname = `/`), (url.search = ``), (url.hash = ``))
             : (siteTemplate?.id === `vsllm` ||
                 siteTemplate?.id === `monkeycode` ||
-                siteTemplate?.id === `anyrouter` ||
-                siteTemplate?.id === `denxio` ||
-                siteTemplate?.id === `agentrouter`) &&
+                siteTemplate?.id === `denxio`) &&
               ((url.pathname = `/login`), (url.search = ``), (url.hash = ``)),
           (siteTemplate?.id === `new-api-next` ||
             siteTemplate?.id === `tabiai` ||
@@ -302,54 +305,19 @@ export const appRuntime = createUiModuleRuntime({
       }
     };
     scope.vn = function vn(siteText) {
-      let hostname = ``;
-      try {
-        hostname = new URL(siteText).hostname.toLowerCase();
-      } catch {}
-      if (hostname) {
-        for (let siteTemplate of scope.dn)
-          if (
-            (siteTemplate.fingerprints.hostnames ?? []).some(
-              (templateHostname) => templateHostname.toLowerCase() === hostname,
-            )
-          )
-            return siteTemplate;
-      }
+      const match = siteTemplateForAddress(siteText, scope.dn);
+      if (match?.template) return match.template;
       let normalizedSiteText = siteText.toLowerCase();
-      for (let siteTemplate of scope.dn)
+      for (let siteTemplate of scope.dn) {
+        if (match && siteTemplate.loginPath) continue;
         for (let titleWord of siteTemplate.fingerprints.titleWords ?? [])
           if (normalizedSiteText.includes(titleWord.toLowerCase())) return siteTemplate;
+      }
       return null;
-    };
-    scope.yn = function yn(builtinSite, savedSite) {
-      let checkin = savedSite.checkin;
-      return (
-        builtinSite.id === `builtin-futurehub` &&
-        checkin?.method === `auto` &&
-        checkin.workflow === void 0 &&
-        (!checkin.url || checkin.url === `/console/personal`) &&
-        !checkin.buttonSelector &&
-        !checkin.alreadySelector &&
-        !checkin.successSelector
-      );
-    };
-    scope.bn = function bn(builtinSite, savedSite) {
-      let checkin = savedSite.checkin;
-      return (
-        builtinSite.id === `builtin-anyrouter` &&
-        checkin?.method === `auto` &&
-        checkin.workflow === void 0 &&
-        (!checkin.url || checkin.url === `/console/personal`) &&
-        !checkin.buttonSelector &&
-        !checkin.alreadySelector &&
-        !checkin.successSelector
-      );
     };
     scope.xn = function xn(builtinSite, savedSite) {
       if (!savedSite) return { ...builtinSite, builtin: !0 };
-      let usesLegacyFuturehubCheckin = (0, scope.yn)(builtinSite, savedSite),
-        usesLegacyAnyrouterCheckin = (0, scope.bn)(builtinSite, savedSite),
-        useBuiltinCheckin = usesLegacyFuturehubCheckin || usesLegacyAnyrouterCheckin,
+      let useBuiltinCheckin = usesLegacyBuiltinCheckin(builtinSite.id, savedSite.checkin),
         usesLearnedLoginAsCheckin = !!savedSite.checkin && (0, scope.hn)(savedSite);
       return {
         ...builtinSite,
@@ -551,75 +519,6 @@ export const appRuntime = createUiModuleRuntime({
     scope.or = function or(site) {
       let errors = (0, scope.ar)(site);
       if (errors.length) throw Error(errors[0]);
-    };
-    scope.Vr = function Vr(site) {
-      let loginUrl = (() => {
-          try {
-            let url = new URL(site.loginUrl);
-            return ((url.pathname = `/login`), (url.search = ``), (url.hash = ``), url.href);
-          } catch {
-            return site.loginUrl;
-          }
-        })(),
-        usesDefaultSuccessIndicator =
-          !site.successIndicator ||
-          site.successIndicator === `a[href="/console/token"], a[href="/console/topup"]`,
-        checkin =
-          site.checkin?.method === `relogin`
-            ? {
-                ...scope.Ht.checkin,
-                ...site.checkin,
-                logoutStorageKeys: [
-                  ...new Set([
-                    ...(site.checkin.logoutStorageKeys ?? []),
-                    ...(scope.Ht.checkin?.logoutStorageKeys ?? []),
-                  ]),
-                ],
-              }
-            : site.checkin;
-      return {
-        ...site,
-        loginUrl: loginUrl,
-        pointerMode: site.pointerMode ?? scope.Ht.pointerMode,
-        successIndicator: usesDefaultSuccessIndicator
-          ? scope.Ht.successIndicator
-          : site.successIndicator,
-        closeModalSelectors: [
-          ...new Set([
-            `button >> text=今日关闭`,
-            `button >> text=关闭公告`,
-            ...(site.closeModalSelectors ?? []).filter(
-              (selector) =>
-                selector !== `button >> text=今日关闭` && selector !== `button >> text=关闭公告`,
-            ),
-          ]),
-        ],
-        ...(checkin ? { checkin: checkin } : {}),
-      };
-    };
-    scope.Hr = function Hr(site) {
-      if ((0, scope.zr)(site) !== `api.futureppo.top` || (0, scope.hn)(site)) return !1;
-      let checkin = site.checkin;
-      return (
-        !checkin ||
-        ((checkin.method === `auto` || checkin.method === `none`) &&
-          checkin.workflow === void 0 &&
-          !checkin.buttonSelector &&
-          !checkin.alreadySelector &&
-          !checkin.successSelector)
-      );
-    };
-    scope.Ur = function Ur(site) {
-      if ((0, scope.zr)(site) !== `anyrouter.top` || (0, scope.hn)(site)) return !1;
-      let checkin = site.checkin;
-      return (
-        !checkin ||
-        ((checkin.method === `auto` || checkin.method === `none`) &&
-          checkin.workflow === void 0 &&
-          !checkin.buttonSelector &&
-          !checkin.alreadySelector &&
-          !checkin.successSelector)
-      );
     };
     scope.Wr = function Wr(site) {
       if ((0, scope.zr)(site) !== `linux.sb`) return !1;
@@ -1419,34 +1318,16 @@ export const appRuntime = createUiModuleRuntime({
       else if ((0, scope.ri)(updatedSite)) updatedSite = (0, scope.ii)(updatedSite);
       else if ((0, scope.ui)(updatedSite)) updatedSite = (0, scope.di)(updatedSite);
       else if ((0, scope.fi)(updatedSite)) updatedSite = (0, scope.mi)(updatedSite);
-      else if ((0, scope.Br)(updatedSite)) updatedSite = (0, scope.Vr)(updatedSite);
       else if ((0, scope.Wr)(updatedSite)) updatedSite = (0, scope.qr)(updatedSite);
       else if ((0, scope._i)(updatedSite)) updatedSite = (0, scope.vi)(updatedSite);
       else if ((0, scope.hi)(updatedSite)) updatedSite = (0, scope.gi)(updatedSite);
       else if ((0, scope.yi)(updatedSite)) updatedSite = (0, scope.Di)(updatedSite);
-      else if ((0, scope.Ur)(updatedSite)) updatedSite = (0, scope.Oi)(updatedSite);
-      else if ((0, scope.Hr)(updatedSite))
-        updatedSite = {
-          ...updatedSite,
-          loginUrl: `https://api.futureppo.top/login`,
-          loginMethod: site.loginMethod || `auto`,
-          checkin: {
-            method: `button`,
-            url: `/console/personal`,
-            buttonSelector: `button >> text=立即签到`,
-            alreadySelector: `button >> text=今日已签到`,
-            alreadyText: [`今日已签到`],
-          },
-          adapter: {
-            ...site.adapter,
-            siteType: scope.V.NEW_API,
-            family: scope.N.NEW_API,
-            checkinPath: `/console/personal`,
-            checkin: { pathPatterns: [`/console/personal*`], titleWords: [`每日签到`] },
-            quotaPerUnit: 5e5,
-          },
-        };
-      else return (0, scope.bi)(site, updatedSite);
+      else
+        updatedSite = migrateLegacyCheckin(
+          updatedSite,
+          (0, scope.zr)(updatedSite),
+          scope.routerTemplates,
+        );
       return (0, scope.bi)(site, updatedSite);
     };
     scope.Ei = function Ei(sites) {
@@ -1502,7 +1383,7 @@ export const appRuntime = createUiModuleRuntime({
               },
             }
           : usesProfileButtonCheckin && checkinEntry
-            ? { checkin: { ...site.checkin, entry: checkinEntry } }
+            ? { checkin: { ...withTaBiAiButtons(site.checkin), entry: checkinEntry } }
             : {}),
         adapter: {
           ...site.adapter,
@@ -1514,21 +1395,6 @@ export const appRuntime = createUiModuleRuntime({
                 checkin: { pathPatterns: [`/profile*`], titleWords: [`每日签到`] },
               }
             : {}),
-          quotaPerUnit: site.adapter?.quotaPerUnit ?? 5e5,
-        },
-      };
-    };
-    scope.Oi = function Oi(site) {
-      return {
-        ...site,
-        loginMethod: site.loginMethod || `auto`,
-        checkin: { method: `none` },
-        adapter: {
-          ...site.adapter,
-          siteType: scope.V.ANYROUTER,
-          family: scope.N.NEW_API,
-          checkinPath: ``,
-          checkin: { pathPatterns: [], titleWords: [] },
           quotaPerUnit: site.adapter?.quotaPerUnit ?? 5e5,
         },
       };
@@ -2123,7 +1989,7 @@ export const appRuntime = createUiModuleRuntime({
       return (0, scope.mn)(site)
         ? `登录并确认账号后，执行本站已保存流程。`
         : site.checkin?.method === `none`
-          ? `登录成功即完成签到。`
+          ? `先核对今天是否已签到。本轮登录后出现签到成功提示或总额度增加，才记录签到成功；证据不足时不记成功，队列继续处理下一个账号。`
           : site.checkin?.method === `relogin`
             ? `先退出当前登录，再用本账号登录并确认身份。`
             : site.checkin?.method && site.checkin.method !== `auto`
@@ -2349,9 +2215,9 @@ export const appRuntime = createUiModuleRuntime({
     scope.Co = function Co(bookmarkUrl) {
       try {
         let url = new URL(bookmarkUrl);
-        return url.protocol !== `http:` && url.protocol !== `https:`
-          ? ``
-          : ((url.hash = ``), url.toString());
+        if (url.protocol !== `http:` && url.protocol !== `https:`) return ``;
+        if (!isRouterHostname(url.hostname)) url.hash = ``;
+        return url.toString();
       } catch {
         return ``;
       }
@@ -3638,83 +3504,78 @@ export const appRuntime = createUiModuleRuntime({
       onSubmitAndAddAccount: onSubmitAndAddAccount,
       onSubmitMany: onSubmitMany,
     }) {
-      let [form, setForm] = (0, scope.G.useState)((0, scope.Sn)()),
+      let [draft, setDraft] = (0, scope.G.useState)({}),
         [advanced, setAdvanced] = (0, scope.G.useState)(!1),
         [saving, setSaving] = (0, scope.G.useState)(!1),
         [errorMessage, setErrorMessage] = (0, scope.G.useState)(``),
-        [templateLabel, setTemplateLabel] = (0, scope.G.useState)(null),
-        [probeEvidence, setProbeEvidence] = (0, scope.G.useState)(null),
-        [probingSite, setProbingSite] = (0, scope.G.useState)(!1),
-        lastProbedUrlRef = (0, scope.G.useRef)(``);
+        [probe, setProbe] = (0, scope.G.useState)(null);
       (0, scope.G.useEffect)(() => {
-        open &&
-          (setForm(editing ? { ...editing } : (0, scope.Sn)()),
-          setAdvanced(!!editing),
-          setErrorMessage(``),
-          setTemplateLabel(null),
-          setProbeEvidence(null),
-          setProbingSite(!1),
-          (lastProbedUrlRef.current = ``));
+        setProbe(null);
+        if (open) {
+          setDraft({});
+          setAdvanced(!!editing);
+          setErrorMessage(``);
+        }
       }, [open, editing]);
-      let probeSite = async (loginUrl) => {
-          let trimmedLoginUrl = loginUrl.trim();
-          if (trimmedLoginUrl && !editing && trimmedLoginUrl !== lastProbedUrlRef.current) {
-            ((lastProbedUrlRef.current = trimmedLoginUrl), setProbingSite(!0));
-            try {
-              let probeResponse = await (0, scope.H)({ type: `PROBE_SITE`, url: trimmedLoginUrl }),
-                siteProbe = probeResponse.ok ? probeResponse.feature?.probe : void 0;
-              if (!siteProbe || !siteProbe.preset) {
-                setProbeEvidence(null);
-                return;
-              }
-              (setTemplateLabel(siteProbe.templateLabel ?? null),
-                setProbeEvidence(siteProbe.evidence));
-              let normalizedLoginUrl = (0, scope._n)(
-                trimmedLoginUrl,
-                (siteProbe.templateId
-                  ? scope.dn.find((siteTemplate) => siteTemplate.id === siteProbe.templateId)
-                  : void 0) ?? (0, scope.vn)(trimmedLoginUrl),
-              );
-              setForm((previousForm) => ({
-                ...previousForm,
-                ...siteProbe.preset,
-                name: previousForm.name,
-                loginUrl: normalizedLoginUrl,
-              }));
-            } finally {
-              setProbingSite(!1);
-            }
-          }
-        },
-        hasLoginUrl = form.loginUrl.trim().length > 0,
-        updateForm = (patch) => {
-          let updatedForm = { ...form, ...patch };
-          if (!editing && patch.loginUrl !== void 0 && !templateLabel) {
-            let siteTemplate = (0, scope.vn)(patch.loginUrl);
-            if (siteTemplate) {
-              let normalizedLoginUrl = (0, scope._n)(patch.loginUrl, siteTemplate);
-              (setTemplateLabel(siteTemplate.label),
-                setForm({
-                  ...updatedForm,
-                  ...siteTemplate.preset,
-                  name: updatedForm.name,
-                  loginUrl: normalizedLoginUrl,
-                }));
-              return;
-            }
-          }
-          setForm(updatedForm);
-        },
-        updateCheckin = (checkinPatch) =>
-          setForm({
-            ...form,
-            checkin: { ...(form.checkin ?? { method: `auto` }), ...checkinPatch },
+      const result = probe?.result,
+        siteTemplate = editing
+          ? null
+          : ((result && scope.dn.find((template) => template.id === result.templateId)) ??
+            (0, scope.vn)(draft.loginUrl ?? ``)),
+        templateLabel = result?.templateLabel ?? siteTemplate?.label,
+        probeEvidence = result?.evidence,
+        probingSite = probe?.pending === !0,
+        defaults = editing ?? { ...(0, scope.Sn)(), ...(result?.preset ?? siteTemplate?.preset) },
+        form = { ...defaults, ...draft },
+        hasLoginUrl = form.loginUrl.trim().length > 0;
+      const groups = [`selectors`, `identitySource`, `tokenConfig`, `checkin`];
+      for (const group of groups) {
+        if (draft[group]) form[group] = { ...defaults[group], ...draft[group] };
+      }
+      function settledLoginUrl(loginUrl) {
+        return siteTemplate ? (0, scope._n)(loginUrl.trim(), siteTemplate) : loginUrl.trim();
+      }
+      if (probe) form.loginUrl = settledLoginUrl(form.loginUrl);
+      async function probeSite(loginUrl) {
+        if (editing || probe || !loginUrl.trim()) return;
+        const request = { pending: !0 };
+        setProbe(request);
+        let detectedSite;
+        try {
+          const response = await (0, scope.H)({
+            type: `PROBE_SITE`,
+            url: settledLoginUrl(loginUrl),
           });
+          if (response.ok) detectedSite = response.feature?.probe;
+        } finally {
+          setProbe((current) =>
+            current === request ? { pending: !1, result: detectedSite } : current,
+          );
+        }
+      }
+      function updateForm(patch) {
+        if (`loginUrl` in patch) setProbe(null);
+        setDraft((previous) => {
+          const next = { ...previous, ...patch };
+          for (const group of groups) {
+            if (!patch[group]) continue;
+            const changes = Object.entries(patch[group]).filter(
+              ([field, value]) => field === `method` || value !== form[group]?.[field],
+            );
+            next[group] = { ...previous[group], ...Object.fromEntries(changes) };
+          }
+          return next;
+        });
+      }
+      function updateCheckin(patch) {
+        updateForm({ checkin: patch });
+      }
       async function M(addAccountAfterSave = !1) {
         if (!(!hasLoginUrl || saving || probingSite)) {
           (setSaving(!0), setErrorMessage(``));
           try {
-            let siteInput = { ...form, name: form.name.trim() || (0, scope.Lt)(form.loginUrl) };
+            const loginUrl = editing ? form.loginUrl : settledLoginUrl(form.loginUrl),
+              siteInput = { ...form, loginUrl, name: form.name.trim() || (0, scope.Lt)(loginUrl) };
             (addAccountAfterSave && onSubmitAndAddAccount
               ? await onSubmitAndAddAccount(siteInput)
               : await onSubmit(siteInput),
@@ -4237,51 +4098,11 @@ export const appRuntime = createUiModuleRuntime({
         break;
       }
       case 4: {
-        scope.Ht = {
-          pointerMode: `trusted`,
-          loginMethod: `github`,
-          oauthButtonSelector: `text=GitHub`,
-          selectors: {
-            username: `#username, input[name="username"]`,
-            password: `#password, input[name="password"]`,
-            submit: `button[type="submit"]`,
-          },
-          closeModalSelectors: [`button >> text=今日关闭`, `button >> text=关闭公告`, ...scope.Rt],
-          successIndicator: `div >> text=账户数据, div >> text=Account Data, a[href="/console/token"], a[href="/console/topup"]`,
-          identitySource: {
-            storageKey: `user`,
-            storageType: `localStorage`,
-            pagePath: `/console/personal`,
-          },
-          checkin: {
-            method: `relogin`,
-            url: `/console`,
-            logoutApiUrl: `/api/user/logout`,
-            logoutStorageKeys: [`user`, `token`, `access_token`],
-            logoutMenuSelector: `.semi-navigation-footer .semi-avatar, .semi-navigation-footer .semi-dropdown`,
-            logoutSelector: `text=退出`,
-          },
-          adapter: {
-            siteType: scope.V.NEW_API,
-            family: scope.N.NEW_API,
-            checkinPath: `/console`,
-            checkin: { pathPatterns: [`/console*`], titleWords: [`每日签到`, `daily check-in`] },
-            quotaPerUnit: 5e5,
-          },
-        };
-        break;
-      }
-      case 5: {
-        scope.Ut = {
-          id: `agentrouter`,
-          label: `Agent Router`,
-          siteType: scope.V.NEW_API,
-          fingerprints: {
-            hostnames: [`agentrouter.org`, `ps.air-outer.com`],
-            titleWords: [`agent router`, `agentrouter`],
-          },
-          preset: scope.Ht,
-        };
+        scope.routerTemplates = createRouterTemplates({
+          closeModalSelectors: scope.Rt,
+          username: scope.zt,
+          password: scope.Bt,
+        });
         break;
       }
       case 6: {
@@ -4412,31 +4233,6 @@ export const appRuntime = createUiModuleRuntime({
               family: scope.N.NEW_API,
               checkinPath: `/console/personal`,
               checkin: { pathPatterns: [`/console/personal*`], titleWords: [`每日签到`] },
-              quotaPerUnit: 5e5,
-            },
-          },
-        };
-        break;
-      }
-      case 10: {
-        scope.Jt = {
-          id: `anyrouter`,
-          label: `AnyRouter（登录即签到）`,
-          siteType: scope.V.ANYROUTER,
-          fingerprints: { hostnames: [`anyrouter.top`], titleWords: [`any router`, `anyrouter`] },
-          preset: {
-            selectors: {
-              username: scope.zt.join(`, `),
-              password: scope.Bt.join(`, `),
-              submit: `button[type="submit"], button.semi-button-primary`,
-            },
-            loginMethod: `auto`,
-            closeModalSelectors: scope.Rt,
-            checkin: { method: `none` },
-            adapter: {
-              siteType: scope.V.ANYROUTER,
-              family: scope.N.NEW_API,
-              checkinPath: ``,
               quotaPerUnit: 5e5,
             },
           },
@@ -4658,7 +4454,7 @@ export const appRuntime = createUiModuleRuntime({
           closeModalSelectors: [...scope.J.preset.closeModalSelectors],
           oauthButtonSelector: `text=GitHub`,
           checkin: {
-            ...scope.J.preset.checkin,
+            ...withTaBiAiButtons(scope.J.preset.checkin),
             entry: {
               readySelector: [
                 `button >> text=立即签到`,
@@ -4868,12 +4664,12 @@ export const appRuntime = createUiModuleRuntime({
       }
       case 27: {
         scope.dn = [
-          scope.Ut,
+          scope.routerTemplates.agentRouter,
           scope.Wt,
           scope.Gt,
           scope.Kt,
           scope.qt,
-          scope.Jt,
+          scope.routerTemplates.anyRouter,
           scope.Xt,
           scope.Zt,
           scope.$t,
@@ -5128,8 +4924,9 @@ export const appRuntime = createUiModuleRuntime({
     },
     store_Li_addSite(scope) {
       return {
-        addSite(siteInput) {
+        addSite(input) {
           return (0, scope.X)(async () => {
+            const siteInput = newSiteWithDefaults(input, scope.routerTemplates);
             (0, scope.or)(siteInput);
             let [savedSites, proxies] = await Promise.all([
               scope.z.get(scope.M.sites, []),
@@ -5146,16 +4943,18 @@ export const appRuntime = createUiModuleRuntime({
     },
     store_Li_addSites(scope) {
       return {
-        addSites(siteInputs, knownLoginUrls, preserveDuplicates = !1) {
+        addSites(inputs, knownLoginUrls, preserveDuplicates = !1) {
           return (0, scope.X)(async () => {
+            const siteInputs = inputs.map((input) =>
+              newSiteWithDefaults(input, scope.routerTemplates),
+            );
             siteInputs.forEach(scope.or);
             let [savedSites, proxies] = await Promise.all([
                 scope.z.get(scope.M.sites, []),
                 scope.z.get(scope.M.proxies, []),
               ]),
               availableProxyIds = (0, scope.Ni)(proxies),
-              existingLoginUrls = new Set(knownLoginUrls);
-            savedSites.forEach((site) => existingLoginUrls.add(site.loginUrl.trim()));
+              existingLoginUrls = importLoginUrls(knownLoginUrls, savedSites);
             let addedSites = [];
             for (let siteInput of siteInputs) {
               let loginUrl = siteInput.loginUrl.trim();
@@ -5176,8 +4975,9 @@ export const appRuntime = createUiModuleRuntime({
     },
     store_Li_updateSite(scope) {
       return {
-        updateSite(siteId, patch) {
+        updateSite(siteId, changes) {
           return (0, scope.X)(async () => {
+            const patch = siteLoginPatch(changes);
             let [savedSites, proxies] = await Promise.all([
                 scope.z.get(scope.M.sites, []),
                 scope.z.get(scope.M.proxies, []),

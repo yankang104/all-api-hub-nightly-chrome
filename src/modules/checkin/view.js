@@ -116,6 +116,10 @@ export const appRuntime = createUiModuleRuntime({
           return `等待页面重登`;
         case `checkin`:
           return n.acting;
+        case `checkin-reward`:
+          return `正在领取签到奖励`;
+        case `checkin-result`:
+          return `正在读取签到结果`;
         case `github-logout`:
           return `正在切换 GitHub 账号`;
         case `relogin`:

@@ -3,6 +3,7 @@ import {
   readIdentitySource,
   stableIdentitySamples,
 } from './account-identity.js';
+import { checkinRules } from '../../output/rust/checkin-rules.js';
 
 export function classifyLoginState(page = {}, samples = []) {
   const result = (status, reason, detail, identity) => ({
@@ -11,57 +12,81 @@ export function classifyLoginState(page = {}, samples = []) {
     detail,
     ...(identity ? { identity } : {}),
   });
-  if (page.sameOrigin !== true)
+  const previous = samples.at(-2);
+  const current = samples.at(-1);
+  const hasIdentity = !!identitySampleKey(current);
+  const decision = [
+    'oauth_pending',
+    'second_factor_pending',
+    'challenge_pending',
+    'account_completion_required',
+    'login_rejected',
+    'login_form_visible',
+    'identity_pending',
+    'identity_conflict',
+    'stable_identity',
+    'identity_unstable',
+    'identity_verifying',
+    'page_controls',
+  ][
+    checkinRules().login_state(
+      page.sameOrigin === true,
+      !!page.secondFactor,
+      !!page.challenge,
+      !!page.completionRequired,
+      !!page.loginError,
+      !!page.loginForm,
+      !!(current?.identityPending || current?.sessionRejected),
+      !!current?.identityConflict,
+      stableIdentitySamples(previous, current),
+      !!identitySampleKey(previous),
+      hasIdentity,
+      samples.length > 1,
+    )
+  ];
+  if (decision === 'oauth_pending')
     return result('pending', 'oauth_pending', 'OAuth 尚未返回本站，等待授权流程完成');
-  if (page.secondFactor)
+  if (decision === 'second_factor_pending')
     return result('blocked', 'second_factor_pending', `登录后进入${page.secondFactor}步骤`);
-  if (page.challenge)
+  if (decision === 'challenge_pending')
     return result(
       'blocked',
       'challenge_pending',
       `${page.challenge.kind ?? '安全验证'}尚未完成，暂不确认登录成功`,
     );
-  if (page.completionRequired)
+  if (decision === 'account_completion_required')
     return result(
       'blocked',
       'account_completion_required',
       '授权后仍需完成注册、绑定或补充账号资料',
     );
-  if (page.loginError)
+  if (decision === 'login_rejected')
     return result('failed', 'login_rejected', `站点返回登录失败：${page.loginError}`);
 
-  if (page.loginForm)
+  if (decision === 'login_form_visible')
     return result('pending', 'login_form_visible', '页面仍显示登录表单，尚未完成登录');
 
-  const current = samples.at(-1);
-  if (current?.identityPending)
+  if (decision === 'identity_pending')
     return result(
       'pending',
       current.sessionRejected ? 'session_probe_rejected' : 'identity_sources_disagree',
-      current.identityPending,
+      current.identityPending || '网站未接受当前登录状态，请重新登录',
     );
-  if (current?.identityConflict)
+  if (decision === 'identity_conflict')
     return result(
       'failed',
       'identity_conflict',
       `当前登录身份证据冲突：${current.identityConflict}`,
       current,
     );
-  if (
-    identitySampleKey(samples.at(-2)) &&
-    identitySampleKey(current) &&
-    !stableIdentitySamples(samples.at(-2), current)
-  )
+  if (decision === 'identity_unstable')
     return result(
       'pending',
-      'identity_unstable',
-      '当前登录身份在连续读取中发生变化，暂不采用页面成功控件',
-      current,
+      decision,
+      '连续两次读取的账号资料不一致或不完整，尚不能确认登录',
+      hasIdentity ? current : undefined,
     );
-  if (
-    ['api', 'visible'].includes(current?.source) &&
-    stableIdentitySamples(samples.at(-2), current)
-  )
+  if (decision === 'stable_identity')
     return result(
       'authenticated',
       current.pageCorroborated
@@ -76,15 +101,8 @@ export function classifyLoginState(page = {}, samples = []) {
           : `当前账号资料连续两次显示一致的${current.userId ? `用户 ID ${current.userId}` : '完整登录标识'}`,
       current,
     );
-  if (identitySampleKey(current))
-    return result(
-      'pending',
-      samples.length > 1 ? 'identity_unstable' : 'identity_verifying',
-      samples.length > 1
-        ? '当前登录身份尚未形成连续一致的有效样本'
-        : '已读到当前账号身份，正在重新读取以确认会话稳定',
-      current,
-    );
+  if (decision === 'identity_verifying')
+    return result('pending', decision, '已读到当前账号，正在再次核对', current);
   if (page.successIndicator)
     return result('authenticated', 'success_indicator', '命中可见的本站登录成功标志');
   if (page.logoutControl)
@@ -173,17 +191,27 @@ export class LoginStateResolver {
     let samples = [];
     let lastIdentityReason;
     let lastProbeState;
-    let state;
+    const readState = (page) => {
+      const state = classifyLoginState(page, samples);
+      if (state.reason === 'login_form_visible') {
+        samples = [];
+        lastIdentityReason = null;
+        lastProbeState = null;
+      }
+      if (state.status === 'authenticated' && !state.identity && lastIdentityReason)
+        return lastIdentityReason;
+      return state;
+    };
+    const interrupted = (state) =>
+      state.status === 'blocked' ||
+      state.status === 'failed' ||
+      state.reason === 'oauth_pending' ||
+      state.reason === 'session_probe_rejected' ||
+      (stopOnLoginForm && state.reason === 'login_form_visible');
     for (;;) {
       const page = this.readPage(site);
-      state = classifyLoginState(page, samples);
-      if (state.status === 'authenticated' && lastIdentityReason) state = lastIdentityReason;
-      if (
-        (state.status !== 'pending' && state.status !== 'authenticated') ||
-        state.reason === 'oauth_pending' ||
-        (stopOnLoginForm && state.reason === 'login_form_visible')
-      )
-        return state;
+      let state = readState(page);
+      if (interrupted(state)) return state;
       if (
         state.status === 'authenticated' &&
         (typeof this.readIdentity !== 'function' || this.now() >= deadline)
@@ -208,40 +236,35 @@ export class LoginStateResolver {
             },
           });
         } catch {}
-        if (identity?.identityPending) {
-          lastIdentityReason = classifyLoginState(this.readPage(site), [identity]);
-          lastProbeState = null;
-          samples = [identity];
-          state = lastIdentityReason;
-          if (identity.sessionRejected) return state;
-        } else if (identity?.identityConflict || identitySampleKey(identity)) {
-          lastProbeState = null;
-          samples = [...samples.slice(-1), identity];
-          state = classifyLoginState(this.readPage(site), samples);
-          if (['identity_verifying', 'identity_unstable'].includes(state.reason))
-            lastIdentityReason = state;
-          else if (state.status === 'authenticated') lastIdentityReason = null;
-          if (state.status !== 'pending' || state.reason === 'oauth_pending') return state;
-          if (
-            state.reason === 'identity_verifying' &&
-            (page.successIndicator || page.logoutControl || page.checkinControl)
+        const previous = samples.at(-1);
+        samples = identitySampleKey(previous) ? [previous, identity] : [identity];
+        lastProbeState =
+          identitySampleKey(identity) || identity?.identityPending
+            ? null
+            : (identityProbePendingState(site, messages) ?? lastProbeState);
+        const updatedPage = this.readPage(site);
+        state = readState(updatedPage);
+        if (interrupted(state)) return state;
+        if (lastProbeState?.reason === 'session_probe_rejected') return lastProbeState;
+        if (state.status === 'authenticated') return state;
+        if (
+          ['identity_verifying', 'identity_unstable', 'identity_sources_disagree'].includes(
+            state.reason,
           )
-            continue;
-        } else {
-          samples = [];
-          state = classifyLoginState(this.readPage(site));
-          if (state.status === 'authenticated' && lastIdentityReason) state = lastIdentityReason;
-          lastProbeState = identityProbePendingState(site, messages) ?? lastProbeState;
-          if (lastProbeState?.reason === 'session_probe_rejected') return lastProbeState;
-          if (state.status !== 'pending' || state.reason === 'oauth_pending') return state;
-          if (
-            stopOnLoginForm &&
-            state.reason === 'login_entry_visible' &&
-            !lastIdentityReason &&
-            !lastProbeState
-          )
-            return state;
-        }
+        )
+          lastIdentityReason = state;
+        if (
+          state.reason === 'identity_verifying' &&
+          (updatedPage.successIndicator || updatedPage.logoutControl || updatedPage.checkinControl)
+        )
+          continue;
+        if (
+          stopOnLoginForm &&
+          state.reason === 'login_entry_visible' &&
+          !lastIdentityReason &&
+          !lastProbeState
+        )
+          return state;
       }
       if (this.now() >= deadline) {
         if (

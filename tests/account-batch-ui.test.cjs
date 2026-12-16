@@ -286,6 +286,7 @@ function editorFixture(
     { get: (target, key) => (key in target ? target[key] : key) },
   );
   const helpers = [
+    'interactiveLoginHint',
     'useAccountBatch',
     'AccountAddModes',
     'AccountBatchContent',
@@ -586,6 +587,26 @@ test('closing and reopening the modal cannot apply the closed session probe resu
   assert.match(textOf(tree), /首次读取本站登录页/);
 });
 
+for (const [pageStatus, reason] of [
+  ['unavailable', '登录页加载超时，未能读取登录入口'],
+  ['unknown', '网站验证尚未完成，暂时无法读取登录入口'],
+]) {
+  test(`the account editor shows the reason for login page status ${pageStatus}`, async () => {
+    const { parseAccountBatch } = await parser;
+    const fixture = editorFixture(parseAccountBatch, {
+      probe: async ({ siteId }) => {
+        const result = probeResult(siteId, [], pageStatus);
+        result.feature.loginOptions.evidence = [reason];
+        return result;
+      },
+    });
+    fixture.render();
+    const tree = await fixture.settle();
+    assert.ok(textOf(tree).includes(reason));
+    assert.match(textOf(tree), /更新登录方式/);
+  });
+}
+
 test('unknown, logged-in and unavailable pages explain the result and permit a manual GitHub choice', async () => {
   const { parseAccountBatch } = await parser;
   for (const [status, expected] of [
@@ -807,8 +828,8 @@ test('multiple third-party entries with the same canonical method require an exa
   loginSelect(tree).props.onChange({ target: { value: 'entry:linuxdo-login' } });
   tree = fixture.render();
   assert.equal(loginSelect(tree).props.value, 'entry:linuxdo-login');
-  assert.match(textOf(tree), /将打开「Linux DO 登录」入口/);
-  assert.match(textOf(tree), /第三方授权页登录并完成授权/);
+  assert.match(textOf(tree), /需要登录时将使用「Linux DO 登录」入口/);
+  assert.match(textOf(tree), /登录未完成时，扩展记录原因/);
   assert.match(textOf(tree), /不收集第三方密码/);
   const credentialNodes = descendants(tree),
     identifier = find(tree, (node) => node.props.label === '账号标识'),
@@ -892,7 +913,8 @@ test('a discovered email verification entry requires an identifier and never ask
   let tree = await fixture.settle();
   assert.equal(loginSelect(tree).props.value, 'entry:email-code');
   assert.match(textOf(tree), /本站已识别：邮箱验证码登录/);
-  assert.match(textOf(tree), /在页面完成验证码或其他验证/);
+  assert.match(textOf(tree), /当前已登录身份与本账号一致时，签到可以继续/);
+  assert.match(textOf(tree), /登录未完成时，扩展记录原因/);
   assert.equal(hasCredential(tree, '站点密码'), false);
   assert.equal(hasCredential(tree, 'GitHub 密码'), false);
   assert.equal(tree.props.footer.props.disabled, true);
@@ -912,6 +934,33 @@ test('a discovered email verification entry requires an identifier and never ask
   assert.equal(submitted[0].username, 'owner@example.test');
   assert.equal(submitted[0].password, '');
   assert.deepEqual(JSON.parse(JSON.stringify(submitted[0].loginEntry)), entry);
+});
+
+test('discovered interactive login routes explain unattended queue behavior and preserve the shared learning flow', async () => {
+  const { parseAccountBatch } = await parser;
+  for (const method of ['oauth', 'manual', 'passkey']) {
+    const entry = {
+      key: `${method}-login`,
+      method,
+      label: `${method} 登录`,
+      provider: method,
+      hrefPath: `/login/${method}`,
+    };
+    const fixture = editorFixture(parseAccountBatch, {
+      probe: async ({ siteId }) => probeEntries(siteId, [entry]),
+    });
+    fixture.render();
+    const tree = await fixture.settle(),
+      text = textOf(tree);
+    assert.match(text, /当前已登录身份与本账号一致时，签到可以继续/);
+    assert.equal(text.match(/扩展记录原因，队列继续处理下一个账号/g)?.length, 1);
+    assert.doesNotMatch(text, /手动启动时会等待你|等待本人操作/);
+    assert.match(text, /本站共用签到流程/);
+    assert.match(text, /学习本站流程/);
+    assert.equal(text.includes('等待你在原生系统提示中确认'), false);
+    assert.equal(text.includes('请在「'), false);
+    assert.equal(text.includes('在页面完成验证码或其他验证'), false);
+  }
 });
 
 test('unknown and already logged-in pages offer explicit manual routes without claiming site support', async () => {
@@ -1028,13 +1077,13 @@ test('an exact manually chosen OAuth entry survives forced probing without switc
   ).props.onClick();
   tree = fixture.render();
   assert.equal(loginSelect(tree).props.value, 'entry:linuxdo');
-  assert.match(textOf(tree), /将打开「Linux DO 登录」入口/);
+  assert.match(textOf(tree), /需要登录时将使用「Linux DO 登录」入口/);
   await fixture.settle();
   pending.resolve(probeEntries('site-b', [google]));
   tree = await fixture.settle();
   assert.equal(fixture.probes[1].force, true);
   assert.equal(loginSelect(tree).props.value, 'entry:linuxdo');
-  assert.match(textOf(tree), /将打开「Linux DO 登录」入口/);
+  assert.match(textOf(tree), /需要登录时将使用「Linux DO 登录」入口/);
   assert.equal(
     descendants(loginSelect(tree)).filter(
       (node) => node.type === 'option' && node.props.value === 'entry:linuxdo',

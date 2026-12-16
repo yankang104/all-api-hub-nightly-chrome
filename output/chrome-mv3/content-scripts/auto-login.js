@@ -1226,6 +1226,13 @@
     };
   }
 
+  // output/rust/checkin-rules.js
+  function checkinRules() {
+    return (checkinRules.instance ??= new WebAssembly.Instance(
+      new WebAssembly.Module(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0, 1, 52, 5, 96, 8, 127, 127, 127, 127, 127, 127, 127, 127, 1, 127, 96, 2, 124, 124, 1, 127, 96, 5, 127, 127, 127, 127, 127, 1, 127, 96, 4, 127, 127, 127, 127, 1, 127, 96, 12, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127, 1, 127, 3, 8, 7, 0, 1, 2, 2, 3, 4, 2, 4, 5, 1, 112, 1, 1, 1, 5, 3, 1, 0, 16, 6, 25, 3, 127, 1, 65, 128, 128, 192, 0, 11, 127, 0, 65, 128, 128, 192, 0, 11, 127, 0, 65, 128, 128, 192, 0, 11, 7, 172, 1, 10, 6, 109, 101, 109, 111, 114, 121, 2, 0, 13, 97, 99, 99, 111, 117, 110, 116, 95, 109, 97, 116, 99, 104, 0, 0, 14, 98, 97, 108, 97, 110, 99, 101, 95, 99, 104, 97, 110, 103, 101, 0, 1, 16, 99, 104, 101, 99, 107, 105, 110, 95, 114, 101, 115, 112, 111, 110, 115, 101, 0, 2, 22, 100, 105, 114, 101, 99, 116, 95, 99, 104, 101, 99, 107, 105, 110, 95, 111, 117, 116, 99, 111, 109, 101, 0, 3, 23, 108, 111, 103, 105, 110, 95, 99, 104, 101, 99, 107, 105, 110, 95, 99, 111, 110, 102, 105, 114, 109, 101, 100, 0, 4, 11, 108, 111, 103, 105, 110, 95, 115, 116, 97, 116, 101, 0, 5, 15, 115, 116, 97, 98, 108, 101, 95, 105, 100, 101, 110, 116, 105, 116, 121, 0, 6, 10, 95, 95, 100, 97, 116, 97, 95, 101, 110, 100, 3, 1, 11, 95, 95, 104, 101, 97, 112, 95, 98, 97, 115, 101, 3, 2, 10, 166, 2, 7, 69, 1, 1, 127, 65, 2, 33, 8, 2, 64, 2, 64, 32, 1, 13, 0, 32, 2, 13, 1, 65, 2, 65, 0, 32, 0, 27, 33, 8, 32, 5, 13, 0, 32, 0, 69, 13, 0, 65, 1, 65, 2, 65, 0, 32, 7, 27, 32, 6, 27, 33, 8, 11, 32, 8, 15, 11, 32, 0, 65, 2, 32, 4, 27, 65, 0, 32, 3, 27, 11, 29, 0, 65, 2, 32, 1, 68, 149, 214, 38, 232, 11, 46, 17, 62, 100, 32, 0, 68, 149, 214, 38, 232, 11, 46, 17, 62, 100, 27, 11, 53, 1, 1, 127, 65, 2, 33, 5, 2, 64, 32, 3, 13, 0, 2, 64, 2, 64, 32, 1, 13, 0, 32, 0, 13, 1, 65, 3, 65, 3, 65, 0, 32, 4, 27, 32, 2, 27, 15, 11, 32, 0, 69, 13, 1, 11, 65, 1, 33, 5, 11, 32, 5, 11, 29, 0, 32, 0, 65, 2, 65, 3, 65, 4, 65, 5, 32, 4, 27, 32, 3, 27, 32, 2, 27, 32, 0, 32, 0, 27, 32, 1, 27, 11, 27, 1, 1, 127, 65, 1, 33, 4, 2, 64, 32, 0, 13, 0, 32, 1, 32, 2, 32, 3, 114, 113, 33, 4, 11, 32, 4, 11, 64, 0, 32, 0, 65, 2, 65, 3, 65, 4, 65, 5, 65, 6, 65, 7, 65, 8, 65, 9, 65, 9, 65, 10, 32, 11, 27, 65, 11, 32, 10, 27, 32, 9, 27, 32, 8, 27, 32, 7, 27, 32, 6, 27, 32, 5, 27, 32, 4, 27, 32, 3, 27, 32, 2, 27, 32, 0, 32, 0, 27, 32, 1, 27, 11, 15, 0, 32, 0, 32, 2, 32, 3, 32, 4, 113, 32, 1, 27, 113, 11]))
+    )).exports;
+  }
+
   // src/shared/account-identity.js
   function readIdentitySource(site) {
     const source = site.identitySource;
@@ -1638,6 +1645,8 @@
     );
   }
   function compareAccountIdentity(identity, username, expectedUserId, options = {}) {
+    if (identity?.identityPending || identity?.sessionRejected)
+      return { match: "unknown", detail: identity.identityPending || "网站尚未确认当前登录状态" };
     if (identity?.identityConflict)
       return { match: "unknown", detail: `身份证据冲突：${identity.identityConflict}` };
     if (!identity)
@@ -1647,61 +1656,71 @@
       };
     const origin = `读自${identitySourceLabel(identity.source)}`;
     const owner = identity.userId ? options.knownUsers?.[identity.userId] : void 0;
+    const nameOwner = !expectedUserId && findIdentityOwner(identity, options.knownIdentities);
+    const expected = options.expectedIdentity;
+    const hasSavedName = !!(expected?.username || expected?.email);
+    const comparable = ["username", "email"].filter((field) => expected?.[field] && identity[field]);
+    const differentField = comparable.find(
+      (field) => !identitiesEqual(identity[field], expected[field])
+    );
+    const match = findIdentityMatch(identity, username, options.expectedAliases, expected);
+    const decision = ["unknown", "confirmed", "mismatch"][checkinRules().account_match(
+      identity.source === "api" || identity.source === "visible",
+      !!(owner || nameOwner),
+      !!expectedUserId,
+      !!identity.userId,
+      String(identity.userId) === String(expectedUserId),
+      !!differentField,
+      !!match,
+      hasSavedName ? comparable.length > 0 : !!(identity.username || identity.email)
+    )];
     if (owner)
       return {
-        match: "mismatch",
+        match: decision,
         detail: `当前登录的是用户 ID ${identity.userId}（本站账号 ${owner}，${origin}），本次要签到的是 ${expectedUserId ?? username}`
       };
     if (expectedUserId) {
-      if (!identity.userId)
+      if (decision === "unknown")
         return {
-          match: "unknown",
-          detail: `本账号已绑定用户 ID ${expectedUserId}，当前页面尚未返回用户 ID（${origin}）`
+          match: decision,
+          detail: identity.userId ? "本地保存的用户 ID 相同，但尚未确认当前登录会话" : `本账号已绑定用户 ID ${expectedUserId}，当前页面尚未返回用户 ID（${origin}）`
         };
-      if (String(identity.userId) !== String(expectedUserId))
+      if (decision === "mismatch")
         return {
-          match: "mismatch",
+          match: decision,
           detail: `当前登录的是用户 ID ${identity.userId}（${origin}），本次要签到的是 ${expectedUserId}`
         };
-      if (identity.source === "storage")
-        return { match: "unknown", detail: "本地保存的用户 ID 相同，但尚未确认当前登录会话" };
       return {
-        match: "confirmed",
+        match: decision,
         detail: `用户 ID ${identity.userId} 一致（${origin}，账号备注不参与身份核验）`
       };
     }
-    if (identity.source === "storage")
-      return { match: "unknown", detail: "本地登录态只是身份提示，不能证明当前登录账号" };
-    const nameOwner = findIdentityOwner(identity, options.knownIdentities);
     if (nameOwner)
       return {
-        match: "mismatch",
+        match: decision,
         detail: `当前登录名已绑定给本站其他账号 ${nameOwner.label ?? nameOwner.username ?? nameOwner.email}`
       };
-    const match = findIdentityMatch(
-      identity,
-      username,
-      options.expectedAliases,
-      options.expectedIdentity
-    );
-    if (match)
+    if (decision === "confirmed")
       return {
-        match: "confirmed",
+        match: decision,
         detail: match.source === "stored" ? `账号 ${username} 已保存的站点身份 ${match.expected} 与当前身份一致（${origin}）` : match.source === "alias" ? `账号 ${username} 保存的身份别名 ${match.expected} 与当前身份 ${match.value} 一致（${origin}）` : `账号 ${username} 的完整登录标识一致（${origin}）`
       };
-    if ((options.expectedIdentity?.username || options.expectedIdentity?.email) && !["username", "email"].some((field) => options.expectedIdentity[field] && identity[field]))
+    if (decision === "unknown") {
+      if (identity.source === "storage")
+        return { match: decision, detail: "本地登录态只是身份提示，不能证明当前登录账号" };
       return {
-        match: "unknown",
-        detail: `本站已绑定登录标识 ${options.expectedIdentity.username ?? options.expectedIdentity.email}，当前尚未返回可核对的字段（${origin}）`
+        match: decision,
+        detail: hasSavedName ? `本站已绑定登录标识 ${expected.username ?? expected.email}，当前尚未返回可核对的字段（${origin}）` : `站点未返回可比对的登录名（${origin}，昵称不作为唯一身份）`
       };
-    const currentName = identity.username ?? identity.email;
-    return currentName ? {
-      match: "mismatch",
-      detail: `当前登录的是 ${currentName}（${origin}），本次要签到的是 ${options.expectedIdentity?.username ?? options.expectedIdentity?.email ?? username}`
-    } : { match: "unknown", detail: `站点未返回可比对的登录名（${origin}，昵称不作为唯一身份）` };
+    }
+    return {
+      match: decision,
+      detail: differentField ? `当前${differentField === "email" ? "邮箱" : "登录名"}与本站已绑定的账号不一致（${origin}）` : `当前登录的是 ${identity.username ?? identity.email}（${origin}），本次要签到的是 ${username}`
+    };
   }
   function identitySampleKey(identity) {
-    if (!identity || identity.identityConflict || identity.source === "storage") return null;
+    if (!["api", "visible"].includes(identity?.source) || identity.identityConflict || identity.identityPending || identity.sessionRejected)
+      return null;
     if (identity.userId) return JSON.stringify([identity.source, "id", String(identity.userId)]);
     if (!identity.username && !identity.email) return null;
     return JSON.stringify([
@@ -1712,8 +1731,14 @@
     ]);
   }
   function stableIdentitySamples(first, second) {
-    const key = identitySampleKey(first);
-    return !!key && key === identitySampleKey(second);
+    if (!identitySampleKey(first) || !identitySampleKey(second)) return false;
+    return !!checkinRules().stable_identity(
+      first.source === second.source,
+      !!(first.userId || second.userId),
+      !!first.userId && !!second.userId && String(first.userId) === String(second.userId),
+      !first.username && !second.username || identitiesEqual(first.username, second.username),
+      !first.email && !second.email || identitiesEqual(first.email, second.email)
+    );
   }
   function resolveIdentityPage(site, document2, location2) {
     const safeUrl = (path) => {
@@ -3906,7 +3931,7 @@
         {
           order: 301,
           run() {
-            __contentState.Lm = `若本站是「登录即签到」（登录成功后自动完成、页面上没有签到按钮），回扩展里点「登录即签到」即可保存完整流程`;
+            __contentState.Lm = `若本站在登录时发放签到奖励，无需点签到按钮，可回扩展选择「登录即签到」保存流程。运行时扩展会自动核对签到结果`;
           }
         },
         {
@@ -4637,6 +4662,122 @@
     };
   }
 
+  // src/shared/checkin-results.js
+  var checkinSuccessWords = [
+    "签到成功",
+    "打卡成功",
+    "领取成功",
+    "奖励到账",
+    "check-in success",
+    "checked in successfully"
+  ];
+  var checkinAlreadyWords = [
+    "已签到",
+    "已经签到",
+    "重复签到",
+    "already checked in",
+    "checked in today",
+    "已打卡",
+    "已领取"
+  ];
+  var checkinReceiptWords = [...checkinAlreadyWords, ...checkinSuccessWords];
+  function checkinRequestHeaders(method, body, headers) {
+    return {
+      ...method === "POST" ? { "Idempotency-Key": `"${crypto.randomUUID()}"` } : {},
+      ...body ? { "Content-Type": "application/json" } : {},
+      ...headers
+    };
+  }
+  function checkinMessageWithoutTotals(text) {
+    return text.replace(
+      /[，,。！!\s]+(?:已)?(?:累计|累計|连续|連續|总计|總計)\s*(?:已)?(?:签到|簽到|打卡)\s*\d+\s*(?:天|日|次)[。！!\s]*$/,
+      ""
+    );
+  }
+  function excludesCheckinMessage(text) {
+    if (/昨天|昨日|前天|前日|累计|累計|连续|連續|总计|總計|历史|歷史|记录|記錄|日历|日曆|说明|說明|规则|規則|例如|示例|尚未|未签到|未簽到|签到失败|簽到失敗|未成功|(?:已签到|已簽到)\s*\d+\s*(?:天|日|次)/.test(
+      text
+    ) || /\b(?:yesterday|history|records?|legend|example|last (?:week|month|year)|(?:a|one|\d+) (?:days?|weeks?|months?|years?) ago)\b/i.test(
+      text
+    ) || /\b(?:not|never|[a-z]+n['’]t)\s+(?:(?:yet|already)\s+)?checked\s+in\b/i.test(text))
+      return true;
+    if (!/\balready\s+(?:signed|logged)\s+in\b/i.test(text)) return false;
+    const message = text.toLowerCase();
+    return !checkinReceiptWords.some((word) => message.includes(word));
+  }
+  function responseObject(value) {
+    return typeof value === "object" && value && !Array.isArray(value) ? value : null;
+  }
+  function responseMessage(payload) {
+    const data = responseObject(payload.data);
+    const message = payload.message ?? payload.msg ?? data?.message ?? data?.msg;
+    return typeof message === "string" ? message : "";
+  }
+  function isHtmlResponse(contentType, body) {
+    const type = contentType.toLowerCase();
+    const start = body.trimStart().slice(0, 512);
+    return type.includes("text/html") || type.includes("application/xhtml+xml") || /^<!doctype\s+html\b|^<html\b|<(?:head|body|form)\b/i.test(start);
+  }
+  function readCheckinResponse(status, contentType, body, words, matches) {
+    if (status === 401 || status === 403)
+      return { verdict: "auth-expired", message: `登录态无效（HTTP ${status}）` };
+    if (status === 404 || status === 405)
+      return { verdict: "unsupported", message: `站点没有这个签到接口（HTTP ${status}）` };
+    if (status === 408 || status >= 500)
+      return { verdict: "unreadable", message: `签到接口未返回可靠结果（HTTP ${status}）` };
+    if (isHtmlResponse(contentType, body))
+      return { verdict: "unsupported", message: "接口返回 HTML 页面而非 JSON" };
+    let payload;
+    try {
+      payload = responseObject(JSON.parse(body));
+    } catch {
+      payload = null;
+    }
+    if (!payload && status >= 400)
+      return { verdict: "unsupported", message: `接口返回 HTTP ${status}` };
+    const data = responseObject(payload?.data);
+    const message = payload ? responseMessage(payload) : "";
+    const text = checkinMessageWithoutTotals(payload ? message : body);
+    const current = !excludesCheckinMessage(text);
+    const verdict = ["unreadable", "claims-failure", "claims-already", "claims-success"][checkinRules().checkin_response(
+      status >= 400 || payload?.success === false || data?.success === false,
+      payload?.already === true || data?.already === true,
+      current && (payload?.success === true || data?.success === true || payload?.code === 0 || payload?.ret === 1),
+      current && matches(text, words.already),
+      current && matches(text, words.success)
+    )];
+    const descriptions = {
+      "claims-already": "接口提示今日已签到",
+      "claims-success": payload ? "接口返回成功标志" : "接口返回签到成功",
+      "claims-failure": `接口返回失败（HTTP ${status}）`,
+      unreadable: payload ? "响应缺少可识别的成功或已签到标志" : "响应不是 JSON 且无可识别文案"
+    };
+    return { verdict, message: message || descriptions[verdict] };
+  }
+  function compareBalances(before, after) {
+    if (!before || !after || before.fromVisibleText && after.fromVisibleText && before.visiblePath && after.visiblePath && before.visiblePath !== after.visiblePath)
+      return { verdict: "unknown" };
+    const reward = after.quota + after.usedQuota - (before.quota + before.usedQuota);
+    const usageDelta = after.usedQuota - before.usedQuota;
+    const verdict = ["unchanged", "already-used", "rewarded"][checkinRules().balance_change(reward, usageDelta)];
+    return {
+      reward,
+      usageDelta,
+      balanceDelta: after.quota - before.quota,
+      verdict,
+      quotaAfter: after.quota,
+      ...after.symbol ? { balanceSymbol: after.symbol } : {}
+    };
+  }
+  function loginCheckinConfirmed(pageResult, loggedInNow, balanceIncreased) {
+    return !!checkinRules().login_checkin_confirmed(
+      pageResult === "already",
+      loggedInNow,
+      pageResult === "success",
+      balanceIncreased
+    );
+  }
+
   // src/shared/login-state.js
   function classifyLoginState(page = {}, samples = []) {
     const result = (status, reason, detail, identity) => ({
@@ -4645,61 +4786,85 @@
       detail,
       ...identity ? { identity } : {}
     });
-    if (page.sameOrigin !== true)
+    const previous = samples.at(-2);
+    const current = samples.at(-1);
+    const hasIdentity = !!identitySampleKey(current);
+    const decision = [
+      "oauth_pending",
+      "second_factor_pending",
+      "challenge_pending",
+      "account_completion_required",
+      "login_rejected",
+      "login_form_visible",
+      "identity_pending",
+      "identity_conflict",
+      "stable_identity",
+      "identity_unstable",
+      "identity_verifying",
+      "page_controls"
+    ][checkinRules().login_state(
+      page.sameOrigin === true,
+      !!page.secondFactor,
+      !!page.challenge,
+      !!page.completionRequired,
+      !!page.loginError,
+      !!page.loginForm,
+      !!(current?.identityPending || current?.sessionRejected),
+      !!current?.identityConflict,
+      stableIdentitySamples(previous, current),
+      !!identitySampleKey(previous),
+      hasIdentity,
+      samples.length > 1
+    )];
+    if (decision === "oauth_pending")
       return result("pending", "oauth_pending", "OAuth 尚未返回本站，等待授权流程完成");
-    if (page.secondFactor)
+    if (decision === "second_factor_pending")
       return result("blocked", "second_factor_pending", `登录后进入${page.secondFactor}步骤`);
-    if (page.challenge)
+    if (decision === "challenge_pending")
       return result(
         "blocked",
         "challenge_pending",
         `${page.challenge.kind ?? "安全验证"}尚未完成，暂不确认登录成功`
       );
-    if (page.completionRequired)
+    if (decision === "account_completion_required")
       return result(
         "blocked",
         "account_completion_required",
         "授权后仍需完成注册、绑定或补充账号资料"
       );
-    if (page.loginError)
+    if (decision === "login_rejected")
       return result("failed", "login_rejected", `站点返回登录失败：${page.loginError}`);
-    if (page.loginForm)
+    if (decision === "login_form_visible")
       return result("pending", "login_form_visible", "页面仍显示登录表单，尚未完成登录");
-    const current = samples.at(-1);
-    if (current?.identityPending)
+    if (decision === "identity_pending")
       return result(
         "pending",
         current.sessionRejected ? "session_probe_rejected" : "identity_sources_disagree",
-        current.identityPending
+        current.identityPending || "网站未接受当前登录状态，请重新登录"
       );
-    if (current?.identityConflict)
+    if (decision === "identity_conflict")
       return result(
         "failed",
         "identity_conflict",
         `当前登录身份证据冲突：${current.identityConflict}`,
         current
       );
-    if (identitySampleKey(samples.at(-2)) && identitySampleKey(current) && !stableIdentitySamples(samples.at(-2), current))
+    if (decision === "identity_unstable")
       return result(
         "pending",
-        "identity_unstable",
-        "当前登录身份在连续读取中发生变化，暂不采用页面成功控件",
-        current
+        decision,
+        "连续两次读取的账号资料不一致或不完整，尚不能确认登录",
+        hasIdentity ? current : void 0
       );
-    if (["api", "visible"].includes(current?.source) && stableIdentitySamples(samples.at(-2), current))
+    if (decision === "stable_identity")
       return result(
         "authenticated",
         current.pageCorroborated ? "network_page_identity" : current.source === "api" ? "stable_api_identity" : "stable_page_identity",
         current.pageCorroborated ? "网站实际返回的当前账号与页面个人资料连续核对一致" : current.source === "api" ? `当前用户接口${current.endpoint ? ` ${current.endpoint} ` : ""}连续两次返回一致的${current.userId ? `用户 ID ${current.userId}` : "完整登录标识"}` : `当前账号资料连续两次显示一致的${current.userId ? `用户 ID ${current.userId}` : "完整登录标识"}`,
         current
       );
-    if (identitySampleKey(current))
-      return result(
-        "pending",
-        samples.length > 1 ? "identity_unstable" : "identity_verifying",
-        samples.length > 1 ? "当前登录身份尚未形成连续一致的有效样本" : "已读到当前账号身份，正在重新读取以确认会话稳定",
-        current
-      );
+    if (decision === "identity_verifying")
+      return result("pending", decision, "已读到当前账号，正在再次核对", current);
     if (page.successIndicator)
       return result("authenticated", "success_indicator", "命中可见的本站登录成功标志");
     if (page.logoutControl)
@@ -4776,13 +4941,22 @@
       let samples = [];
       let lastIdentityReason;
       let lastProbeState;
-      let state;
+      const readState = (page) => {
+        const state = classifyLoginState(page, samples);
+        if (state.reason === "login_form_visible") {
+          samples = [];
+          lastIdentityReason = null;
+          lastProbeState = null;
+        }
+        if (state.status === "authenticated" && !state.identity && lastIdentityReason)
+          return lastIdentityReason;
+        return state;
+      };
+      const interrupted = (state) => state.status === "blocked" || state.status === "failed" || state.reason === "oauth_pending" || state.reason === "session_probe_rejected" || stopOnLoginForm && state.reason === "login_form_visible";
       for (; ; ) {
         const page = this.readPage(site);
-        state = classifyLoginState(page, samples);
-        if (state.status === "authenticated" && lastIdentityReason) state = lastIdentityReason;
-        if (state.status !== "pending" && state.status !== "authenticated" || state.reason === "oauth_pending" || stopOnLoginForm && state.reason === "login_form_visible")
-          return state;
+        let state = readState(page);
+        if (interrupted(state)) return state;
         if (state.status === "authenticated" && (typeof this.readIdentity !== "function" || this.now() >= deadline))
           return state;
         if (typeof this.readIdentity === "function" && !page.loginForm && this.now() < deadline) {
@@ -4805,32 +4979,22 @@
             });
           } catch {
           }
-          if (identity?.identityPending) {
-            lastIdentityReason = classifyLoginState(this.readPage(site), [identity]);
-            lastProbeState = null;
-            samples = [identity];
-            state = lastIdentityReason;
-            if (identity.sessionRejected) return state;
-          } else if (identity?.identityConflict || identitySampleKey(identity)) {
-            lastProbeState = null;
-            samples = [...samples.slice(-1), identity];
-            state = classifyLoginState(this.readPage(site), samples);
-            if (["identity_verifying", "identity_unstable"].includes(state.reason))
-              lastIdentityReason = state;
-            else if (state.status === "authenticated") lastIdentityReason = null;
-            if (state.status !== "pending" || state.reason === "oauth_pending") return state;
-            if (state.reason === "identity_verifying" && (page.successIndicator || page.logoutControl || page.checkinControl))
-              continue;
-          } else {
-            samples = [];
-            state = classifyLoginState(this.readPage(site));
-            if (state.status === "authenticated" && lastIdentityReason) state = lastIdentityReason;
-            lastProbeState = identityProbePendingState(site, messages) ?? lastProbeState;
-            if (lastProbeState?.reason === "session_probe_rejected") return lastProbeState;
-            if (state.status !== "pending" || state.reason === "oauth_pending") return state;
-            if (stopOnLoginForm && state.reason === "login_entry_visible" && !lastIdentityReason && !lastProbeState)
-              return state;
-          }
+          const previous = samples.at(-1);
+          samples = identitySampleKey(previous) ? [previous, identity] : [identity];
+          lastProbeState = identitySampleKey(identity) || identity?.identityPending ? null : identityProbePendingState(site, messages) ?? lastProbeState;
+          const updatedPage = this.readPage(site);
+          state = readState(updatedPage);
+          if (interrupted(state)) return state;
+          if (lastProbeState?.reason === "session_probe_rejected") return lastProbeState;
+          if (state.status === "authenticated") return state;
+          if (["identity_verifying", "identity_unstable", "identity_sources_disagree"].includes(
+            state.reason
+          ))
+            lastIdentityReason = state;
+          if (state.reason === "identity_verifying" && (updatedPage.successIndicator || updatedPage.logoutControl || updatedPage.checkinControl))
+            continue;
+          if (stopOnLoginForm && state.reason === "login_entry_visible" && !lastIdentityReason && !lastProbeState)
+            return state;
         }
         if (this.now() >= deadline) {
           if (["identity_verifying", "identity_unstable"].includes(state.reason) || ["identity_verifying", "identity_unstable"].includes(lastIdentityReason?.reason))
@@ -5382,7 +5546,6 @@
       "ap",
       "op",
       "sp",
-      "cp",
       "lp",
       "up",
       "dp",
@@ -5535,27 +5698,14 @@
     function Ct(e = __contentScope.F) {
       return (0, __contentScope.St)(e) ? true : !!(0, __contentScope.yt)(document, e);
     }
-    function wt(e, t = __contentScope.F, n) {
-      let r = (0, __contentScope.L)(e);
-      if (__contentScope.ct.test(r) && !__contentScope.lt.test(r))
-        return {
-          verdict: `keep`,
-          reason: `候选关闭按钮自身是签到动作「${r.slice(0, 20)}」`
-        };
-      let i = n ?? (0, __contentScope.vt)(e);
-      if ((0, __contentScope.ht)(r)) return { verdict: `close` };
-      if (i) {
-        let e2 = (0, __contentScope.yt)(i, t);
-        if (e2) {
-          let t2 = e2.text ? `「${e2.text.slice(0, 20)}」` : ``;
-          return { verdict: `keep`, reason: `弹窗内含签到${e2.kind}${t2}` };
-        }
-        return { verdict: `close` };
-      }
-      return (0, __contentScope.St)(t) && !(0, __contentScope.ht)(r) ? {
-        verdict: `keep`,
-        reason: `关闭按钮归属不明，且页面存在含签到控件的弹窗`
-      } : { verdict: `close` };
+    function wt(button, alreadyWords = __contentScope.F, dialog = button.closest(__contentScope.Mt)) {
+      if (!dialog || !isOrdinaryNotice(dialog, alreadyWords))
+        return { verdict: `keep`, reason: `无法确认是普通公告` };
+      const label = (button.innerText ?? ``).trim() || (0, __contentScope.L)(button);
+      const dismiss = label ? (0, __contentScope.ht)(label) || __contentScope.gt.has(label.replace(/\s+/g, ``).toLowerCase()) : button.matches(
+        `.semi-modal-close, .ant-modal-close, .modal-close, .close-btn, [data-slot="dialog-close"], [data-radix-dialog-close]`
+      );
+      return dismiss ? { verdict: `close` } : { verdict: `keep`, reason: `这个控件不是公告关闭按钮` };
     }
     function Ft(e) {
       if (e) {
@@ -5735,29 +5885,40 @@
       }
       return { closed: a, kept: o, lostEvidence: s };
     }
-    function Xt(e) {
-      return [...e.querySelectorAll(__contentScope.Ut), ...(0, __contentScope.z)(e)].some(
-        (e2) => (0, __contentScope.It)(e2) && ((0, __contentScope.ht)((0, __contentScope.L)(e2)) || (0, __contentScope._t)(e2))
+    function isOrdinaryNotice(dialog, alreadyWords) {
+      if (!dialog.matches(__contentScope.Mt)) return false;
+      const heading = dialog.querySelector(
+        `h1, h2, h3, h4, [role="heading"], .semi-modal-title, .ant-modal-title, [data-slot="dialog-title"]`
       );
+      const title = heading?.innerText || dialog.getAttribute(`aria-label`) || dialog.innerText.split(/\r?\n/, 1)[0];
+      if (!/^(?:(?:系统|系统更新|重要|最新|网站|站点|站内|平台|服务|更新|维护|温馨|通知)?(?:公告|通知|通告)|(?:(?:system|service|important|site|maintenance)\s+)?(?:announcements?|notices?)\b)/i.test(
+        title.trim()
+      ))
+        return false;
+      if (dialog.querySelector(
+        `form, input:not([type="hidden"]), textarea, select, [contenteditable="true"], iframe, canvas, [role="slider"]`
+      ))
+        return false;
+      const controls = (0, __contentScope.z)(dialog).map(__contentScope.L).join(` `);
+      if (/授权|授權|同意|协议|協議|隐私|隱私|验证|驗證|滑块|滑塊|扫码|掃碼|领取|領取|奖励|獎勵|签到成功|已签到|抽奖|支付|删除|authorize|authorization|consent|accept|privacy|terms|captcha|verif(?:y|ication)|slider|claim|reward/i.test(
+        `${dialog.innerText} ${controls}`
+      ) || /登录|登入|签到|簽到|打卡|sign[\s-]?in|log[\s-]?in|check[\s-]?in/i.test(controls))
+        return false;
+      return !(0, __contentScope.yt)(dialog, alreadyWords);
     }
     async function Zt(e, t, n, r) {
       let i = (0, __contentScope.Ft)(n);
       if (!i) return `absent`;
-      if ((0, __contentScope.St)(e)) return `functional`;
-      let a = (0, __contentScope.Lt)(i);
-      if (a.some((t2) => (0, __contentScope.yt)(t2, e))) return `functional`;
-      let o = `${__contentScope.ft.join(`, `)}, ${__contentScope.Mt}`, s = [
-        ...new Set(
-          a.flatMap((e2) => [...e2.matches(o) ? [e2] : [], ...(0, __contentScope.xe)(o, e2)])
-        )
-      ].filter(__contentScope.It);
-      if (s.length === 0 && !a.some((e2) => (0, __contentScope.Xt)(e2))) return `skipped`;
+      const dialogs = [...document.querySelectorAll(__contentScope.Mt)].filter(__contentScope.It);
+      if (dialogs.length !== 1) return `skipped`;
+      const [dialog] = dialogs;
+      if (!(0, __contentScope.Lt)(i).some((root) => root.contains(dialog))) return `skipped`;
+      if (!isOrdinaryNotice(dialog, e)) return `functional`;
       if (r.escapedOverlays.has(i)) return `failed`;
       r.escapedOverlays.add(i);
       let c = r.failedButtons.size > 0 ? `已尝试的公告关闭按钮未生效` : `当前公告没有可用的关闭按钮`;
       t.push(`${c}（${(0, __contentScope.N)(i)}），尝试一次 Esc`);
-      let l = document.activeElement;
-      return (0, __contentScope.Ye)([l && s.some((e2) => e2.contains(l)) ? l : s[s.length - 1] ?? i]), await (0, __contentScope.Jt)(i, n, __contentScope.Dt) ? `gone` : `failed`;
+      return (0, __contentScope.Ye)([dialog]), await (0, __contentScope.Jt)(i, n, __contentScope.Dt) ? `gone` : `failed`;
     }
     async function Qt(e, t, {
       waitForAppear: n = false,
@@ -5782,7 +5943,7 @@
           }
       }
       let { closed: c, kept: l, lostEvidence: u } = s, d = await (0, __contentScope.Zt)(o, t, r, i), f2 = (0, __contentScope.Vt)(r);
-      return c > 0 ? t.push(f2 ? `关闭了 ${c} 个公告，但页面仍有遮罩` : `关闭了 ${c} 个公告/弹窗`) : d === `gone` ? t.push(`已用 Esc 关闭挡住页面的公告弹窗`) : l > 0 || d === `functional` ? t.push(`保留了 ${Math.max(l, 1)} 个含登录/签到控件的弹窗，未作为公告关闭`) : f2 ? d === `failed` ? t.push(
+      return c > 0 ? t.push(f2 ? `关闭了 ${c} 个公告，但页面仍有遮罩` : `关闭了 ${c} 个公告/弹窗`) : d === `gone` ? t.push(`已用 Esc 关闭挡住页面的公告弹窗`) : l > 0 || d === `functional` ? t.push(`已保留需要操作或用途不明的弹窗，未作为公告关闭`) : f2 ? d === `failed` ? t.push(
         i.failedButtons.size > 0 ? `已尝试的公告关闭按钮未生效，Esc 也未解除遮挡，后续操作仍被挡住` : `当前遮挡层没有可用的公告关闭按钮，Esc 也未解除遮挡`
       ) : t.push(
         i.failedButtons.size > 0 ? `公告关闭按钮未能解除遮挡，未对归属不明的浮层继续按 Esc` : `当前遮挡层没有可安全点击的公告关闭按钮，未对归属不明的浮层按 Esc`
@@ -5905,6 +6066,14 @@
         (0, __contentScope.Rn)(control)
       );
     }
+    function isPasswordLoginControl(control) {
+      const label = (control.innerText || control.textContent || control.getAttribute(`aria-label`) || control.value || ``).replace(/\s+/g, ``);
+      return !/忘记|重置|找回|修改|验证码|登录链接|forgot|reset|recover|change|signup|register|emailcode|magiclink/i.test(
+        label
+      ) && /^(?:使用|通过|用)?(?:邮箱或用户名|用户名或邮箱|邮箱|用户名|账号|密码|账密|账号密码)(?:登录|登陆|登入)[.!。！›»>→]*$|账号密码|^(?:sign|log)in(?:with|using)?(?:email|password)$|^(?:use|continuewith)password$|^password(?:login)?$/i.test(
+        label
+      );
+    }
     function Nn() {
       let e;
       try {
@@ -5923,13 +6092,15 @@
       return null;
     }
     function In() {
+      let loginButton = null;
       for (let e of document.querySelectorAll(`button, [role="button"]`)) {
         if (!(0, __contentScope.O)(e) || isLoginHelpControl(e)) continue;
+        if (isPasswordLoginControl(e)) return e;
         let t = (0, __contentScope.Rn)(e).replace(/\s+/g, ``).toLowerCase();
         if (t && !__contentScope.Fn.some((e2) => t.includes(e2.replace(/\s+/g, ``))) && (directLoginLabel.test(t) || __contentScope.Pn.some((e2) => t.includes(e2))))
-          return e;
+          loginButton ??= e;
       }
-      return null;
+      return loginButton;
     }
     function Ln() {
       let e;
@@ -6013,7 +6184,7 @@
     function describeLoginControl(control) {
       if (!(0, __contentScope.O)(control) || isLoginHelpControl(control)) return null;
       const matchText = (0, __contentScope.Rn)(control).replace(/\s+/g, ` `).trim().slice(0, 120);
-      if (directLoginLabel.test(matchText)) return null;
+      if (directLoginLabel.test(matchText) || isPasswordLoginControl(control)) return null;
       let hrefPath = ``, url = null;
       try {
         if (control instanceof HTMLAnchorElement && control.href) {
@@ -6095,7 +6266,8 @@
       const authorizationAction = /^(?:第三方(?:账号)?登录|授权(?:登录|并登录)?|(?:使用|通过|用).+(?:登录|登陆|登入|继续)|(?:sign[\s-]?in|log[\s-]?in)\s+with\s+.+|continue\s+with\s+.+|(?:oauth|openid|oidc|sso)(?:\s+(?:login|sign[\s-]?in))?)[.!。！›»>→]*$/i.test(
         matchText
       );
-      if (!authPath && !authorizationAction) return null;
+      if (!authorizationAction && (!authPath || url.origin === location.origin && /^\/(?:login|sign-?in)\/?$/i.test(hrefPath)))
+        return null;
       let hash = 2166136261;
       for (const char of `${matchText}|${hrefPath}`)
         hash = Math.imul(hash ^ char.charCodeAt(0), 16777619);
@@ -6231,7 +6403,7 @@
       return null;
     }
     function nr() {
-      return (0, __contentScope.D)(__contentScope.$t) || typeof __contentScope.zp === `function` && (0, __contentScope.zp)() ? `二次验证验证码` : null;
+      return (0, __contentScope.D)(__contentScope.$t) || typeof __contentScope.zp === `function` && (0, __contentScope.zp)() ? `一次性验证码` : null;
     }
     function rr(e) {
       try {
@@ -7539,19 +7711,6 @@
         clearTimeout(i);
       }
     }
-    function Wa(e, t) {
-      if (!e || !t || e.fromVisibleText && t.fromVisibleText && e.visiblePath && t.visiblePath && e.visiblePath !== t.visiblePath)
-        return { verdict: `unknown` };
-      let n = e.quota + e.usedQuota, r = t.quota + t.usedQuota - n, i = t.usedQuota - e.usedQuota, a = t.quota - e.quota, o;
-      return o = r > __contentScope.Ua ? `rewarded` : i > __contentScope.Ua ? `already-used` : `unchanged`, {
-        reward: r,
-        usageDelta: i,
-        balanceDelta: a,
-        verdict: o,
-        quotaAfter: t.quota,
-        ...t.symbol ? { balanceSymbol: t.symbol } : {}
-      };
-    }
     function Ga(e, t, n) {
       if (!e.verdict || e.verdict === `unknown`) return null;
       let r = t && t > 0 ? t : n === __contentScope.s.NEW_API ? 5e5 : 1, i = (e2, t2) => (0, __contentScope.Kr)(e2, { quotaPerUnit: r }, t2), a = (e2, t2) => (0, __contentScope.qr)(e2, { quotaPerUnit: r }, t2);
@@ -7812,6 +7971,24 @@
       let n = (0, __contentScope.et)(e, __contentScope.F);
       return n.length > 0 ? { kind: `already`, words: n.slice(0, 4) } : { kind: `unknown` };
     }
+    function isExcludedCheckinResult(element, text) {
+      return element.closest(
+        `table, [role="grid"], [class*="calendar" i], [class*="legend" i], [data-slot*="calendar" i]`
+      ) || excludesCheckinMessage(text);
+    }
+    function currentResultControl(selector) {
+      for (const part of (0, __contentScope.we)(selector)) {
+        const expected = /(?:^|>>)\s*text=(.+)$/i.exec(part)?.[1].trim();
+        for (const element of (0, __contentScope.xe)(part)) {
+          const label = (0, __contentScope.L)(element);
+          const current = checkinMessageWithoutTotals(label);
+          if (isExcludedCheckinResult(element, current)) continue;
+          if (expected && label !== current && !(0, __contentScope.I)(current, [expected])) continue;
+          return element;
+        }
+      }
+      return null;
+    }
     function readCheckinResultWords(root, words) {
       const page = root === document ? document.body : root;
       const elements = [page, ...page.querySelectorAll(`*`)];
@@ -7825,14 +8002,15 @@
         if (alreadyWord && pendingCheckin) return false;
         return elements.some((element) => {
           if (!(0, __contentScope.O)(element)) return false;
-          const text = (element.innerText ?? element.textContent ?? ``).replace(/\s+/g, ` `).trim();
+          const text = checkinMessageWithoutTotals(
+            (element.innerText ?? element.textContent ?? ``).replace(/\s+/g, ` `).trim()
+          );
           if (text.length > 240 || (0, __contentScope.et)(text, [word]).length === 0 || [...element.children].some(
-            (child) => (0, __contentScope.O)(child) && (0, __contentScope.et)(child.innerText ?? child.textContent ?? ``, [word]).length > 0
-          ) || element.closest(
-            `table, [role="grid"], [class*="calendar" i], [class*="legend" i], [data-slot*="calendar" i]`
-          ) || /累计|累計|连续|連續|总计|總計|历史|歷史|记录|記錄|日历|日曆|说明|說明|规则|規則|例如|示例|尚未|未签到|未簽到|签到失败|簽到失敗|未成功|(?:已签到|已簽到)\s*\d+\s*(?:天|日|次)|\bhistory\b|\brecords?\b|\blegend\b|\bexample\b/i.test(
-            text
-          ))
+            (child) => (0, __contentScope.O)(child) && (0, __contentScope.et)(
+              checkinMessageWithoutTotals(child.innerText ?? child.textContent ?? ``),
+              [word]
+            ).length > 0
+          ) || isExcludedCheckinResult(element, text))
             return false;
           if (!alreadyWord) return true;
           return !!element.closest(
@@ -7843,7 +8021,21 @@
         });
       });
     }
-    function Uu() {
+    function Uu(checkin, submittedReward = false) {
+      if (checkin) {
+        for (const [kind, selector] of [
+          [`already`, checkin.alreadySelector],
+          [`success`, checkin.successSelector]
+        ]) {
+          if (selector && currentResultControl(selector)) return { kind };
+        }
+        const alreadyWords = checkin.alreadyText?.length ? checkin.alreadyText : __contentScope.F;
+        const successWords = checkin.successText?.length ? checkin.successText : __contentScope.tt;
+        if (readCheckinResultWords(document.body, alreadyWords).length) return { kind: `already` };
+        const receiptWords = submittedReward ? [.../* @__PURE__ */ new Set([...successWords, ...__contentScope.ep])] : successWords;
+        if (readCheckinResultWords(document.body, receiptWords).length) return { kind: `success` };
+        return { kind: `unknown` };
+      }
       return (0, __contentScope.Wu)(document.body);
     }
     function Wu(e) {
@@ -7891,7 +8083,10 @@
     function Qu(e = document, t) {
       let n = (0, __contentScope.z)(e).filter(
         (e2) => (0, __contentScope.Zu)(e2) && (!t || (0, __contentScope.Md)({ ...t, text: void 0 }, e2) === null)
-      ), r = (e2) => (0, __contentScope.et)((0, __contentScope.L)(e2), __contentScope.F), i = n.filter(
+      ), r = (e2) => (0, __contentScope.et)(
+        checkinMessageWithoutTotals((0, __contentScope.L)(e2)),
+        __contentScope.F
+      ), i = n.filter(
         (e2) => !(0, __contentScope.R)(e2) && r(e2).length === 0 && e2.getAttribute(`aria-busy`) !== `true` && !__contentScope.Xu.test((0, __contentScope.L)(e2))
       );
       if (i.length === 1) {
@@ -7903,7 +8098,9 @@
         };
       }
       if (i.length > 1) return { kind: `ambiguous`, count: i.length };
-      let a = n.filter((e2) => (0, __contentScope.R)(e2) && r(e2).length > 0);
+      let a = n.filter(
+        (e2) => (0, __contentScope.R)(e2) && r(e2).length > 0 && !isExcludedCheckinResult(e2, checkinMessageWithoutTotals((0, __contentScope.L)(e2)))
+      );
       return a.length === 1 ? { kind: `already`, words: r(a[0]) } : a.length > 1 ? { kind: `ambiguous`, count: a.length } : { kind: `none` };
     }
     function $u(e) {
@@ -8069,6 +8266,9 @@
     function Ed() {
       return document.body?.innerText ?? document.body?.textContent ?? ``;
     }
+    function learnedResultWords(words) {
+      return words.filter((word) => word !== "今日已" && word !== "已生效");
+    }
     function Dd(e, t = `any`) {
       if (!e?.length) return false;
       let words = e.filter((word) => word.trim()).map((word) => word.trim()), resultWords = [
@@ -8076,7 +8276,7 @@
         ...__contentScope.F,
         ...__contentScope.nt,
         ...__contentScope.rt
-      ], resultCondition = words.some((word) => (0, __contentScope.et)(word, resultWords).length > 0), n = resultCondition ? (0, __contentScope.readCheckinResultWords)(document, words) : (0, __contentScope.et)((0, __contentScope.Ed)(), words), r = words.map((word) => n.includes(word));
+      ], resultCondition = words.some((word) => (0, __contentScope.et)(word, resultWords).length > 0), n = resultCondition ? (0, __contentScope.readCheckinResultWords)(document, learnedResultWords(words)) : (0, __contentScope.et)((0, __contentScope.Ed)(), words), r = words.map((word) => n.includes(word));
       return t === `all` ? r.length > 0 && r.every(Boolean) : r.some(Boolean);
     }
     function Od(e) {
@@ -8220,7 +8420,10 @@
         const words = a ? e.text : e.result === `already` ? __contentScope.F : e.result === `success` ? [...__contentScope.tt, ...__contentScope.nt, ...__contentScope.rt] : [];
         const selectorText = i ? /(?:^|>>)\s*text=(.+)$/i.exec(e.selector) : null;
         const resultWords = selectorText && !a ? [...words, selectorText[1].trim()] : words;
-        const matched = resultWords.length ? e.result ? (0, __contentScope.readCheckinResultWords)(selected ?? document, resultWords) : selected ? (0, __contentScope.et)((0, __contentScope.Vu)(selected), resultWords) : resultWords.filter((word) => (0, __contentScope.Dd)([word])) : [];
+        const matched = resultWords.length ? e.result ? (0, __contentScope.readCheckinResultWords)(
+          selected ?? document,
+          learnedResultWords(resultWords)
+        ) : selected ? (0, __contentScope.et)((0, __contentScope.Vu)(selected), resultWords) : resultWords.filter((word) => (0, __contentScope.Dd)([word])) : [];
         const selectorMatched = !i || !!selected;
         const textMatched = a || e.result ? matched.length > 0 : true;
         if (selectorMatched && textMatched) {
@@ -8504,17 +8707,19 @@
               };
           }
           (c || f2 || __contentScope.pd.has(_)) && (_.scrollIntoView({ block: `center`, inline: `center` }), n.push(`工作流将已定位的 ${t.selector} 滚入视口`), await (0, __contentScope.w)(150));
+          i.routeNext && (n.push(`工作流回放中间页点击 ${t.selector}`), await r.beforeNavigate?.());
+          const interrupted = await r.checkpoint?.({ phase: `action`, step: t });
+          if (interrupted) return interrupted;
+          if (v && !_.isConnected)
+            return {
+              status: `failed`,
+              message: `会话核验期间工作流控件已变化，已停止点击`
+            };
+          const checkinAction = !i.routeNext && (u || (0, __contentScope.Zu)(_));
+          if (checkinAction) await r.beforeCheckinSubmit?.();
           try {
-            i.routeNext && (n.push(`工作流回放中间页点击 ${t.selector}`), await r.beforeNavigate?.());
-            let e2 = await r.checkpoint?.({ phase: `action`, step: t });
-            if (e2) return e2;
-            if (v && !_.isConnected)
-              return {
-                status: `failed`,
-                message: `会话核验期间工作流控件已变化，已停止点击`
-              };
             let a3 = await (0, __contentScope.M)(_, {
-              mayNavigate: !!i.routeNext,
+              mayNavigate: !!i.routeNext || checkinAction,
               ...t.anchor ? { anchor: t.anchor } : {},
               ...t.gesture ? { gesture: t.gesture } : {},
               ...t.key ? { key: t.key } : {},
@@ -8535,7 +8740,7 @@
               message: `学习流程点击后离开了预期页面，已停止后续操作`
             } : { status: `navigate`, url: e2.href };
           }
-          return r.afterAction && !await r.afterAction({ checkinAction: u }) ? {
+          return r.afterAction && !await r.afterAction({ checkinAction }) ? {
             status: `failed`,
             message: i.routeNext ? `中间页点击后的人机验证未完成，已停止后续操作` : `工作流点击后的人机验证未完成，已停止后续步骤`
           } : t.waitFor?.trim() && !await (0, __contentScope.vd)((e2) => (0, __contentScope.k)(t.waitFor, e2), a2, s) ? { status: `failed`, message: `点击后未出现 ${t.waitFor}` } : null;
@@ -8707,9 +8912,9 @@
               status: `failed`,
               message: `工作流拖拽原语 realDrag 尚未在 dom-utils 落地，无法回放拖拽 ${t.selector} → ${t.toSelector}`
             };
+          const interrupted = await r.checkpoint?.({ phase: `action`, step: t });
+          if (interrupted) return interrupted;
           try {
-            let e3 = await r.checkpoint?.({ phase: `action`, step: t });
-            if (e3) return e3;
             await o2(i2, a2, {
               fromAnchor: t.anchor,
               toAnchor: t.toAnchor,
@@ -8821,46 +9026,8 @@
         message: `工作流步骤已执行完，未读到签到结果证据`
       };
     }
-    function hf(e) {
-      return typeof e == `object` && e && !Array.isArray(e) ? e : null;
-    }
-    function gf(e) {
-      let t = (0, __contentScope.hf)(e.data), n = e.message ?? e.msg ?? t?.message ?? t?.msg;
-      return typeof n == `string` ? n : ``;
-    }
-    function _f(e, t) {
-      let n = e.toLowerCase(), r = t.trimStart().slice(0, 512).toLowerCase();
-      return n.includes(`text/html`) || n.includes(`application/xhtml+xml`) || /^<!doctype\s+html\b/.test(r) || /^<html\b/.test(r) || /<(?:head|body|form)\b/.test(r);
-    }
-    function vf(e, t, n, r) {
-      if (e === 401 || e === 403)
-        return { verdict: `auth-expired`, message: `登录态无效（HTTP ${e}）` };
-      if (e === 404 || e === 405)
-        return {
-          verdict: `unsupported`,
-          message: `站点没有这个签到接口（HTTP ${e}）`
-        };
-      if ((0, __contentScope._f)(t, n))
-        return { verdict: `unsupported`, message: `接口返回 HTML 页面而非 JSON` };
-      let i = null;
-      try {
-        i = (0, __contentScope.hf)(JSON.parse(n));
-      } catch {
-        i = null;
-      }
-      if (!i)
-        return e >= 400 ? { verdict: `unsupported`, message: `接口返回 HTTP ${e}` } : (0, __contentScope.yf)(n, r.already) ? { verdict: `claims-already`, message: `接口提示今日已签到` } : (0, __contentScope.yf)(n, r.success) ? { verdict: `claims-success`, message: `接口返回签到成功` } : {
-          verdict: `unreadable`,
-          message: `响应不是 JSON 且无可识别文案`
-        };
-      let a = (0, __contentScope.hf)(i.data), o = (0, __contentScope.gf)(i);
-      return e >= 400 || i.success === false || a?.success === false ? (0, __contentScope.yf)(o, r.already) ? { verdict: `claims-already`, message: o || `接口提示今日已签到` } : {
-        verdict: `claims-failure`,
-        message: o || `接口返回失败（HTTP ${e}）`
-      } : i.already === true || a?.already === true ? { verdict: `claims-already`, message: o || `接口提示今日已签到` } : (0, __contentScope.yf)(o, r.already) ? { verdict: `claims-already`, message: o } : i.success === true || a?.success === true || i.code === 0 || i.ret === 1 ? { verdict: `claims-success`, message: o || `接口返回成功标志` } : (0, __contentScope.yf)(o, r.success) ? { verdict: `claims-success`, message: o } : {
-        verdict: `unreadable`,
-        message: o || `响应缺少可识别的成功或已签到标志`
-      };
+    function vf(status, contentType, body, words) {
+      return readCheckinResponse(status, contentType, body, words, __contentScope.yf);
     }
     function yf(e, t) {
       return (0, __contentScope.et)(e, t).length > 0;
@@ -8894,6 +9061,15 @@
         return null;
       }
     }
+    function readLoginCheckinReceipt(checkin, options) {
+      const result = (0, __contentScope.Uu)(checkin);
+      if (!loginCheckinConfirmed(result.kind, options.loginHappenedThisRun, false))
+        return {
+          status: `unverified`,
+          message: `页面没有显示今天的签到结果，无法确认「登录即签到」已完成`
+        };
+      return result.kind === `already` ? { status: `already`, message: `页面显示今日已签到` } : { status: `success`, message: `本轮登录后页面显示签到成功` };
+    }
     async function Nf(e, t, n = {}) {
       let r = e.checkin, i = r?.method ?? `auto`;
       if (!(0, __contentScope.Df)(i)) {
@@ -8907,13 +9083,20 @@
       let g = h.status !== `navigate` && h.status !== `relogin` && h.status !== `interrupted`;
       if (o && g) {
         let i2 = h.status === `already` && !u, o2 = i2 ? 1 : f2 ? h.status === `failed` ? f2.fromVisibleText ? 12 : 8 : f2.fromVisibleText ? 10 : 3 : 3, c2 = null, d2 = { verdict: `unknown` }, m2 = null, g2 = e.adapter?.quotaPerUnit ?? ((0, __contentScope.$r)(e).family === __contentScope.s.NEW_API ? 5e5 : 1);
-        for (let t2 = 0; t2 < o2; t2 += 1) {
-          await (0, __contentScope.w)(t2 === 0 ? 800 : 1e3);
-          let n2 = await (0, __contentScope.za)(e);
-          n2 && (c2 = n2);
+        for (let attempt = 0; attempt < o2; attempt += 1) {
+          await (0, __contentScope.w)(attempt === 0 ? 800 : 1e3);
+          const snapshot = await (0, __contentScope.za)(e);
+          if (snapshot) c2 = snapshot;
+          if (a === `none` && h.status === `unverified`) {
+            h = readLoginCheckinReceipt(e.checkin, n);
+            if (h.status !== `unverified`) {
+              i2 = h.status === `already` && !u;
+              t.push(h.message);
+            }
+          }
           let r2 = (0, __contentScope.Oa)(p, document.body?.innerText ?? ``, g2);
           if (r2 != null && (m2 = r2), !f2) {
-            if (c2) break;
+            if (c2 && (a !== `none` || h.status !== `unverified`)) break;
           } else if (d2 = (0, __contentScope.Wa)(f2, c2 ?? void 0), d2.verdict === `rewarded`) break;
         }
         if (i2) {
@@ -8958,7 +9141,7 @@
             metrics: d2
           };
         }
-        return h.status === `unverified` && a === `none` && n.loginHappenedThisRun && l && d2.verdict === `rewarded` ? (t.push(`页面没有签到控件也没有完成文案，但登录前余额差分确认奖励已到账`), {
+        return h.status === `unverified` && a === `none` && loginCheckinConfirmed(h.status, n.loginHappenedThisRun, !!l && d2.verdict === `rewarded`) ? (t.push(`页面没有签到控件也没有完成文案，但登录前余额差分确认奖励已到账`), {
           status: `success`,
           message: `额度差分确认登录即签到已到账`,
           metrics: d2
@@ -8978,6 +9161,7 @@
       let i = await (0, __contentScope.mf)(e, t?.workflow, n, {
         checkpoint: r.workflowCheckpoint,
         beforeAction: r.beforeCheckinClick,
+        beforeCheckinSubmit: r.beforeCheckinSubmit,
         afterAction: r.afterCheckinClick,
         beforeNavigate: r.beforeWorkflowNavigate,
         whileWaitingForResult: r.whileWaitingForCheckinResult
@@ -9003,13 +9187,15 @@
       ), i = n && !(0, __contentScope.R)(n) && !(0, __contentScope.I)((0, __contentScope.L)(n), e) ? [n] : [];
       return [.../* @__PURE__ */ new Set([...i, ...r])];
     }
-    function Hf(e) {
-      return (0, __contentScope.z)().find(
-        (t) => (0, __contentScope.R)(t) && (0, __contentScope.I)((0, __contentScope.L)(t), e)
-      ) ?? null;
+    function Hf(alreadyWords) {
+      return (0, __contentScope.z)().find((control) => {
+        if (!(0, __contentScope.R)(control)) return false;
+        const label = checkinMessageWithoutTotals((0, __contentScope.L)(control));
+        return (0, __contentScope.I)(label, alreadyWords) && !isExcludedCheckinResult(control, label);
+      }) ?? null;
     }
     function Uf(e, t) {
-      return (e?.alreadySelector ? (0, __contentScope.D)(e.alreadySelector) : null) ?? (0, __contentScope.Hf)(t);
+      return (e?.alreadySelector ? currentResultControl(e.alreadySelector) : null) ?? (0, __contentScope.Hf)(t);
     }
     function Wf(e) {
       return (0, __contentScope.vt)(e) ? true : e.closest(
@@ -9166,34 +9352,34 @@
           return { control: e2, pending: (0, __contentScope.ap)(e2) };
       return null;
     }
-    function cp(e, t, n) {
-      return (0, __contentScope.I)(e, n) && !(0, __contentScope.I)(t, n);
-    }
     async function lp(e, t, n, r, i, a = false) {
-      let o = n?.alreadyText?.length ? n.alreadyText : __contentScope.F, s = n?.successText?.length ? n.successText : __contentScope.tt, c = document.body?.innerText ?? ``, l = (0, __contentScope.I)(c, s), u = (0, __contentScope.I)(c, o), d = !!(n?.successSelector && (0, __contentScope.D)(n.successSelector)), f2 = !!(n?.alreadySelector && (0, __contentScope.D)(n.alreadySelector)), p = !a && e ? { text: (0, __contentScope.L)(e), modal: (0, __contentScope.vt)(e) } : void 0;
-      if (a) r.push(`检测到上次主签到后尚待领取奖励，恢复二次确认流程`);
+      let o = n?.alreadyText?.length ? n.alreadyText : __contentScope.F, previousResult = (0, __contentScope.Uu)(n ?? {}).kind, needsReward = !!n?.claimConfirmSelector?.trim(), p = !a && e ? { text: (0, __contentScope.L)(e), modal: (0, __contentScope.vt)(e) } : void 0;
+      if (a) r.push(`主签到已提交，继续查找领取奖励按钮`);
       else {
         if (!e) return { status: `failed`, message: `未找到可点击的主签到按钮` };
-        let n2 = await (0, __contentScope.B)(e, t, r);
-        if (n2)
+        const obstruction = await (0, __contentScope.B)(e, t, r);
+        if (obstruction)
           return {
             status: `blocked`,
-            message: `签到按钮被${(0, __contentScope.N)(n2)}遮挡，可能有未关闭的公告弹窗`
+            message: `签到按钮被${(0, __contentScope.N)(obstruction)}遮挡，可能有未关闭的公告弹窗`
           };
         let a2 = (0, __contentScope.L)(e).slice(0, 30);
+        if (needsReward) await i.beforeRewardPage?.();
+        else await i.beforeCheckinSubmit?.();
         if (await (0, __contentScope.M)(e, { mayNavigate: true }), r.push(`已点击自动识别的签到按钮「${a2}」`), i.afterCheckinClick && !await i.afterCheckinClick())
           return { status: `failed`, message: `签到点击后的人机验证未完成` };
       }
-      let m = 0, h = Date.now(), g = h + 22e3, _ = h + __contentScope.rp, v = !!n?.claimConfirmSelector?.trim(), y = /* @__PURE__ */ new WeakSet(), b = a, x = false, S = null, C = c, ee = false, te = false, ne = null;
+      let m = 0, h = Date.now(), g = h + 22e3, _ = h + __contentScope.rp, y = /* @__PURE__ */ new WeakSet(), rewardButtonSeen = false, x = false, S = null, rewardAlreadyVisible = false, ee = false, te = false, ne = null;
       for (; Date.now() < g; ) {
         await (0, __contentScope.w)(400);
         let a2 = await (0, __contentScope.Bf)(i);
         if (!a2.resolved) return { status: `failed`, message: `签到点击后的人机验证未完成` };
         g += a2.pauseMs, _ += a2.pauseMs;
-        let c2 = document.body?.innerText ?? ``;
-        S = (0, __contentScope.ot)(c2) ?? S;
+        let c = document.body?.innerText ?? ``;
+        S = (0, __contentScope.ot)(c) ?? S;
         let h2 = (0, __contentScope.sp)(n, p);
-        if (h2 && (b = true, !y.has(h2.control) && m < 5 && (!v || m === 0))) {
+        if (h2) rewardButtonSeen = true;
+        if (h2 && !y.has(h2.control) && m < 5 && (!needsReward || m === 0)) {
           if (h2.pending) {
             x ||= (r.push(`已出现二次确认按钮，等待「领取奖励」解锁`), true);
             continue;
@@ -9201,14 +9387,15 @@
           if (!await (0, __contentScope.zf)(i, r))
             return { status: `failed`, message: __contentScope.Rf };
           let e2 = (0, __contentScope.sp)(n, p);
-          if (!e2 || e2.pending || y.has(e2.control) || v && m > 0) continue;
+          if (!e2 || e2.pending || y.has(e2.control) || needsReward && m > 0) continue;
           let a3 = (0, __contentScope.L)(e2.control).slice(0, 20);
-          C = document.body?.innerText ?? ``, ee = !!(0, __contentScope.Hf)(o), te = !!(n?.alreadySelector && (0, __contentScope.D)(n.alreadySelector));
-          let s2 = await (0, __contentScope.B)(e2.control, t, r, `二次确认按钮`);
-          if (s2) {
-            r.push(`二次确认按钮被${(0, __contentScope.N)(s2)}遮挡，稍后重新定位`);
+          rewardAlreadyVisible = readCheckinResultWords(document.body, __contentScope.ep).length > 0, ee = !!(0, __contentScope.Hf)(o), te = !!(n?.alreadySelector && currentResultControl(n.alreadySelector));
+          let s = await (0, __contentScope.B)(e2.control, t, r, `二次确认按钮`);
+          if (s) {
+            r.push(`二次确认按钮被${(0, __contentScope.N)(s)}遮挡，稍后重新定位`);
             continue;
           }
+          await i.beforeCheckinSubmit?.();
           try {
             await (0, __contentScope.M)(e2.control);
           } catch (e3) {
@@ -9218,46 +9405,42 @@
             continue;
           }
           y.add(e2.control), m += 1, r.push(`已点击二次确认按钮「${a3}」（第 ${m} 次）`);
-          let c3 = Date.now();
+          let c2 = Date.now();
           if (i.afterCheckinClick && !await i.afterCheckinClick())
             return {
               status: `failed`,
               message: `领取奖励点击后的人机验证未完成`
             };
-          let l2 = Date.now() - c3;
-          g += l2, _ += l2, await (0, __contentScope.w)(3200);
+          let l = Date.now() - c2;
+          g += l, _ += l, await (0, __contentScope.w)(3200);
           continue;
         }
-        let re = (0, __contentScope.Hf)(o), ie = n?.alreadySelector ? (0, __contentScope.D)(n.alreadySelector) : null;
         if (m > 0) {
-          if ((0, __contentScope.cp)(c2, C, __contentScope.ep))
+          if (!rewardAlreadyVisible && readCheckinResultWords(document.body, __contentScope.ep).length)
             return { status: `success`, message: `页面出现领取奖励成功提示` };
-          if (!ee && re || !te && ie)
+          if (!ee && (0, __contentScope.Hf)(o) || !te && n?.alreadySelector && currentResultControl(n.alreadySelector))
             return {
               status: `success`,
               message: `领取后页面新出现今日已签到状态`
             };
           continue;
         }
-        if (b) continue;
-        let T = null;
-        if (!l && (0, __contentScope.I)(c2, s) ? T = { status: `success`, message: `页面出现签到成功提示` } : !u && (0, __contentScope.I)(c2, o) ? T = { status: `success`, message: `点击后页面显示今日已签到` } : e && document.contains(e) && (0, __contentScope.R)(e) && (0, __contentScope.I)((0, __contentScope.L)(e), o) ? T = { status: `success`, message: `签到按钮已变为今日已签到` } : re ? T = {
-          status: `success`,
-          message: `签到按钮已替换为今日已签到状态`
-        } : !d && n?.successSelector && (0, __contentScope.D)(n.successSelector) ? T = { status: `success`, message: `命中签到成功标志` } : !f2 && ie && (T = {
-          status: `success`,
-          message: `点击后命中今日已签到标志`
-        }), T) {
-          if (ne = T, !v && Date.now() >= _) return T;
-        } else if (!v && ne && Date.now() >= _) return ne;
+        if (rewardButtonSeen || needsReward) continue;
+        const result = (0, __contentScope.Uu)(n ?? {}).kind;
+        if (result !== previousResult && result !== `unknown`)
+          ne = {
+            status: `success`,
+            message: result === `already` ? `点击后页面显示今日已签到` : `页面出现签到成功提示`
+          };
+        if (ne && Date.now() >= _) return ne;
       }
       return m > 0 ? {
         status: `failed`,
         message: `已点击 ${m} 次「领取奖励」，待余额差分确认结果`
-      } : b ? {
+      } : rewardButtonSeen ? {
         status: `failed`,
         message: `已发现「领取奖励」，但等待期内始终未完成有效点击`
-      } : v ? {
+      } : needsReward ? {
         status: `failed`,
         message: `未等到站点必需的「领取奖励」二次确认`
       } : ne || (S ? { status: `failed`, message: `站点确认签到失败：${S}` } : {
@@ -9265,13 +9448,14 @@
         message: `点击自动识别的签到按钮后缺少明确结果`
       });
     }
-    async function up(e, t, n, r, i, a) {
-      let o = t?.alreadyText?.length ? t.alreadyText : __contentScope.F, s = t?.successText?.length ? t.successText : __contentScope.tt, c = (0, __contentScope.Uf)(t, o);
+    async function up(e, t, n, a) {
+      if (a.rewardPending) return (0, __contentScope.lp)(null, e, t, n, a, true);
+      let o = t?.alreadyText?.length ? t.alreadyText : __contentScope.F, c = (0, __contentScope.Uf)(t, o);
       if (c) {
         if (t?.claimConfirmSelector) {
           n.push(`页面已显示主签到完成，短暂检查是否还有待领取奖励`);
-          let r2 = await (0, __contentScope.Xf)(o, t, __contentScope.rp);
-          if (r2 && `claim` in r2) return (0, __contentScope.lp)(null, e, t, n, a, true);
+          let r = await (0, __contentScope.Xf)(o, t, __contentScope.rp);
+          if (r && `claim` in r) return (0, __contentScope.lp)(null, e, t, n, a, true);
         }
         return n.push(`自动识别到已签到状态「${(0, __contentScope.L)(c).slice(0, 30)}」`), { status: `already`, message: `页面显示今日已签到` };
       }
@@ -9283,19 +9467,8 @@
         return n.push(`等待期间出现已签到状态`), { status: `already`, message: `页面显示今日已签到` };
       if (f2 && `claim` in f2) return (0, __contentScope.lp)(null, e, t, n, a, true);
       if (f2) return (0, __contentScope.Qf)(e, t, n, a);
-      if (d && (0, __contentScope.I)(document.body?.innerText ?? ``, o))
+      if (d && (0, __contentScope.Uu)(t ?? {}).kind === `already`)
         return n.push(`未找到可点签到控件，页面正文显示今日已签到`), { status: `already`, message: `页面显示今日已签到` };
-      if (r) {
-        if (!i) {
-          let e3 = `当前页没有签到控件，且本轮没有发生登录动作：无法确认「登录即签到」已完成`;
-          return n.push(e3), { status: `unverified`, message: e3 };
-        }
-        let e2 = document.body?.innerText ?? ``;
-        if ((0, __contentScope.I)(e2, s) || (0, __contentScope.I)(e2, o))
-          return n.push(`当前页没有签到控件，但页面正文明确显示签到完成，按「登录即签到」确认成功`), { status: `success`, message: `登录即签到` };
-        let t2 = `当前页没有签到控件，且没有余额入账或页面证据可确认「登录即签到」，无法确认本次签到`;
-        return n.push(t2), { status: `unverified`, message: t2 };
-      }
       let p = (0, __contentScope.Zf)(e);
       if (p) {
         let e2 = new URL(p.href, location.href).href;
@@ -9321,6 +9494,8 @@
     }
     async function dp(e, t, n, r) {
       let i = await (0, __contentScope.za)(e, n);
+      if (!await (0, __contentScope.zf)(r, n))
+        return { status: `failed`, message: __contentScope.Rf };
       if (i ? (r.saveReloginBalanceBefore ? await r.saveReloginBalanceBefore(i) : await r.saveBalance?.(i), n.push(`已记录退出前余额，第二次登录后将按差额核对奖励`)) : n.push(`退出前未能读取余额，第二次登录仍会刷新余额，但无法计算本次差额`), t.logoutApiUrl) {
         if (!(0, __contentScope.W)(e, t.logoutApiUrl))
           return {
@@ -9423,27 +9598,30 @@
         return {};
       }
     }
-    async function mp(e, t, n) {
+    async function mp(e, t, n, options) {
       if (!t.apiUrl) return { status: `failed`, message: `签到方式为 api 但未填接口地址` };
       if (!(0, __contentScope.W)(e, t.apiUrl))
         return { status: `failed`, message: `签到接口不是本站地址，已拒绝请求` };
+      if (!await (0, __contentScope.zf)(options, n))
+        return { status: `failed`, message: __contentScope.Rf };
       let r = new URL(t.apiUrl, location.href).href, i = t.apiMethod ?? `POST`;
       n.push(`请求签到接口 ${i} ${r}`);
-      let a = t.apiBody ? { "Content-Type": `application/json` } : {};
+      const requestBody = i === `GET` ? void 0 : t.apiBody ?? void 0;
+      const headers = t.localStorageToken ? (0, __contentScope.pp)(t.localStorageToken) : {};
       if (t.localStorageToken) {
-        let e2 = (0, __contentScope.pp)(t.localStorageToken);
-        Object.assign(a, e2);
-        let r2 = Object.keys(e2);
+        let r2 = Object.keys(headers);
         n.push(
           r2.length ? `已附加请求头 ${r2.join(`, `)}` : `未能从 localStorage 读到 token（${t.localStorageToken}）`
         );
       }
+      const requestHeaders = checkinRequestHeaders(i, requestBody, headers);
+      await options.beforeCheckinSubmit?.();
       try {
         let e2 = await fetch(r, {
           method: i,
           credentials: `include`,
-          headers: a,
-          body: i === `GET` ? void 0 : t.apiBody ?? void 0,
+          headers: requestHeaders,
+          body: requestBody,
           redirect: `error`
         }), o = (await e2.text()).slice(0, 2e3);
         n.push(`签到接口返回 HTTP ${e2.status}`);
@@ -9451,11 +9629,11 @@
           success: t.successText?.length ? t.successText : __contentScope.tt,
           already: t.alreadyText?.length ? t.alreadyText : __contentScope.F
         });
-        return s.verdict === `claims-success` ? { status: `success`, message: s.message } : s.verdict === `claims-already` ? { status: `already`, message: s.message } : { status: `failed`, message: s.message };
+        return s.verdict === `claims-success` ? { status: `success`, message: s.message } : s.verdict === `claims-already` ? { status: `already`, message: s.message } : { status: `failed`, message: `${s.message}。扩展未重复提交` };
       } catch (e2) {
         return {
           status: `failed`,
-          message: `签到请求失败: ${e2 instanceof Error ? e2.message : String(e2)}`
+          message: `签到请求未收到可核对的结果，扩展未重复提交。${e2 instanceof Error ? e2.message : String(e2)}`
         };
       }
     }
@@ -9489,56 +9667,54 @@
           return n.push(`签到页在 ${r2}，准备跳转`), { status: `navigate`, url: r2 };
       }
       let a = t.alreadySelector;
-      if (a && (0, __contentScope.D)(a))
+      if (a && currentResultControl(a))
         return n.push(`命中「已签到」标志，本次不重复点击`), { status: `already`, message: `页面显示今日已签到` };
-      let o = t.alreadyText?.length ? t.alreadyText : __contentScope.F, s = t.successText?.length ? t.successText : __contentScope.tt;
+      let o = t.alreadyText?.length ? t.alreadyText : __contentScope.F;
       if (!await (0, __contentScope.zf)(r, n))
         return { status: `failed`, message: __contentScope.Rf };
       let c = await (0, __contentScope.hp)(t.buttonSelector, o, n);
       if (!c.button)
-        return (0, __contentScope.I)(document.body?.innerText ?? ``, o) ? (n.push(`未找到签到按钮，但页面文本显示已签到`), { status: `already`, message: `页面文本显示今日已签到` }) : { status: `failed`, message: `找不到签到按钮: ${t.buttonSelector}` };
+        return (0, __contentScope.Uu)(t).kind === `already` ? (n.push(`未找到签到按钮，但页面文本显示已签到`), { status: `already`, message: `页面文本显示今日已签到` }) : { status: `failed`, message: `找不到签到按钮: ${t.buttonSelector}` };
       if (!await (0, __contentScope.zf)(r, n))
         return { status: `failed`, message: __contentScope.Rf };
       let l = r.beforeCheckinClick ? await (0, __contentScope.hp)(t.buttonSelector, o, n) : c;
       if (!l.button)
-        return a && (0, __contentScope.D)(a) || (0, __contentScope.I)(document.body?.innerText ?? ``, o) ? { status: `already`, message: `完成人机验证后页面显示今日已签到` } : {
+        return (0, __contentScope.Uu)(t).kind === `already` ? { status: `already`, message: `完成人机验证后页面显示今日已签到` } : {
           status: `failed`,
           message: `完成人机验证后找不到签到按钮: ${t.buttonSelector}`
         };
-      let u = l.button, d = document.body?.innerText ?? ``;
+      const u = l.button, previousResult = (0, __contentScope.Uu)(t).kind;
       if ((0, __contentScope.R)(u))
-        return (0, __contentScope.I)((u.innerText || u.textContent || ``).trim(), o) || (0, __contentScope.I)(d, o) ? (n.push(`签到按钮处于禁用态，且页面有明确已签到文案`), { status: `already`, message: `页面显示今日已签到` }) : {
+        return previousResult === `already` ? (n.push(`签到按钮处于禁用态，且页面有明确已签到文案`), { status: `already`, message: `页面显示今日已签到` }) : {
           status: `failed`,
           message: `签到按钮已禁用，但没有明确的已签到标志`
         };
-      let f2 = (0, __contentScope.I)(d, s), p = (0, __contentScope.I)(d, o), m = t.successSelector ? !!(0, __contentScope.D)(t.successSelector) : false, h = await (0, __contentScope.B)(u, e, n);
+      const h = await (0, __contentScope.B)(u, e, n);
       if (h)
         return {
           status: `failed`,
           message: `签到按钮被${(0, __contentScope.N)(h)}遮挡，可能有未关闭的公告弹窗`
         };
-      if (i && r.saveButtonBalanceBefore && (await r.saveButtonBalanceBefore(i), n.push(`已保存签到按钮点击前的余额基线`)), await (0, __contentScope.M)(u, {
+      if (i && r.saveButtonBalanceBefore && (await r.saveButtonBalanceBefore(i), n.push(`已保存签到按钮点击前的余额基线`)), await r.beforeCheckinSubmit?.(), await (0, __contentScope.M)(u, {
         mayNavigate: true,
         reconcileAfterLostResponse: true
       }), n.push(`已点击签到按钮`), r.afterCheckinClick && !await r.afterCheckinClick())
         return { status: `failed`, message: `签到点击后的安全验证未完成` };
-      let g = !!t.successSelector && !m, _ = Date.now() + (g ? 18e3 : 8e3), v = null;
+      let g = !!t.successSelector && previousResult !== `success`, _ = Date.now() + (g ? 18e3 : 8e3), v = null;
       for (; Date.now() < _; ) {
         await (0, __contentScope.w)(400);
         let e2 = await (0, __contentScope.Bf)(r);
         if (!e2.resolved) return { status: `failed`, message: `签到点击后的安全验证未完成` };
         _ += e2.pauseMs;
-        let n2 = document.body?.innerText ?? ``;
-        if (v = (0, __contentScope.ot)(n2) ?? v, g && t.successSelector && (0, __contentScope.D)(t.successSelector))
-          return { status: `success`, message: `命中签到成功标志` };
-        if (!f2 && (0, __contentScope.I)(n2, s))
-          return { status: `success`, message: `页面出现签到成功提示` };
-        if (!p && (0, __contentScope.I)(n2, o))
-          return { status: `success`, message: `点击后页面提示今日已签到` };
-        if (a && (0, __contentScope.D)(a))
-          return { status: `success`, message: `点击后出现已签到状态` };
+        v = (0, __contentScope.ot)(document.body?.innerText ?? ``) ?? v;
+        const result = (0, __contentScope.Uu)(t).kind;
+        if (result !== previousResult && result !== `unknown`)
+          return {
+            status: `success`,
+            message: result === `already` ? `点击后页面显示今日已签到` : `页面出现签到成功提示`
+          };
       }
-      return v ? { status: `failed`, message: `站点确认签到失败：${v}` } : { status: `failed`, message: `点击签到后未检测到明确结果，请手动确认` };
+      return v ? { status: `failed`, message: `站点确认签到失败：${v}` } : { status: `failed`, message: `提交后未能确认今日签到结果，未重复提交` };
     }
     async function vp(e, t, n, r) {
       if (!t.claimEntrySelector)
@@ -9566,7 +9742,7 @@
         if (!(a2.hash ? i2.origin === a2.origin && i2.pathname === a2.pathname && i2.search === a2.search && i2.hash === a2.hash : i2.href.replace(/#.*$/, ``).startsWith(a2.href.replace(/#.*$/, ``))))
           return n.push(`领取入口在 ${r2}，准备跳转`), { status: `navigate`, url: r2 };
       }
-      let i = t.alreadyText?.length ? t.alreadyText : __contentScope.F, a = t.successText?.length ? t.successText : __contentScope.tt, o = (e2) => /已过期|expired/i.test(e2);
+      let i = t.alreadyText?.length ? t.alreadyText : __contentScope.F, a = t.successText?.length ? t.successText : [...__contentScope.tt, `已生效`], o = (e2) => /已过期|expired/i.test(e2);
       if (t.alreadySelector && (0, __contentScope.D)(t.alreadySelector))
         return n.push(`命中「已领取」标志`), { status: `already`, message: `页面显示权益已领取` };
       let s = document.body?.innerText ?? ``;
@@ -9648,6 +9824,7 @@
           status: `failed`,
           message: `领取按钮被${(0, __contentScope.N)(_)}遮挡，可能有未关闭的公告弹窗`
         };
+      await r.beforeCheckinSubmit?.();
       await (0, __contentScope.M)(f2, { mayNavigate: true }), n.push(`已点击领取按钮`);
       let v = t.claimUniqueText && !t.claimText?.trim() ? u : void 0, y = Date.now() + (t.successSelector && !g ? 2e4 : 1e4), b = null;
       for (; Date.now() < y; ) {
@@ -9680,7 +9857,7 @@
       }
       return {
         status: `failed`,
-        message: b ? `站点确认领取失败：${b}` : `提交领取后未检测到明确结果，请手动确认`
+        message: b ? `站点确认领取失败：${b}` : `提交后未能确认领取结果，未重复提交`
       };
     }
     function Cp(e, t) {
@@ -9981,11 +10158,7 @@
       ) : null, form = !!password && !!username && (0, __contentScope.kn)() && !registrationStep(password.element), discovered = (0, __contentScope.collectLoginEntries)(), manual = discovered.find((entry2) => entry2.method === `manual`), entry = [
         ...document.querySelectorAll(`button, [role="button"], a[href], input[type="button"]`)
       ].find(
-        (control) => (0, __contentScope.O)(control) && !isLoginHelpControl(control) && !registrationStep(control) && /密码登录|账号密码|账密登录|(?:sign|log)\s*in\s*(?:with|using)?\s*(?:email|password)|(?:use|continue\s*with)\s*password|^password(?:\s*login)?$/i.test(
-          control.innerText || control.textContent || control.getAttribute(`aria-label`) || control.value || ``
-        ) && !/忘记|重置|找回|修改|forgot|reset|recover|change|sign\s*up|register/i.test(
-          control.innerText || control.textContent || control.getAttribute(`aria-label`) || control.value || ``
-        )
+        (control) => (0, __contentScope.O)(control) && !isLoginHelpControl(control) && !registrationStep(control) && isPasswordLoginControl(control)
       ), passwordEntry = !!entry, usernameStep = !manual && /\/(?:login|sign-?in)(?:\/|$)/i.test(location.pathname) && (0, __contentScope.kn)() && !registrationStep((0, __contentScope.Tn)(selectors.username ?? ``, document)?.element) && (0, __contentScope.On)({ ...site, selectors }) && [...document.querySelectorAll(`button, [role="button"], input[type="submit"]`)].some(
         (control) => (0, __contentScope.O)(control) && /登录|登入|sign\s*in|log\s*in|下一步|next/i.test(
           control.innerText || control.textContent || control.value || ``
@@ -10057,7 +10230,7 @@
         return {
           ...result,
           evidence: [
-            loginState.status === `blocked` || loginState.status === `failed` ? loginState.detail : `当前页面尚未展示可识别的登录入口；可重新检测或手动选择账号类型`
+            loginState.reason === `challenge_pending` ? `网站验证尚未完成，暂时无法读取登录入口` : loginState.status === `blocked` || loginState.status === `failed` ? loginState.detail : `当前页面尚未展示可识别的登录入口`
           ]
         };
       } catch {
@@ -10158,6 +10331,12 @@
       u && !n.some((e2) => e2.startsWith(`身份绑定冲突:`)) && S.push(
         `身份绑定冲突: 站点用户 ID ${l} 同时绑定给当前账号和 ${u}；本轮已忽略这个旧绑定，必须重新核对页面身份后才能签到`
       );
+      let submittedStage = [`checkin-reward`, `checkin-result`].includes(e.stage) ? e.stage : null;
+      async function saveSubmission(stage) {
+        if (submittedStage === stage) return;
+        await t.markStage(stage, n);
+        submittedStage = stage;
+      }
       let C = (t2, r2) => ({
         accountId: e.accountId,
         ok: false,
@@ -10166,6 +10345,7 @@
         ...r2 ? { metrics: r2 } : {}
       });
       async function ee(r2, i2) {
+        if (submittedStage) return C(r2, i2);
         let a2 = (0, __contentScope.Jp)(r2, n), o2 = n.filter((e2) => e2.startsWith(__contentScope.Um)).length;
         if (n.length > __contentScope.Ym) {
           let e2 = o2 > 0 ? `（已重试 ${o2} 次仍未成功，停止重试）` : `（本轮步骤过多，停止重试）`;
@@ -10189,7 +10369,10 @@
           await t.saveWorkflowRouteIndex?.(e2), (_ === void 0 || e2 > _) && (_ = e2, S.push(`${__contentScope.Zm}${e2}`));
         },
         beforeCheckinClick: () => D(`checkin`),
-        beforeWorkflowNavigate: () => t.markStage(`checkin`, n),
+        rewardPending: e.stage === `checkin-reward`,
+        beforeRewardPage: () => saveSubmission(`checkin-reward`),
+        beforeCheckinSubmit: () => saveSubmission(`checkin-result`),
+        beforeWorkflowNavigate: () => t.markStage(submittedStage ?? `checkin`, n),
         afterCheckinClick: async (e2) => (await Ce(2500, e2?.checkinAction === false ? `页面点击` : void 0)).resolved,
         whileWaitingForCheckinResult: () => Ce(),
         saveReloginStage: () => t.markStage(`relogin`, n),
@@ -10267,25 +10450,35 @@
             break;
           }
         }
+        if (e.unattended && !tokenIdentity) await confirmCurrentAccount(`记录重登结果`);
         r2 ? await t.saveBalance?.(r2) : S.push(`第二次登录成功，但未能读取登录后的余额`);
-        let i2 = e.context?.balanceBefore;
-        if (!i2 || !r2) return te(`${loginDescription}成功；余额差额暂无法核对`);
-        let a2 = { ...(0, __contentScope.Wa)(i2, r2), source: `balance-diff` }, o2 = (0, __contentScope.Ga)(a2, v().adapter?.quotaPerUnit, v().adapter?.family);
-        return o2 && S.push(`重登前后差额：${o2}`), a2.verdict === `rewarded` ? te(`${loginDescription}成功，余额差额确认签到奖励已到账`, a2) : a2.verdict === `already-used` ? te(`${loginDescription}成功，今日总额度未增加（期间有消耗，可能已领取）`, a2) : te(`${loginDescription}成功，余额未增加（今日可能已领取）`, a2);
+        const metrics = { ...compareBalances(e.context?.balanceBefore, r2), source: `balance-diff` };
+        const pageResult = (0, __contentScope.Uu)(y().checkin).kind;
+        const evidence = metrics.verdict === `rewarded` ? `重登后总额度增加` : [`already`, `success`].includes(pageResult) ? `页面显示今日签到已完成` : metrics.verdict === `unknown` ? `未读到可比较的余额，奖励金额未知` : `今日总额度未增加`;
+        return te(`${loginDescription}成功，${evidence}`, metrics);
       }
-      function oe(t2) {
-        let n2 = (0, __contentScope.Gi)(e.username);
-        return n2 && !n2.masked ? (S.push(
-          `${t2}读不到身份接口，但页面上印着本账号 ${n2.matched}${n2.masked ? `（打码显示）` : ``}，按用户名核对`
-        ), { username: e.username, source: `visible` }) : null;
+      function checkinInterruption() {
+        if (!e.unattended) return null;
+        const state = classifyLoginState((0, __contentScope.readLoginSnapshot)(v()));
+        if (state.status === `blocked` || state.status === `failed` || state.reason === `oauth_pending` || state.reason === `login_form_visible`)
+          return state;
+        return null;
       }
-      async function se(t2) {
-        let n2 = await (0, __contentScope.qi)(v(), void 0, { diagnostics: S }), r2 = (0, __contentScope.Gi)(e.username);
-        return n2 ? r2 && n2.source === `visible` ? (S.push(`${t2}同时显示站点账号 ${r2.matched}，作为当前账号的页面旁证`), { identity: n2, pageAccountMatch: r2.matched }) : { identity: n2 } : { identity: oe(t2) };
+      function requireCheckinPage(phase) {
+        const interruption = checkinInterruption();
+        if (interruption) throw Error(`${phase}时${interruption.detail}，已停止本次签到`);
+      }
+      async function se(t2, options) {
+        const n2 = await (0, __contentScope.qi)(v(), void 0, { diagnostics: S, ...options });
+        requireCheckinPage(t2);
+        const r2 = (0, __contentScope.Gi)(e.username);
+        return r2 && n2?.source === `visible` ? (S.push(`${t2}同时显示站点账号 ${r2.matched}，作为当前账号的页面旁证`), { identity: n2, pageAccountMatch: r2.matched }) : { identity: n2 };
       }
       function ce(t2) {
-        if (t2.identity?.identityPending)
-          throw Error(`${t2.identity.identityPending}；本轮未确认账号，已停止签到并保留当前登录状态`);
+        if (t2.identity?.identityPending || t2.identity?.sessionRejected)
+          throw Error(
+            `${t2.identity.identityPending || "网站未接受当前登录状态"}；本轮未确认账号，已停止签到并保留当前登录状态`
+          );
         let n2 = m || h ? { ...m ? { username: m } : {}, ...h ? { email: h } : {} } : void 0;
         return (0, __contentScope.Zi)(t2.identity, e.username, g(), {
           ...s,
@@ -10504,7 +10697,7 @@
           appearanceWaitMs: a2,
           stopWhenReady
         });
-        return o2.resolved ? (o2.detected && await t.markStage(e2, n), o2) : (S.push(`${o2.kind ?? `安全验证`}未在等待时间内完成`), o2);
+        return o2.resolved ? (o2.detected && await t.markStage(submittedStage ?? e2, n), o2) : (S.push(`${o2.kind ?? `安全验证`}未在等待时间内完成`), o2);
       }
       async function waitingLoginChallenge(message) {
         if (r === `manual` && manualWaitingStage) {
@@ -10520,11 +10713,17 @@
         return be(e2, t2, false);
       }
       const loginVerificationNavigation = {};
+      const unattendedEnded = {};
       let checkinResultBeforeClick, lastLoginState;
       let identityConfirmedThisRun = e.identityConfirmed === true;
       const savedConfirmIdentity = t.confirmIdentity;
+      const reportNeedsUser = t.needsUser;
       t = {
         ...t,
+        needsUser: async (message, steps) => {
+          await reportNeedsUser(message, steps);
+          if (e.unattended) throw unattendedEnded;
+        },
         confirmIdentity: async () => {
           await savedConfirmIdentity?.();
           identityConfirmedThisRun = true;
@@ -10556,18 +10755,29 @@
           return (await je(observation, ce(observation))).result;
         }
         if (state.status === `failed`) return C(`登录状态核验未通过：${state.detail}`);
+        if (e.unattended && state.status === `blocked`)
+          return C(`登录未完成。${state.detail}，已停止本次签到`);
         await t.needsUser(
           state.status === `blocked` ? `登录步骤尚未完成：${state.detail}。请在本站完成这一项后重新执行。` : `当前登录状态尚未确认：${state.detail}。没有看到可操作的登录表单或登录入口，已保留当前会话；请查看账号详情里的身份读取来源，或在本站资料页补充可核对的身份字段后重试。`,
           n
         );
         return null;
       }
-      async function D(e2) {
-        if (e2 === `checkin`) {
+      async function confirmCurrentAccount(phase) {
+        const observation = await se(phase);
+        const verdict = ce(observation);
+        if (verdict.match === `confirmed`) return;
+        const reason = verdict.match === `mismatch` ? `账号发生变化` : `无法确认当前账号`;
+        throw Error(`${phase}时${reason}，已停止本次签到。${verdict.detail}`);
+      }
+      async function D(stage) {
+        if (!await be(stage, __contentScope.$)) return false;
+        if (stage === `checkin`) {
+          if (e.unattended && !(0, __contentScope.p)(y())) await confirmCurrentAccount(`提交签到前`);
           const result = (0, __contentScope.Uu)();
           checkinResultBeforeClick = JSON.stringify(result);
         }
-        return be(e2, __contentScope.$);
+        return true;
       }
       function loginResultReady() {
         return classifyLoginState((0, __contentScope.readLoginSnapshot)(v())).status === `authenticated`;
@@ -10585,7 +10795,7 @@
             return checkinResultBeforeClick !== void 0 && (result.kind === `success` || result.kind === `already`) && JSON.stringify(result) !== checkinResultBeforeClick;
           }
         });
-        return i2.resolved ? (i2.detected && (await t.markStage(`checkin`, n), S.push(`本次签到的安全验证处理已结束，继续等待明确的签到结果`)), i2) : (S.push(
+        return i2.resolved ? (i2.detected && (await t.markStage(submittedStage ?? `checkin`, n), S.push(`本次签到的安全验证处理已结束，继续等待明确的签到结果`)), i2) : (S.push(
           i2.error ? `签到验证未完成：${i2.error}` : `${i2.kind ?? `安全验证`}未在等待时间内完成`
         ), i2);
       }
@@ -10618,6 +10828,7 @@
           throw loginVerificationNavigation;
         let s2 = (0, __contentScope.nr)();
         if (!s2) return false;
+        if (e.unattended) throw Error(`${s2}需要本人操作，已停止本次登录`);
         S.push(`检测到${s2}，等待你在当前标签页完成`), await t.needsUser(`${s2}需要你在当前标签页完成`, n);
         let c = Date.now() + 3e5;
         for (; Date.now() < c && (0, __contentScope.nr)(); ) await (0, __contentScope.w)(500);
@@ -10721,9 +10932,11 @@
         return !o || !t.startGithubLogout ? `blocked` : n.some((e2) => e2.startsWith(__contentScope.Km)) ? `exhausted` : (await (0, __contentScope.$i)(e.site, S, t.clearSiteCookies)).cookieMayRemain ? `blocked` : (S.push(`${__contentScope.Km} 已退出站点账号，正在退出当前 GitHub 会话`), await t.startGithubLogout(n), `started`);
       }
       async function reloginTargetAccount(reason, source) {
-        S.push(`${source}${reason}，清除当前会话并使用账号 ${e.username} 重新登录`);
+        if (requiresPersonalLogin())
+          return C(`${source}${reason}。切换账号需要本人操作，已保留当前登录状态`);
         if (r === `token`)
           return C(`本账号 Token 身份尚未确认（${reason}），请检查并重新抓取该账号的 Token`);
+        S.push(`${source}${reason}，清除当前会话并使用账号 ${e.username} 重新登录`);
         if (r === `github` && o) {
           const result2 = await A();
           if (result2 === `started`) return null;
@@ -10774,6 +10987,44 @@
           o2.match === `mismatch` ? `凭据对应的不是本账号：${o2.detail}；请重新抓取该账号的登录态` : `Token 身份尚未确认：${o2.detail}；已停止签到，请核对本账号的登录态`
         ) : (S.push(`Token 认证成功：${a2.email ?? a2.username ?? a2.userId}`), await t.confirmIdentity?.(), await (0, __contentScope.U)(e.site, S, { waitForAppear: true }), M(true));
       }
+      async function runSiteCheckin(site, options) {
+        let balance;
+        const result = await (0, __contentScope.Nf)(site, S, {
+          ...options,
+          saveBalance(snapshot) {
+            balance = snapshot;
+          }
+        });
+        if (e.unattended && (balance || [`success`, `already`].includes(result.status)))
+          await confirmCurrentAccount(`记录签到结果`);
+        if (balance) await re.saveBalance(balance);
+        return result;
+      }
+      async function readSubmittedCheckin() {
+        const site = y();
+        S.push(`签到已提交，跳转后只读取本次结果`);
+        const deadline = Date.now() + __contentScope.ad;
+        let kind;
+        do {
+          requireCheckinPage(`读取签到结果`);
+          kind = (0, __contentScope.Uu)(site.checkin, !!site.checkin?.claimConfirmSelector).kind;
+          if (kind !== `unknown` || Date.now() >= deadline) break;
+          await (0, __contentScope.w)(__contentScope.od);
+        } while (true);
+        const balance = re.buttonBalanceBefore ? await (0, __contentScope.za)(site, S) : null;
+        await confirmCurrentAccount(`记录跳转后的签到结果`);
+        if (balance) await re.saveBalance(balance);
+        const metrics = balance ? { ...compareBalances(re.buttonBalanceBefore, balance), source: `balance-diff` } : void 0;
+        if (metrics?.verdict === `rewarded`)
+          return Ee({ status: `success`, message: `签到提交后总额度增加`, metrics });
+        if (kind === `already` || kind === `success`)
+          return Ee({
+            status: kind,
+            message: kind === `already` ? `跳转后页面显示今日已签到` : `跳转后页面显示签到成功`,
+            metrics
+          });
+        return C(`提交后未能确认今日签到结果，未重复提交`, metrics);
+      }
       async function Ee(r2, i2 = false) {
         if (r2.status === `interrupted`) return r2.terminal ? C(r2.message) : null;
         if (r2.status === `navigate`) {
@@ -10791,7 +11042,7 @@
                 n
               ), null;
             S.push(`${u2}，改为在当前页直接寻找签到入口`);
-            let s3 = await (0, __contentScope.Nf)(b(), S, re);
+            let s3 = await runSiteCheckin(b(), re);
             if (s3.status === `success` || s3.status === `already`) return Ee(s3);
             let c2 = new Set(o2);
             c2.add(ve(location.href));
@@ -10811,7 +11062,8 @@
           return ee(r2.message, r2.metrics);
         if (r2.status === `skipped`) return C(r2.message, r2.metrics);
         if (r2.status === `unverified`) {
-          let e2 = i2 ? `本轮已登录，但没有签到动作可确认，未执行签到。` : `打开时已登录，本轮没有重新登录，无法把「登录即签到」归因到本轮，未执行签到。`, a3 = i2 ? `请打开该站点标签页确认余额是否已经增加。` : `若确认今天的额度已经到账，可在账号行手动标记完成；想每轮都强制退出再登录，请把本站签到方式改成「退出再登录」。`, o2 = /[。！？]$/.test(r2.message) ? `` : `。`, s2 = `${e2}${r2.message}${o2}${a3}`;
+          if (e.unattended) return C(r2.message, r2.metrics);
+          const explanation = i2 ? `本轮已登录，但没有签到动作可确认，未执行签到。` : `打开时已登录，本轮没有重新登录，无法把「登录即签到」归因到本轮，未执行签到。`, a3 = i2 ? `请打开该站点标签页确认余额是否已经增加。` : `若确认今天的额度已经到账，可在账号行手动标记完成；想每轮都强制退出再登录，请把本站签到方式改成「退出再登录」。`, o2 = /[。！？]$/.test(r2.message) ? `` : `。`, s2 = `${explanation}${r2.message}${o2}${a3}`;
           return S.push(s2), await t.needsUser(s2, n), null;
         }
         return te(r2.message, r2.metrics);
@@ -10837,10 +11089,7 @@
       }
       function j() {
         let t2 = (0, __contentScope.Bi)(), n2 = (0, __contentScope.Gi)(e.username);
-        return t2 ? { identity: t2, ...n2 ? { pageAccountMatch: n2.matched } : {} } : {
-          identity: n2 ? { username: e.username, source: `visible` } : null,
-          ...n2 ? { pageAccountMatch: n2.matched } : {}
-        };
+        return { identity: t2, ...n2 ? { pageAccountMatch: n2.matched } : {} };
       }
       async function ke() {
         let e2 = await se(`个人资料页`), t2 = de(e2, ce(e2));
@@ -10887,7 +11136,12 @@
           if (t2.match === `confirmed` && i2 >= 2 || t2.match === `mismatch` && i2 >= 2 && fe(e2, t2))
             return { evidence: e2, verdict: t2 };
         }
-        return i2 < 2 && S.push(`个人资料页身份在等待期内仍未形成连续稳定样本`), t2.match === `mismatch` && !fe(e2, t2) ? (S.push(`个人资料页只读到第三方句柄，不能据此判定 GitHub 凭据错误或自动切换账号`), { evidence: e2, verdict: he(e2) }) : { evidence: e2, verdict: t2 };
+        if (i2 < 2)
+          return {
+            evidence: e2,
+            verdict: { match: `unknown`, detail: `个人资料页身份仍在变化，无法确认当前账号` }
+          };
+        return t2.match === `mismatch` && !fe(e2, t2) ? (S.push(`个人资料页只读到第三方句柄，不能据此判定 GitHub 凭据错误或自动切换账号`), { evidence: e2, verdict: he(e2) }) : { evidence: e2, verdict: t2 };
       }
       async function Ae() {
         let { evidence: e2, verdict: t2 } = await ke();
@@ -10996,7 +11250,54 @@
               terminal: true
             };
         }
-        let a2 = (0, __contentScope.An)(i2) && !(0, __contentScope.ir)(i2), o2 = (0, __contentScope.xm)(`${location.pathname}${location.hash}`) && !(0, __contentScope.ir)(i2), s2 = a2 || o2 || r2.phase === `result` || r2.phase === `action` || r2.phase === `after` && r2.step?.type === `assert` ? await (0, __contentScope.qi)(v(), void 0, { serverOnly: true }) : null, c = s2?.source === `api` ? { identity: s2 } : j(), l2 = ce(c);
+        let a2 = (0, __contentScope.An)(i2) && !(0, __contentScope.ir)(i2), o2 = (0, __contentScope.xm)(`${location.pathname}${location.hash}`) && !(0, __contentScope.ir)(i2), s2 = a2 || o2 || r2.phase === `result` || r2.phase === `action` || r2.phase === `after` && r2.step?.type === `assert` ? await (0, __contentScope.qi)(v(), void 0, { serverOnly: true }) : null;
+        const c = s2?.source === `api` || s2?.sessionRejected || s2?.identityPending || s2?.identityConflict ? { identity: s2 } : j(), l2 = ce(c);
+        if (e.unattended || submittedStage) {
+          if (c.identity?.identityConflict)
+            return {
+              status: `interrupted`,
+              terminal: true,
+              message: `身份证据冲突：${c.identity.identityConflict}，已停止签到`
+            };
+          if (fe(c, l2))
+            return {
+              status: `interrupted`,
+              terminal: true,
+              message: `学习流程中的账号发生变化，已停止签到。${l2.detail}`
+            };
+        }
+        const interruption = checkinInterruption();
+        const recoveringLogin = interruption?.reason === `login_form_visible`;
+        if (interruption && (!recoveringLogin || submittedStage || r2.phase === `result` || r2.phase === `after` || r2.phase === `waiting`))
+          return {
+            status: `interrupted`,
+            terminal: true,
+            message: `学习流程已停止。${interruption.detail}`
+          };
+        if (recoveringLogin || (a2 || o2) && s2?.source !== `api`) {
+          const loginState = interruption ?? await readCurrentLoginState();
+          if (loginState.status === `authenticated`) return null;
+          if (submittedStage)
+            return {
+              status: `interrupted`,
+              terminal: true,
+              message: `签到已提交，未重复提交。${loginState.detail}`
+            };
+          if (!canStartLogin(loginState)) {
+            await stopForUnconfirmedLogin(loginState);
+            return {
+              status: `interrupted`,
+              message: `学习流程中的登录状态尚未确认：${loginState.detail}`,
+              terminal: true
+            };
+          }
+          let r3 = `学习流程中登录状态已失效，需要重新登录`, i3 = n.filter((e2) => e2.startsWith(__contentScope.qm)).length;
+          return i3 >= __contentScope.Jm ? {
+            status: `interrupted`,
+            message: `${r3}；自动恢复 ${__contentScope.Jm} 次仍未保持会话`,
+            terminal: true
+          } : (S.push(`${__contentScope.qm} ${i3 + 1}/${__contentScope.Jm}，返回登录页重新认证`), (0, __contentScope.di)(), await t.navigate(e.site.loginUrl, n, `login`), { status: `interrupted`, message: r3 });
+        }
         if (c.identity?.identityConflict) {
           await je(c, l2);
           return {
@@ -11014,28 +11315,32 @@
               message: `账号已变化，正在切换到目标账号后重新执行`
             };
         }
-        if ((a2 || o2) && s2?.source !== `api`) {
-          const loginState = await readCurrentLoginState();
-          if (loginState.status === `authenticated`) return null;
-          if (!canStartLogin(loginState)) {
-            await stopForUnconfirmedLogin(loginState);
-            return {
-              status: `interrupted`,
-              message: `学习流程中的登录状态尚未确认：${loginState.detail}`,
-              terminal: true
-            };
-          }
-          let r3 = `学习流程中登录状态已失效，需要重新登录`, i3 = n.filter((e2) => e2.startsWith(__contentScope.qm)).length;
-          return i3 >= __contentScope.Jm ? {
+        if (e.unattended && (r2.phase === `action` || r2.phase === `result`) && l2.match !== `confirmed`)
+          return {
             status: `interrupted`,
-            message: `${r3}；自动恢复 ${__contentScope.Jm} 次仍未保持会话`,
+            message: `无法核对学习流程中的当前账号。${l2.detail}`,
             terminal: true
-          } : (S.push(`${__contentScope.qm} ${i3 + 1}/${__contentScope.Jm}，返回登录页重新认证`), (0, __contentScope.di)(), await t.navigate(e.site.loginUrl, n, `login`), { status: `interrupted`, message: r3 });
-        }
+          };
         return null;
       }
       async function M(r2 = false) {
         let i2 = y();
+        if (!(0, __contentScope.p)(i2)) requireCheckinPage(`进入签到页面`);
+        if (requiresPersonalLogin() && i2.checkin?.method === `relogin`)
+          return C(`重新登录需要本人操作，已保留当前登录状态`);
+        if (identityConfirmedThisRun && !(0, __contentScope.p)(i2) && e.identityConfirmed) {
+          const current = lastLoginState?.identity ? { identity: lastLoginState.identity } : await se(`恢复签到`);
+          const verdict = ce(current);
+          if (e.unattended && verdict.match === `unknown`)
+            return C(`恢复签到时无法确认当前账号，已停止本次签到。${verdict.detail}`);
+          if (current.identity?.identityConflict || verdict.match === `mismatch`) {
+            await t.needsUser(
+              `当前账号发生变化，已停止签到。${verdict.detail}。请核对账号后重试。`,
+              n
+            );
+            return null;
+          }
+        }
         if (!identityConfirmedThisRun && hasBoundIdentity() && lastLoginState?.status === `authenticated` && lastLoginState.identity) {
           const observation = { identity: lastLoginState.identity }, verdict = de(observation, ce(observation)), gate = await je(observation, verdict);
           if (!gate.proceed) return gate.result;
@@ -11059,12 +11364,12 @@
           if (!gate.proceed) return gate.result;
         }
         if (l2 && !f3 && !d2 && (g() || formLoginSubmitted || e.githubCredentialsSubmitted)) {
-          const first = await (0, __contentScope.qi)(v(), void 0, { serverOnly: true });
-          if (first?.identityPending) ce({ identity: first });
+          const { identity: first } = await se(`首次读取账号资料`, { serverOnly: true });
+          if (first?.identityPending || first?.sessionRejected) ce({ identity: first });
           if (first?.source === `api` && first.userId && !first.identityConflict) {
             await (0, __contentScope.w)(350);
-            const next = await (0, __contentScope.qi)(v(), void 0, { serverOnly: true });
-            if (next?.identityPending) ce({ identity: next });
+            const { identity: next } = await se(`再次读取账号资料`, { serverOnly: true });
+            if (next?.identityPending || next?.sessionRejected) ce({ identity: next });
             if (next?.source === `api` && next.userId === first.userId && !next.identityConflict) {
               const observation = { identity: next, managedLoginStable: true }, verdict = de(observation, ce(observation));
               S.push(
@@ -11105,19 +11410,27 @@
           loginHappenedThisRun: loginHappened,
           ...baseline ? { loginCheckinBalanceBefore: baseline } : {}
         } : re;
-        return Ee(await (0, __contentScope.Nf)(workflowSite, S, actionOptions), loginHappened);
+        const result = await runSiteCheckin(workflowSite, actionOptions);
+        return Ee(result, loginHappened);
+      }
+      function requiresPersonalLogin() {
+        return e.unattended && (r === `manual` || r === `passkey`);
+      }
+      function personalLoginUnavailable() {
+        const method = e.loginEntry?.label ?? (r === `passkey` ? `通行密钥` : `页面验证`);
+        return C(`${method}需要本人操作，已停止本次登录`);
       }
       async function executeStage() {
         let a2 = (0, __contentScope.Wp)();
         if (a2) {
           let r2 = n.filter((e2) => e2.startsWith(__contentScope.Hm)).length;
-          if (a2.retryable && r2 < __contentScope.Vm.length) {
+          if (!submittedStage && a2.retryable && r2 < __contentScope.Vm.length) {
             let i2 = r2 + 1;
             return S.push(`${__contentScope.Hm} ${i2}/${__contentScope.Vm.length}: ${a2.message}`), await (0, __contentScope.w)(__contentScope.Vm[r2]), await t.navigate(location.href, n, e.stage), null;
           }
           return C(`${a2.message}，已停止本次签到；这不是表单选择器问题`);
         }
-        if (r === `manual` && [`login`, `relogin`].includes(e.stage)) {
+        if (!e.unattended && r === `manual` && [`login`, `relogin`].includes(e.stage)) {
           if (!t.waitForManualLogin)
             throw Error(`当前运行环境无法保留页面登录任务，请重新加载扩展后重试`);
           manualWaitingStage = e.stage === `relogin` ? `relogin-verify-manual` : `verify-manual`;
@@ -11128,11 +11441,18 @@
         switch (s2.detected && await t.markStage(e.stage, n), e.stage) {
           case `verify-manual`:
           case `relogin-verify-manual`: {
+            if (e.unattended) return personalLoginUnavailable();
             const verification = await waitManualLogin(e.stage);
             return verification.confirmed ? e.stage === `relogin-verify-manual` ? ae(`退出后页面登录`) : M(true) : verification.conflict ? null : C(verification.detail);
           }
           case `checkin`:
             return M((0, __contentScope.uh)(n));
+          case `checkin-reward`:
+            await (0, __contentScope.U)(e.site, S, { waitForAppear: true });
+            await confirmCurrentAccount(`进入领奖页`);
+            return Ee(await runSiteCheckin(y(), re));
+          case `checkin-result`:
+            return readSubmittedCheckin();
           case `verify`:
             if (await (0, __contentScope.w)(800), location.origin !== (0, __contentScope.Dr)(e.site))
               return C(`登录跳转到了非本站页面，已停止自动操作`);
@@ -11193,6 +11513,7 @@
               S.push(`第二次 Token 认证成功：${r2.email ?? r2.username ?? r2.userId}`);
               return ae(`退出后重新登录（Token）`, r2);
             }
+            if (requiresPersonalLogin()) return personalLoginUnavailable();
             if (r === `manual`) return beginManualLogin(true);
             return i ? (await (0, __contentScope.U)(e.site, S, { waitForAppear: true }), await E(`relogin`, __contentScope.$) ? (await (0, __contentScope.mr)(
               e.site,
@@ -11327,6 +11648,7 @@
               return M((0, __contentScope.uh)(n));
             }
             if (!canStartLogin(beforeLoginState)) return stopForUnconfirmedLogin(beforeLoginState);
+            if (requiresPersonalLogin()) return personalLoginUnavailable();
             if (r === `manual`) return beginManualLogin();
             if (r === `oauth` || r === `github` || r === `passkey`)
               return await (0, __contentScope.U)(e.site, S, { waitForAppear: true }), await E(e.stage, __contentScope.$) ? (await (0, __contentScope.mr)(e.site, S, r, {
@@ -11392,7 +11714,7 @@
       try {
         return await executeStage();
       } catch (e2) {
-        if (e2 === loginVerificationNavigation) return null;
+        if (e2 === loginVerificationNavigation || e2 === unattendedEnded) return null;
         let t2 = e2 instanceof Error ? e2.message : String(e2);
         return S.push(`异常: ${t2}`), C(t2);
       }
@@ -11422,7 +11744,7 @@
     __contentState.qt = qt;
     __contentState.Jt = Jt;
     __contentState.Yt = Yt;
-    __contentState.Xt = Xt;
+    __contentState.Xt = isOrdinaryNotice;
     __contentState.Zt = Zt;
     __contentState.Qt = Qt;
     __contentState.B = B;
@@ -11561,7 +11883,7 @@
     __contentState.za = za;
     __contentState.Ba = Ba;
     __contentState.Ha = Ha;
-    __contentState.Wa = Wa;
+    __contentState.Wa = compareBalances;
     __contentState.Ga = Ga;
     __contentState.to = to;
     __contentState.no = no;
@@ -11643,9 +11965,9 @@
     __contentState.ff = ff;
     __contentState.pf = pf;
     __contentState.mf = mf;
-    __contentState.hf = hf;
-    __contentState.gf = gf;
-    __contentState._f = _f;
+    __contentState.hf = responseObject;
+    __contentState.gf = responseMessage;
+    __contentState._f = isHtmlResponse;
     __contentState.vf = vf;
     __contentState.yf = yf;
     __contentState.Df = Df;
@@ -11675,7 +11997,6 @@
     __contentState.ap = ap;
     __contentState.op = op;
     __contentState.sp = sp;
-    __contentState.cp = cp;
     __contentState.lp = lp;
     __contentState.up = up;
     __contentState.dp = dp;
@@ -12118,30 +12439,13 @@
         {
           order: 33,
           run() {
-            __contentState.tt = [
-              `签到成功`,
-              `打卡成功`,
-              `领取成功`,
-              `奖励到账`,
-              `已生效`,
-              `check-in success`,
-              `checked in successfully`
-            ];
+            __contentState.tt = checkinSuccessWords;
           }
         },
         {
           order: 34,
           run() {
-            __contentState.F = [
-              `已签到`,
-              `已经签到`,
-              `今日已`,
-              `重复签到`,
-              `already checked`,
-              `already signed`,
-              `已打卡`,
-              `已领取`
-            ];
+            __contentState.F = checkinAlreadyWords;
           }
         },
         {
@@ -12237,7 +12541,7 @@
         {
           order: 45,
           run() {
-            __contentState.mt = /(?:关闭公告|今日关闭|关闭通知|标记已读|不再提示|不再显示|我已知悉|已知悉|我已了解|已了解|我已阅读|已阅读并同意|我知道了|知道了|稍后再说|以后再说|mark(?:ed)?\s+(?:as\s+)?read|don'?t show|got it|dismiss)/i;
+            __contentState.mt = /^(?:关闭公告|今日关闭|关闭通知|标记已读|不再提示|不再显示|我已知悉|已知悉|我已了解|已了解|我已阅读|我知道了|知道了|稍后再说|以后再说|mark(?:ed)?\s+(?:as\s+)?read|don'?t show again|got it|dismiss)[。！!]?$/i;
           }
         },
         {
@@ -13299,9 +13603,9 @@
             __contentState.If = {
               auto: (e, t, n, r) => (n.push(
                 t?.workflow === void 0 ? `当前为自动识别签到：按本站适配与当前页面寻找签到入口` : `当前为自动识别签到：不回放旧学习记录，按本站适配与当前页面寻找签到入口`
-              ), (0, __contentScope.up)(e, t, n, false, r.loginHappenedThisRun ?? false, r)),
-              none: (e, t, n, r) => (0, __contentScope.up)(e, t, n, true, r.loginHappenedThisRun ?? false, r),
-              api: (e, t, n) => t ? (0, __contentScope.mp)(e, t, n) : Promise.resolve((0, __contentScope.Ff)(`api`)),
+              ), (0, __contentScope.up)(e, t, n, r)),
+              none: (site, checkin, steps, options) => readLoginCheckinReceipt(checkin, options),
+              api: (e, t, n, options) => t ? (0, __contentScope.mp)(e, t, n, options) : Promise.resolve((0, __contentScope.Ff)(`api`)),
               button: (e, t, n, r, i) => t ? (0, __contentScope.gp)(e, t, n, r, i) : Promise.resolve((0, __contentScope.Ff)(`button`)),
               claim: (e, t, n, r) => t ? (0, __contentScope.vp)(e, t, n, r) : Promise.resolve((0, __contentScope.Ff)(`claim`)),
               workflow: __contentScope.Lf,

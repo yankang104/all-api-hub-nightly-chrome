@@ -230,8 +230,9 @@ export function initializeBackgroundEntry(step) {
             bgCheckinState.pm();
           }),
           chrome.alarms.onAlarm.addListener((e) => {
-            (e.name === bgCheckinState.Rp && (bgCheckinState.Ph(), bgCheckinState.Fh()),
-              e.name === bgCheckinState.zp && bgCheckinState.vm(e.scheduledTime),
+            (e.name === bgCheckinState.Rp &&
+              (bgCheckinState.Ph(), bgCheckinState.Fh(), bgCheckinState.retryScheduledCheckin()),
+              e.name === bgCheckinState.zp && bgCheckinState.handleScheduleAlarm(),
               e.name === bgProxiesState.Bp && bgProxiesState._h().catch(() => {}));
           }),
           chrome.webNavigation.onErrorOccurred.addListener((e) => {

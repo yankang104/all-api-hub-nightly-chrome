@@ -9476,6 +9476,13 @@ var appRuntime2 = createUiModuleRuntime({
   storeProperties: {}
 });
 
+// output/rust/checkin-rules.js
+function checkinRules() {
+  return (checkinRules.instance ??= new WebAssembly.Instance(
+    new WebAssembly.Module(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0, 1, 52, 5, 96, 8, 127, 127, 127, 127, 127, 127, 127, 127, 1, 127, 96, 2, 124, 124, 1, 127, 96, 5, 127, 127, 127, 127, 127, 1, 127, 96, 4, 127, 127, 127, 127, 1, 127, 96, 12, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127, 1, 127, 3, 8, 7, 0, 1, 2, 2, 3, 4, 2, 4, 5, 1, 112, 1, 1, 1, 5, 3, 1, 0, 16, 6, 25, 3, 127, 1, 65, 128, 128, 192, 0, 11, 127, 0, 65, 128, 128, 192, 0, 11, 127, 0, 65, 128, 128, 192, 0, 11, 7, 172, 1, 10, 6, 109, 101, 109, 111, 114, 121, 2, 0, 13, 97, 99, 99, 111, 117, 110, 116, 95, 109, 97, 116, 99, 104, 0, 0, 14, 98, 97, 108, 97, 110, 99, 101, 95, 99, 104, 97, 110, 103, 101, 0, 1, 16, 99, 104, 101, 99, 107, 105, 110, 95, 114, 101, 115, 112, 111, 110, 115, 101, 0, 2, 22, 100, 105, 114, 101, 99, 116, 95, 99, 104, 101, 99, 107, 105, 110, 95, 111, 117, 116, 99, 111, 109, 101, 0, 3, 23, 108, 111, 103, 105, 110, 95, 99, 104, 101, 99, 107, 105, 110, 95, 99, 111, 110, 102, 105, 114, 109, 101, 100, 0, 4, 11, 108, 111, 103, 105, 110, 95, 115, 116, 97, 116, 101, 0, 5, 15, 115, 116, 97, 98, 108, 101, 95, 105, 100, 101, 110, 116, 105, 116, 121, 0, 6, 10, 95, 95, 100, 97, 116, 97, 95, 101, 110, 100, 3, 1, 11, 95, 95, 104, 101, 97, 112, 95, 98, 97, 115, 101, 3, 2, 10, 166, 2, 7, 69, 1, 1, 127, 65, 2, 33, 8, 2, 64, 2, 64, 32, 1, 13, 0, 32, 2, 13, 1, 65, 2, 65, 0, 32, 0, 27, 33, 8, 32, 5, 13, 0, 32, 0, 69, 13, 0, 65, 1, 65, 2, 65, 0, 32, 7, 27, 32, 6, 27, 33, 8, 11, 32, 8, 15, 11, 32, 0, 65, 2, 32, 4, 27, 65, 0, 32, 3, 27, 11, 29, 0, 65, 2, 32, 1, 68, 149, 214, 38, 232, 11, 46, 17, 62, 100, 32, 0, 68, 149, 214, 38, 232, 11, 46, 17, 62, 100, 27, 11, 53, 1, 1, 127, 65, 2, 33, 5, 2, 64, 32, 3, 13, 0, 2, 64, 2, 64, 32, 1, 13, 0, 32, 0, 13, 1, 65, 3, 65, 3, 65, 0, 32, 4, 27, 32, 2, 27, 15, 11, 32, 0, 69, 13, 1, 11, 65, 1, 33, 5, 11, 32, 5, 11, 29, 0, 32, 0, 65, 2, 65, 3, 65, 4, 65, 5, 32, 4, 27, 32, 3, 27, 32, 2, 27, 32, 0, 32, 0, 27, 32, 1, 27, 11, 27, 1, 1, 127, 65, 1, 33, 4, 2, 64, 32, 0, 13, 0, 32, 1, 32, 2, 32, 3, 114, 113, 33, 4, 11, 32, 4, 11, 64, 0, 32, 0, 65, 2, 65, 3, 65, 4, 65, 5, 65, 6, 65, 7, 65, 8, 65, 9, 65, 9, 65, 10, 32, 11, 27, 65, 11, 32, 10, 27, 32, 9, 27, 32, 8, 27, 32, 7, 27, 32, 6, 27, 32, 5, 27, 32, 4, 27, 32, 3, 27, 32, 2, 27, 32, 0, 32, 0, 27, 32, 1, 27, 11, 15, 0, 32, 0, 32, 2, 32, 3, 32, 4, 113, 32, 1, 27, 113, 11]))
+  )).exports;
+}
+
 // src/shared/account-identity.js
 function readIdentitySource(site) {
   const source = site.identitySource;
@@ -9533,6 +9540,215 @@ function readIdentityFieldRules(rules) {
 }
 function identitySourceLabel(source) {
   return source === "api" ? "站点接口" : source === "storage" ? "本地登录态" : source === "visible" ? "页面文本" : "未知来源";
+}
+
+// src/modules/sites/checkin-presets.js
+var agentRouter = {
+  id: `agentrouter`,
+  label: `Agent Router`,
+  siteType: `new-api`,
+  loginPath: `/login`,
+  fingerprints: {
+    hostnames: [`agentrouter.org`, `ps.air-outer.com`],
+    titleWords: [`agent router`, `agentrouter`]
+  }
+};
+var anyRouter = {
+  id: `anyrouter`,
+  label: `AnyRouter（登录即签到）`,
+  siteType: `anyrouter`,
+  loginPath: `/sign-in`,
+  fingerprints: { hostnames: [`anyrouter.top`], titleWords: [`any router`, `anyrouter`] }
+};
+var routerLoginUrls = /* @__PURE__ */ new Map();
+for (const router of [agentRouter, anyRouter]) {
+  for (const host of router.fingerprints.hostnames) {
+    const loginUrl = new URL(router.loginPath, `https://${host}`);
+    for (const root of [host, `${host}/`, loginUrl.origin, `${loginUrl.origin}/`])
+      routerLoginUrls.set(root, loginUrl.href);
+  }
+}
+var agentRouterModalSelectors = [`button >> text=今日关闭`, `button >> text=关闭公告`];
+function createRouterTemplates({ closeModalSelectors, username, password }) {
+  return {
+    agentRouter: {
+      ...agentRouter,
+      preset: {
+        pointerMode: `trusted`,
+        loginMethod: `github`,
+        oauthButtonSelector: `text=GitHub`,
+        selectors: {
+          username: `#username, input[name="username"]`,
+          password: `#password, input[name="password"]`,
+          submit: `button[type="submit"]`
+        },
+        closeModalSelectors: [...agentRouterModalSelectors, ...closeModalSelectors],
+        successIndicator: `div >> text=账户数据, div >> text=Account Data, a[href="/console/token"], a[href="/console/topup"]`,
+        identitySource: {
+          storageKey: `user`,
+          storageType: `localStorage`,
+          pagePath: `/console/personal`
+        },
+        checkin: {
+          method: `relogin`,
+          url: `/console`,
+          logoutApiUrl: `/api/user/logout`,
+          logoutStorageKeys: [`user`, `token`, `access_token`],
+          logoutMenuSelector: `.semi-navigation-footer .semi-avatar, .semi-navigation-footer .semi-dropdown`,
+          logoutSelector: `text=退出`
+        },
+        adapter: {
+          siteType: agentRouter.siteType,
+          family: `new-api`,
+          checkinPath: `/console`,
+          checkin: { pathPatterns: [`/console*`], titleWords: [`每日签到`, `daily check-in`] },
+          quotaPerUnit: 5e5
+        }
+      }
+    },
+    anyRouter: {
+      ...anyRouter,
+      preset: {
+        selectors: {
+          username: username.join(`, `),
+          password: password.join(`, `),
+          submit: `button[type="submit"], button.semi-button-primary`
+        },
+        loginMethod: `auto`,
+        closeModalSelectors,
+        checkin: { method: `none` },
+        adapter: {
+          siteType: anyRouter.siteType,
+          family: `new-api`,
+          checkinPath: ``,
+          quotaPerUnit: 5e5
+        }
+      }
+    }
+  };
+}
+function newSiteLoginUrl(loginUrl) {
+  return routerLoginUrls.get(loginUrl.trim().toLowerCase()) ?? loginUrl;
+}
+function isRouterHostname(hostname) {
+  return routerLoginUrls.has(hostname);
+}
+function siteTemplateForAddress(address, templates) {
+  let hostname;
+  try {
+    hostname = new URL(newSiteLoginUrl(address)).hostname;
+  } catch {
+    return null;
+  }
+  const template = templates.find(
+    (candidate) => candidate.fingerprints.hostnames?.some((host) => host.toLowerCase() === hostname)
+  );
+  return { hostname, template };
+}
+function newSiteWithDefaults(input, routers) {
+  const loginUrl = newSiteLoginUrl(input.loginUrl);
+  const match = siteTemplateForAddress(loginUrl, Object.values(routers));
+  return { ...match?.template?.preset, ...input, loginUrl };
+}
+function siteLoginPatch(patch) {
+  return `loginUrl` in patch ? { ...patch, loginUrl: newSiteLoginUrl(patch.loginUrl) } : patch;
+}
+function importLoginUrls(knownLoginUrls = [], savedSites) {
+  const urls = new Set(Array.from(knownLoginUrls, (url) => newSiteLoginUrl(url).trim()));
+  for (const site of savedSites) urls.add(newSiteLoginUrl(site.loginUrl).trim());
+  return urls;
+}
+function migrateAgentRouter(site, preset) {
+  const identitySource = { ...preset.identitySource, ...site.identitySource };
+  if (site.identitySource?.endpoint === `/api/user/self` && site.identitySource.storageKey === `user` && site.identitySource.storageType === `localStorage` && site.identitySource.pagePath === `/console/personal` && Object.keys(site.identitySource).every(
+    (key) => [`endpoint`, `storageKey`, `storageType`, `pagePath`].includes(key)
+  ))
+    delete identitySource.endpoint;
+  const useDefaultIndicator = !site.successIndicator || site.successIndicator === `a[href="/console/token"], a[href="/console/topup"]`;
+  const updated = {
+    ...site,
+    loginUrl: newSiteLoginUrl(site.loginUrl),
+    pointerMode: site.pointerMode ?? preset.pointerMode,
+    successIndicator: useDefaultIndicator ? preset.successIndicator : site.successIndicator,
+    identitySource,
+    closeModalSelectors: [
+      .../* @__PURE__ */ new Set([...agentRouterModalSelectors, ...site.closeModalSelectors ?? []])
+    ]
+  };
+  if (site.checkin?.method === `relogin`)
+    updated.checkin = {
+      ...preset.checkin,
+      ...site.checkin,
+      logoutStorageKeys: [
+        .../* @__PURE__ */ new Set([
+          ...site.checkin.logoutStorageKeys ?? [],
+          ...preset.checkin.logoutStorageKeys
+        ])
+      ]
+    };
+  return updated;
+}
+function usesLegacyCheckinDefaults(checkin) {
+  return !checkin || (checkin.method === `auto` || checkin.method === `none`) && (!checkin.url || checkin.url === `/console/personal`) && (!checkin.apiUrl || checkin.apiUrl === `/api/user/checkin`) && Object.keys(checkin).every((key) => [`method`, `url`, `apiUrl`].includes(key));
+}
+function usesLegacyBuiltinCheckin(builtinId, checkin) {
+  return (builtinId === `builtin-anyrouter` || builtinId === `builtin-futurehub`) && usesLegacyCheckinDefaults(checkin);
+}
+function withTaBiAiButtons(checkin) {
+  const updated = { ...checkin };
+  if (checkin.buttonSelector === `button >> text=立即签到, button >> text=签到`)
+    updated.buttonSelector = `${checkin.buttonSelector}, button >> text=Check in now`;
+  if (checkin.alreadySelector === `button >> text=已签到`)
+    updated.alreadySelector = `${checkin.alreadySelector}, button >> text=Checked in`;
+  if (checkin.alreadyText?.length === 2 && checkin.alreadyText[0] === `已签到` && checkin.alreadyText[1] === `今日已签到`)
+    updated.alreadyText = [...checkin.alreadyText, `Checked in`];
+  return updated;
+}
+function migrateLegacyCheckin(site, hostname, routers) {
+  if (agentRouter.fingerprints.hostnames.includes(hostname))
+    return migrateAgentRouter(site, routers.agentRouter.preset);
+  if (anyRouter.fingerprints.hostnames.includes(hostname)) {
+    const loginUrl = newSiteLoginUrl(site.loginUrl);
+    if (!usesLegacyCheckinDefaults(site.checkin)) return { ...site, loginUrl };
+    const preset = routers.anyRouter.preset;
+    return {
+      ...site,
+      loginUrl,
+      loginMethod: site.loginMethod || preset.loginMethod,
+      checkin: { ...preset.checkin },
+      adapter: {
+        ...site.adapter,
+        ...preset.adapter,
+        checkin: { pathPatterns: [], titleWords: [] },
+        quotaPerUnit: site.adapter?.quotaPerUnit ?? preset.adapter.quotaPerUnit
+      }
+    };
+  }
+  if (hostname === `tabitoken.com` && site.checkin?.method === `button` && site.checkin.url === `/profile`)
+    return { ...site, checkin: withTaBiAiButtons(site.checkin) };
+  if (!usesLegacyCheckinDefaults(site.checkin)) return site;
+  if (hostname === `api.futureppo.top`)
+    return {
+      ...site,
+      loginUrl: `https://api.futureppo.top/login`,
+      loginMethod: site.loginMethod || `auto`,
+      checkin: {
+        method: `button`,
+        url: `/console/personal`,
+        buttonSelector: `button >> text=立即签到`,
+        alreadySelector: `button >> text=今日已签到`,
+        alreadyText: [`今日已签到`]
+      },
+      adapter: {
+        ...site.adapter,
+        siteType: `new-api`,
+        family: `new-api`,
+        checkinPath: `/console/personal`,
+        checkin: { pathPatterns: [`/console/personal*`], titleWords: [`每日签到`] },
+        quotaPerUnit: 5e5
+      }
+    };
+  return site;
 }
 
 // src/modules/sites/view.js
@@ -9605,13 +9821,11 @@ var appRuntime3 = createUiModuleRuntime({
     "zt",
     "Bt",
     "Vt",
-    "Ht",
-    "Ut",
+    "routerTemplates",
     "Wt",
     "Gt",
     "Kt",
     "qt",
-    "Jt",
     "Yt",
     "Xt",
     "Zt",
@@ -9636,8 +9850,6 @@ var appRuntime3 = createUiModuleRuntime({
     "gn",
     "_n",
     "vn",
-    "yn",
-    "bn",
     "xn",
     "Sn",
     "Zn",
@@ -9650,9 +9862,6 @@ var appRuntime3 = createUiModuleRuntime({
     "ir",
     "ar",
     "or",
-    "Vr",
-    "Hr",
-    "Ur",
     "Wr",
     "Gr",
     "Kr",
@@ -9692,7 +9901,6 @@ var appRuntime3 = createUiModuleRuntime({
     "Ti",
     "Ei",
     "Di",
-    "Oi",
     "ki",
     "Ai",
     "ji",
@@ -9794,42 +10002,27 @@ var appRuntime3 = createUiModuleRuntime({
     };
     scope._n = function _n(loginUrl, siteTemplate = (0, scope.vn)(loginUrl)) {
       try {
+        if (siteTemplate?.loginPath) return newSiteLoginUrl(loginUrl);
         let url = new URL(loginUrl);
-        return siteTemplate?.id === `hvoy` ? (url.pathname = `/`, url.search = ``, url.hash = ``) : (siteTemplate?.id === `vsllm` || siteTemplate?.id === `monkeycode` || siteTemplate?.id === `anyrouter` || siteTemplate?.id === `denxio` || siteTemplate?.id === `agentrouter`) && (url.pathname = `/login`, url.search = ``, url.hash = ``), (siteTemplate?.id === `new-api-next` || siteTemplate?.id === `tabiai` || siteTemplate?.id === `leilei`) && (url.pathname = `/sign-in`, url.search = ``, url.hash = ``), siteTemplate?.id === `baibei` && (url.pathname = `/login`, url.search = ``, url.hash = ``), siteTemplate?.id === `linxi` && (url.pathname = `/login`, url.search = ``, url.hash = ``), siteTemplate?.id === `linux-sb` && (url.pathname = `/login`, url.search = ``, url.hash = ``), url.href;
+        return siteTemplate?.id === `hvoy` ? (url.pathname = `/`, url.search = ``, url.hash = ``) : (siteTemplate?.id === `vsllm` || siteTemplate?.id === `monkeycode` || siteTemplate?.id === `denxio`) && (url.pathname = `/login`, url.search = ``, url.hash = ``), (siteTemplate?.id === `new-api-next` || siteTemplate?.id === `tabiai` || siteTemplate?.id === `leilei`) && (url.pathname = `/sign-in`, url.search = ``, url.hash = ``), siteTemplate?.id === `baibei` && (url.pathname = `/login`, url.search = ``, url.hash = ``), siteTemplate?.id === `linxi` && (url.pathname = `/login`, url.search = ``, url.hash = ``), siteTemplate?.id === `linux-sb` && (url.pathname = `/login`, url.search = ``, url.hash = ``), url.href;
       } catch {
         return loginUrl;
       }
     };
     scope.vn = function vn(siteText) {
-      let hostname = ``;
-      try {
-        hostname = new URL(siteText).hostname.toLowerCase();
-      } catch {
-      }
-      if (hostname) {
-        for (let siteTemplate of scope.dn)
-          if ((siteTemplate.fingerprints.hostnames ?? []).some(
-            (templateHostname) => templateHostname.toLowerCase() === hostname
-          ))
-            return siteTemplate;
-      }
+      const match = siteTemplateForAddress(siteText, scope.dn);
+      if (match?.template) return match.template;
       let normalizedSiteText = siteText.toLowerCase();
-      for (let siteTemplate of scope.dn)
+      for (let siteTemplate of scope.dn) {
+        if (match && siteTemplate.loginPath) continue;
         for (let titleWord of siteTemplate.fingerprints.titleWords ?? [])
           if (normalizedSiteText.includes(titleWord.toLowerCase())) return siteTemplate;
+      }
       return null;
-    };
-    scope.yn = function yn(builtinSite, savedSite) {
-      let checkin = savedSite.checkin;
-      return builtinSite.id === `builtin-futurehub` && checkin?.method === `auto` && checkin.workflow === void 0 && (!checkin.url || checkin.url === `/console/personal`) && !checkin.buttonSelector && !checkin.alreadySelector && !checkin.successSelector;
-    };
-    scope.bn = function bn(builtinSite, savedSite) {
-      let checkin = savedSite.checkin;
-      return builtinSite.id === `builtin-anyrouter` && checkin?.method === `auto` && checkin.workflow === void 0 && (!checkin.url || checkin.url === `/console/personal`) && !checkin.buttonSelector && !checkin.alreadySelector && !checkin.successSelector;
     };
     scope.xn = function xn(builtinSite, savedSite) {
       if (!savedSite) return { ...builtinSite, builtin: true };
-      let usesLegacyFuturehubCheckin = (0, scope.yn)(builtinSite, savedSite), usesLegacyAnyrouterCheckin = (0, scope.bn)(builtinSite, savedSite), useBuiltinCheckin = usesLegacyFuturehubCheckin || usesLegacyAnyrouterCheckin, usesLearnedLoginAsCheckin = !!savedSite.checkin && (0, scope.hn)(savedSite);
+      let useBuiltinCheckin = usesLegacyBuiltinCheckin(builtinSite.id, savedSite.checkin), usesLearnedLoginAsCheckin = !!savedSite.checkin && (0, scope.hn)(savedSite);
       return {
         ...builtinSite,
         ...savedSite,
@@ -9948,51 +10141,6 @@ var appRuntime3 = createUiModuleRuntime({
     scope.or = function or(site) {
       let errors = (0, scope.ar)(site);
       if (errors.length) throw Error(errors[0]);
-    };
-    scope.Vr = function Vr(site) {
-      let loginUrl = (() => {
-        try {
-          let url = new URL(site.loginUrl);
-          return url.pathname = `/login`, url.search = ``, url.hash = ``, url.href;
-        } catch {
-          return site.loginUrl;
-        }
-      })(), usesDefaultSuccessIndicator = !site.successIndicator || site.successIndicator === `a[href="/console/token"], a[href="/console/topup"]`, checkin = site.checkin?.method === `relogin` ? {
-        ...scope.Ht.checkin,
-        ...site.checkin,
-        logoutStorageKeys: [
-          .../* @__PURE__ */ new Set([
-            ...site.checkin.logoutStorageKeys ?? [],
-            ...scope.Ht.checkin?.logoutStorageKeys ?? []
-          ])
-        ]
-      } : site.checkin;
-      return {
-        ...site,
-        loginUrl,
-        pointerMode: site.pointerMode ?? scope.Ht.pointerMode,
-        successIndicator: usesDefaultSuccessIndicator ? scope.Ht.successIndicator : site.successIndicator,
-        closeModalSelectors: [
-          .../* @__PURE__ */ new Set([
-            `button >> text=今日关闭`,
-            `button >> text=关闭公告`,
-            ...(site.closeModalSelectors ?? []).filter(
-              (selector) => selector !== `button >> text=今日关闭` && selector !== `button >> text=关闭公告`
-            )
-          ])
-        ],
-        ...checkin ? { checkin } : {}
-      };
-    };
-    scope.Hr = function Hr(site) {
-      if ((0, scope.zr)(site) !== `api.futureppo.top` || (0, scope.hn)(site)) return false;
-      let checkin = site.checkin;
-      return !checkin || (checkin.method === `auto` || checkin.method === `none`) && checkin.workflow === void 0 && !checkin.buttonSelector && !checkin.alreadySelector && !checkin.successSelector;
-    };
-    scope.Ur = function Ur(site) {
-      if ((0, scope.zr)(site) !== `anyrouter.top` || (0, scope.hn)(site)) return false;
-      let checkin = site.checkin;
-      return !checkin || (checkin.method === `auto` || checkin.method === `none`) && checkin.workflow === void 0 && !checkin.buttonSelector && !checkin.alreadySelector && !checkin.successSelector;
     };
     scope.Wr = function Wr(site) {
       if ((0, scope.zr)(site) !== `linux.sb`) return false;
@@ -10528,34 +10676,16 @@ var appRuntime3 = createUiModuleRuntime({
       else if ((0, scope.ri)(updatedSite)) updatedSite = (0, scope.ii)(updatedSite);
       else if ((0, scope.ui)(updatedSite)) updatedSite = (0, scope.di)(updatedSite);
       else if ((0, scope.fi)(updatedSite)) updatedSite = (0, scope.mi)(updatedSite);
-      else if ((0, scope.Br)(updatedSite)) updatedSite = (0, scope.Vr)(updatedSite);
       else if ((0, scope.Wr)(updatedSite)) updatedSite = (0, scope.qr)(updatedSite);
       else if ((0, scope._i)(updatedSite)) updatedSite = (0, scope.vi)(updatedSite);
       else if ((0, scope.hi)(updatedSite)) updatedSite = (0, scope.gi)(updatedSite);
       else if ((0, scope.yi)(updatedSite)) updatedSite = (0, scope.Di)(updatedSite);
-      else if ((0, scope.Ur)(updatedSite)) updatedSite = (0, scope.Oi)(updatedSite);
-      else if ((0, scope.Hr)(updatedSite))
-        updatedSite = {
-          ...updatedSite,
-          loginUrl: `https://api.futureppo.top/login`,
-          loginMethod: site.loginMethod || `auto`,
-          checkin: {
-            method: `button`,
-            url: `/console/personal`,
-            buttonSelector: `button >> text=立即签到`,
-            alreadySelector: `button >> text=今日已签到`,
-            alreadyText: [`今日已签到`]
-          },
-          adapter: {
-            ...site.adapter,
-            siteType: scope.V.NEW_API,
-            family: scope.N.NEW_API,
-            checkinPath: `/console/personal`,
-            checkin: { pathPatterns: [`/console/personal*`], titleWords: [`每日签到`] },
-            quotaPerUnit: 5e5
-          }
-        };
-      else return (0, scope.bi)(site, updatedSite);
+      else
+        updatedSite = migrateLegacyCheckin(
+          updatedSite,
+          (0, scope.zr)(updatedSite),
+          scope.routerTemplates
+        );
       return (0, scope.bi)(site, updatedSite);
     };
     scope.Ei = function Ei(sites) {
@@ -10588,7 +10718,7 @@ var appRuntime3 = createUiModuleRuntime({
             alreadyText: [...presetCheckin.alreadyText ?? []],
             ...checkinEntry ? { entry: checkinEntry } : {}
           }
-        } : usesProfileButtonCheckin && checkinEntry ? { checkin: { ...site.checkin, entry: checkinEntry } } : {},
+        } : usesProfileButtonCheckin && checkinEntry ? { checkin: { ...withTaBiAiButtons(site.checkin), entry: checkinEntry } } : {},
         adapter: {
           ...site.adapter,
           siteType: scope.V.NEW_API,
@@ -10597,21 +10727,6 @@ var appRuntime3 = createUiModuleRuntime({
             checkinPath: `/profile`,
             checkin: { pathPatterns: [`/profile*`], titleWords: [`每日签到`] }
           } : {},
-          quotaPerUnit: site.adapter?.quotaPerUnit ?? 5e5
-        }
-      };
-    };
-    scope.Oi = function Oi(site) {
-      return {
-        ...site,
-        loginMethod: site.loginMethod || `auto`,
-        checkin: { method: `none` },
-        adapter: {
-          ...site.adapter,
-          siteType: scope.V.ANYROUTER,
-          family: scope.N.NEW_API,
-          checkinPath: ``,
-          checkin: { pathPatterns: [], titleWords: [] },
           quotaPerUnit: site.adapter?.quotaPerUnit ?? 5e5
         }
       };
@@ -11079,7 +11194,7 @@ var appRuntime3 = createUiModuleRuntime({
       });
     };
     scope.io = function io(site) {
-      return (0, scope.mn)(site) ? `登录并确认账号后，执行本站已保存流程。` : site.checkin?.method === `none` ? `登录成功即完成签到。` : site.checkin?.method === `relogin` ? `先退出当前登录，再用本账号登录并确认身份。` : site.checkin?.method && site.checkin.method !== `auto` ? `登录并确认账号后，使用本站签到方式。` : `登录并确认账号后，自动查找签到入口。`;
+      return (0, scope.mn)(site) ? `登录并确认账号后，执行本站已保存流程。` : site.checkin?.method === `none` ? `先核对今天是否已签到。本轮登录后出现签到成功提示或总额度增加，才记录签到成功；证据不足时不记成功，队列继续处理下一个账号。` : site.checkin?.method === `relogin` ? `先退出当前登录，再用本账号登录并确认身份。` : site.checkin?.method && site.checkin.method !== `auto` ? `登录并确认账号后，使用本站签到方式。` : `登录并确认账号后，自动查找签到入口。`;
     };
     scope.ao = function ao({ site }) {
       let siteInitial = site.name.trim().slice(0, 1).toUpperCase();
@@ -11267,7 +11382,9 @@ var appRuntime3 = createUiModuleRuntime({
     scope.Co = function Co(bookmarkUrl) {
       try {
         let url = new URL(bookmarkUrl);
-        return url.protocol !== `http:` && url.protocol !== `https:` ? `` : (url.hash = ``, url.toString());
+        if (url.protocol !== `http:` && url.protocol !== `https:`) return ``;
+        if (!isRouterHostname(url.hostname)) url.hash = ``;
+        return url.toString();
       } catch {
         return ``;
       }
@@ -12374,60 +12491,63 @@ var appRuntime3 = createUiModuleRuntime({
       onSubmitAndAddAccount,
       onSubmitMany
     }) {
-      let [form, setForm] = (0, scope.G.useState)((0, scope.Sn)()), [advanced, setAdvanced] = (0, scope.G.useState)(false), [saving, setSaving] = (0, scope.G.useState)(false), [errorMessage, setErrorMessage] = (0, scope.G.useState)(``), [templateLabel, setTemplateLabel] = (0, scope.G.useState)(null), [probeEvidence, setProbeEvidence] = (0, scope.G.useState)(null), [probingSite, setProbingSite] = (0, scope.G.useState)(false), lastProbedUrlRef = (0, scope.G.useRef)(``);
+      let [draft, setDraft] = (0, scope.G.useState)({}), [advanced, setAdvanced] = (0, scope.G.useState)(false), [saving, setSaving] = (0, scope.G.useState)(false), [errorMessage, setErrorMessage] = (0, scope.G.useState)(``), [probe, setProbe] = (0, scope.G.useState)(null);
       (0, scope.G.useEffect)(() => {
-        open && (setForm(editing ? { ...editing } : (0, scope.Sn)()), setAdvanced(!!editing), setErrorMessage(``), setTemplateLabel(null), setProbeEvidence(null), setProbingSite(false), lastProbedUrlRef.current = ``);
+        setProbe(null);
+        if (open) {
+          setDraft({});
+          setAdvanced(!!editing);
+          setErrorMessage(``);
+        }
       }, [open, editing]);
-      let probeSite = async (loginUrl) => {
-        let trimmedLoginUrl = loginUrl.trim();
-        if (trimmedLoginUrl && !editing && trimmedLoginUrl !== lastProbedUrlRef.current) {
-          lastProbedUrlRef.current = trimmedLoginUrl, setProbingSite(true);
-          try {
-            let probeResponse = await (0, scope.H)({ type: `PROBE_SITE`, url: trimmedLoginUrl }), siteProbe = probeResponse.ok ? probeResponse.feature?.probe : void 0;
-            if (!siteProbe || !siteProbe.preset) {
-              setProbeEvidence(null);
-              return;
-            }
-            setTemplateLabel(siteProbe.templateLabel ?? null), setProbeEvidence(siteProbe.evidence);
-            let normalizedLoginUrl = (0, scope._n)(
-              trimmedLoginUrl,
-              (siteProbe.templateId ? scope.dn.find((siteTemplate) => siteTemplate.id === siteProbe.templateId) : void 0) ?? (0, scope.vn)(trimmedLoginUrl)
+      const result = probe?.result, siteTemplate = editing ? null : (result && scope.dn.find((template) => template.id === result.templateId)) ?? (0, scope.vn)(draft.loginUrl ?? ``), templateLabel = result?.templateLabel ?? siteTemplate?.label, probeEvidence = result?.evidence, probingSite = probe?.pending === true, defaults = editing ?? { ...(0, scope.Sn)(), ...result?.preset ?? siteTemplate?.preset }, form = { ...defaults, ...draft }, hasLoginUrl = form.loginUrl.trim().length > 0;
+      const groups = [`selectors`, `identitySource`, `tokenConfig`, `checkin`];
+      for (const group of groups) {
+        if (draft[group]) form[group] = { ...defaults[group], ...draft[group] };
+      }
+      function settledLoginUrl(loginUrl) {
+        return siteTemplate ? (0, scope._n)(loginUrl.trim(), siteTemplate) : loginUrl.trim();
+      }
+      if (probe) form.loginUrl = settledLoginUrl(form.loginUrl);
+      async function probeSite(loginUrl) {
+        if (editing || probe || !loginUrl.trim()) return;
+        const request = { pending: true };
+        setProbe(request);
+        let detectedSite;
+        try {
+          const response = await (0, scope.H)({
+            type: `PROBE_SITE`,
+            url: settledLoginUrl(loginUrl)
+          });
+          if (response.ok) detectedSite = response.feature?.probe;
+        } finally {
+          setProbe(
+            (current) => current === request ? { pending: false, result: detectedSite } : current
+          );
+        }
+      }
+      function updateForm(patch) {
+        if (`loginUrl` in patch) setProbe(null);
+        setDraft((previous) => {
+          const next = { ...previous, ...patch };
+          for (const group of groups) {
+            if (!patch[group]) continue;
+            const changes = Object.entries(patch[group]).filter(
+              ([field, value]) => field === `method` || value !== form[group]?.[field]
             );
-            setForm((previousForm) => ({
-              ...previousForm,
-              ...siteProbe.preset,
-              name: previousForm.name,
-              loginUrl: normalizedLoginUrl
-            }));
-          } finally {
-            setProbingSite(false);
+            next[group] = { ...previous[group], ...Object.fromEntries(changes) };
           }
-        }
-      }, hasLoginUrl = form.loginUrl.trim().length > 0, updateForm = (patch) => {
-        let updatedForm = { ...form, ...patch };
-        if (!editing && patch.loginUrl !== void 0 && !templateLabel) {
-          let siteTemplate = (0, scope.vn)(patch.loginUrl);
-          if (siteTemplate) {
-            let normalizedLoginUrl = (0, scope._n)(patch.loginUrl, siteTemplate);
-            setTemplateLabel(siteTemplate.label), setForm({
-              ...updatedForm,
-              ...siteTemplate.preset,
-              name: updatedForm.name,
-              loginUrl: normalizedLoginUrl
-            });
-            return;
-          }
-        }
-        setForm(updatedForm);
-      }, updateCheckin = (checkinPatch) => setForm({
-        ...form,
-        checkin: { ...form.checkin ?? { method: `auto` }, ...checkinPatch }
-      });
+          return next;
+        });
+      }
+      function updateCheckin(patch) {
+        updateForm({ checkin: patch });
+      }
       async function M(addAccountAfterSave = false) {
         if (!(!hasLoginUrl || saving || probingSite)) {
           setSaving(true), setErrorMessage(``);
           try {
-            let siteInput = { ...form, name: form.name.trim() || (0, scope.Lt)(form.loginUrl) };
+            const loginUrl = editing ? form.loginUrl : settledLoginUrl(form.loginUrl), siteInput = { ...form, loginUrl, name: form.name.trim() || (0, scope.Lt)(loginUrl) };
             addAccountAfterSave && onSubmitAndAddAccount ? await onSubmitAndAddAccount(siteInput) : await onSubmit(siteInput), onClose();
           } catch (error) {
             setErrorMessage(error instanceof Error ? error.message : `站点保存失败`);
@@ -12852,51 +12972,11 @@ var appRuntime3 = createUiModuleRuntime({
         break;
       }
       case 4: {
-        scope.Ht = {
-          pointerMode: `trusted`,
-          loginMethod: `github`,
-          oauthButtonSelector: `text=GitHub`,
-          selectors: {
-            username: `#username, input[name="username"]`,
-            password: `#password, input[name="password"]`,
-            submit: `button[type="submit"]`
-          },
-          closeModalSelectors: [`button >> text=今日关闭`, `button >> text=关闭公告`, ...scope.Rt],
-          successIndicator: `div >> text=账户数据, div >> text=Account Data, a[href="/console/token"], a[href="/console/topup"]`,
-          identitySource: {
-            storageKey: `user`,
-            storageType: `localStorage`,
-            pagePath: `/console/personal`
-          },
-          checkin: {
-            method: `relogin`,
-            url: `/console`,
-            logoutApiUrl: `/api/user/logout`,
-            logoutStorageKeys: [`user`, `token`, `access_token`],
-            logoutMenuSelector: `.semi-navigation-footer .semi-avatar, .semi-navigation-footer .semi-dropdown`,
-            logoutSelector: `text=退出`
-          },
-          adapter: {
-            siteType: scope.V.NEW_API,
-            family: scope.N.NEW_API,
-            checkinPath: `/console`,
-            checkin: { pathPatterns: [`/console*`], titleWords: [`每日签到`, `daily check-in`] },
-            quotaPerUnit: 5e5
-          }
-        };
-        break;
-      }
-      case 5: {
-        scope.Ut = {
-          id: `agentrouter`,
-          label: `Agent Router`,
-          siteType: scope.V.NEW_API,
-          fingerprints: {
-            hostnames: [`agentrouter.org`, `ps.air-outer.com`],
-            titleWords: [`agent router`, `agentrouter`]
-          },
-          preset: scope.Ht
-        };
+        scope.routerTemplates = createRouterTemplates({
+          closeModalSelectors: scope.Rt,
+          username: scope.zt,
+          password: scope.Bt
+        });
         break;
       }
       case 6: {
@@ -13027,31 +13107,6 @@ var appRuntime3 = createUiModuleRuntime({
               family: scope.N.NEW_API,
               checkinPath: `/console/personal`,
               checkin: { pathPatterns: [`/console/personal*`], titleWords: [`每日签到`] },
-              quotaPerUnit: 5e5
-            }
-          }
-        };
-        break;
-      }
-      case 10: {
-        scope.Jt = {
-          id: `anyrouter`,
-          label: `AnyRouter（登录即签到）`,
-          siteType: scope.V.ANYROUTER,
-          fingerprints: { hostnames: [`anyrouter.top`], titleWords: [`any router`, `anyrouter`] },
-          preset: {
-            selectors: {
-              username: scope.zt.join(`, `),
-              password: scope.Bt.join(`, `),
-              submit: `button[type="submit"], button.semi-button-primary`
-            },
-            loginMethod: `auto`,
-            closeModalSelectors: scope.Rt,
-            checkin: { method: `none` },
-            adapter: {
-              siteType: scope.V.ANYROUTER,
-              family: scope.N.NEW_API,
-              checkinPath: ``,
               quotaPerUnit: 5e5
             }
           }
@@ -13273,7 +13328,7 @@ var appRuntime3 = createUiModuleRuntime({
           closeModalSelectors: [...scope.J.preset.closeModalSelectors],
           oauthButtonSelector: `text=GitHub`,
           checkin: {
-            ...scope.J.preset.checkin,
+            ...withTaBiAiButtons(scope.J.preset.checkin),
             entry: {
               readySelector: [
                 `button >> text=立即签到`,
@@ -13483,12 +13538,12 @@ var appRuntime3 = createUiModuleRuntime({
       }
       case 27: {
         scope.dn = [
-          scope.Ut,
+          scope.routerTemplates.agentRouter,
           scope.Wt,
           scope.Gt,
           scope.Kt,
           scope.qt,
-          scope.Jt,
+          scope.routerTemplates.anyRouter,
           scope.Xt,
           scope.Zt,
           scope.$t,
@@ -13732,8 +13787,9 @@ var appRuntime3 = createUiModuleRuntime({
     },
     store_Li_addSite(scope) {
       return {
-        addSite(siteInput) {
+        addSite(input) {
           return (0, scope.X)(async () => {
+            const siteInput = newSiteWithDefaults(input, scope.routerTemplates);
             (0, scope.or)(siteInput);
             let [savedSites, proxies] = await Promise.all([
               scope.z.get(scope.M.sites, []),
@@ -13749,14 +13805,16 @@ var appRuntime3 = createUiModuleRuntime({
     },
     store_Li_addSites(scope) {
       return {
-        addSites(siteInputs, knownLoginUrls, preserveDuplicates = false) {
+        addSites(inputs, knownLoginUrls, preserveDuplicates = false) {
           return (0, scope.X)(async () => {
+            const siteInputs = inputs.map(
+              (input) => newSiteWithDefaults(input, scope.routerTemplates)
+            );
             siteInputs.forEach(scope.or);
             let [savedSites, proxies] = await Promise.all([
               scope.z.get(scope.M.sites, []),
               scope.z.get(scope.M.proxies, [])
-            ]), availableProxyIds = (0, scope.Ni)(proxies), existingLoginUrls = new Set(knownLoginUrls);
-            savedSites.forEach((site) => existingLoginUrls.add(site.loginUrl.trim()));
+            ]), availableProxyIds = (0, scope.Ni)(proxies), existingLoginUrls = importLoginUrls(knownLoginUrls, savedSites);
             let addedSites = [];
             for (let siteInput of siteInputs) {
               let loginUrl = siteInput.loginUrl.trim();
@@ -13769,8 +13827,9 @@ var appRuntime3 = createUiModuleRuntime({
     },
     store_Li_updateSite(scope) {
       return {
-        updateSite(siteId, patch) {
+        updateSite(siteId, changes) {
           return (0, scope.X)(async () => {
+            const patch = siteLoginPatch(changes);
             let [savedSites, proxies] = await Promise.all([
               scope.z.get(scope.M.sites, []),
               scope.z.get(scope.M.proxies, [])
@@ -13837,6 +13896,41 @@ var appRuntime3 = createUiModuleRuntime({
     }
   }
 });
+
+// src/shared/checkin-results.js
+var checkinSuccessWords = [
+  "签到成功",
+  "打卡成功",
+  "领取成功",
+  "奖励到账",
+  "check-in success",
+  "checked in successfully"
+];
+var checkinAlreadyWords = [
+  "已签到",
+  "已经签到",
+  "重复签到",
+  "already checked in",
+  "checked in today",
+  "已打卡",
+  "已领取"
+];
+var checkinReceiptWords = [...checkinAlreadyWords, ...checkinSuccessWords];
+function compareBalances(before, after) {
+  if (!before || !after || before.fromVisibleText && after.fromVisibleText && before.visiblePath && after.visiblePath && before.visiblePath !== after.visiblePath)
+    return { verdict: "unknown" };
+  const reward = after.quota + after.usedQuota - (before.quota + before.usedQuota);
+  const usageDelta = after.usedQuota - before.usedQuota;
+  const verdict = ["unchanged", "already-used", "rewarded"][checkinRules().balance_change(reward, usageDelta)];
+  return {
+    reward,
+    usageDelta,
+    balanceDelta: after.quota - before.quota,
+    verdict,
+    quotaAfter: after.quota,
+    ...after.symbol ? { balanceSymbol: after.symbol } : {}
+  };
+}
 
 // src/modules/records/view.js
 var ExecutionRecordsView;
@@ -13943,21 +14037,16 @@ var sharedUiRuntime4 = createUiModuleRuntime({
         () => new Map(sites.map((site) => [site.id, site.name])),
         [sites]
       ), executionRecords = (0, scope.k.useMemo)(
-        () => accounts.map((account) => ({
-          account,
-          result: resultOf(account.id),
-          status: statusOf(account.id)
-        })).filter((executionRecord) => executionRecord.result != null).sort(
+        () => accounts.map((account) => {
+          const result = resultOf(account.id), status = statusOf(account.id), outcome = status === `attention` ? `attention` : result?.ok ? `done` : `failed`;
+          return { account, result, outcome };
+        }).filter((executionRecord) => executionRecord.result != null).sort(
           (leftRecord, rightRecord) => (rightRecord.result?.at ?? 0) - (leftRecord.result?.at ?? 0)
         ),
         [accounts, resultOf, statusOf]
       ), filteredExecutionRecords = executionRecords.filter(
-        (executionRecord) => resultFilter === `成功` ? executionRecord.result?.ok === true : resultFilter !== `失败` || executionRecord.result?.ok === false
-      ), successCount = executionRecords.filter(
-        (executionRecord) => executionRecord.result?.ok === true
-      ).length, failureCount = executionRecords.filter(
-        (executionRecord) => executionRecord.result?.ok === false
-      ).length, successRate = executionRecords.length ? Math.round(successCount / executionRecords.length * 100) : 0;
+        ({ outcome }) => resultFilter === `全部` || outcome === (resultFilter === `成功` ? `done` : `failed`)
+      ), successCount = executionRecords.filter(({ outcome }) => outcome === `done`).length, failureCount = executionRecords.filter(({ outcome }) => outcome === `failed`).length, finishedCount = successCount + failureCount, successRate = finishedCount ? Math.round(successCount / finishedCount * 100) : 0;
       return (0, scope.O.jsxs)(`div`, {
         className: `space-y-4`,
         children: [
@@ -13994,14 +14083,14 @@ var sharedUiRuntime4 = createUiModuleRuntime({
               (0, scope.O.jsx)(scope.jm, {
                 label: `失败`,
                 value: failureCount,
-                detail: `最近一次未成功`,
+                detail: `最近一次执行失败`,
                 tone: `coral`,
                 icon: scope.b
               }),
               (0, scope.O.jsx)(scope.jm, {
                 label: `需处理`,
                 value: accounts.filter((account) => statusOf(account.id) === `attention`).length,
-                detail: `等待人工验证`,
+                detail: `仍需人工处理的任务`,
                 tone: `amber`,
                 icon: scope._
               })
@@ -14035,95 +14124,95 @@ var sharedUiRuntime4 = createUiModuleRuntime({
             className: `space-y-2`,
             "aria-label": `执行流水`,
             children: [
-              filteredExecutionRecords.map(
-                ({ account, result, status }) => {
-                  let succeeded = result?.ok === true, executionSteps = result?.steps ?? [];
-                  return (0, scope.O.jsxs)(
-                    `article`,
-                    {
-                      className: `overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-950`,
-                      children: [
-                        (0, scope.O.jsxs)(`header`, {
-                          className: `flex flex-wrap items-center gap-3 px-4 py-3`,
-                          children: [
-                            (0, scope.O.jsx)(`span`, {
-                              className: (0, scope.$)(
-                                `grid size-7 shrink-0 place-items-center rounded-lg`,
-                                succeeded ? `bg-mint-50 text-mint-700 dark:bg-mint-600/15 dark:text-mint-300` : `bg-rose-50 text-rose-700 dark:bg-rose-950/40 dark:text-rose-300`
-                              ),
-                              children: succeeded ? (0, scope.O.jsx)(scope.o, { className: `size-3.5` }) : (0, scope.O.jsx)(scope.b, { className: `size-3.5` })
-                            }),
-                            (0, scope.O.jsxs)(`span`, {
-                              className: `min-w-0 flex-1`,
-                              children: [
-                                (0, scope.O.jsxs)(`strong`, {
-                                  className: `block truncate text-xs font-semibold text-ink-900 dark:text-ink-50`,
-                                  children: [
-                                    account.label || account.username,
-                                    (0, scope.O.jsx)(`em`, {
-                                      className: `ml-1.5 rounded bg-slate-100 px-1.5 py-0.5 text-[9px] font-medium not-italic text-ink-800/55 dark:bg-slate-800 dark:text-ink-100/50`,
-                                      children: siteNamesById.get(account.siteId) ?? `未知站点`
-                                    })
-                                  ]
-                                }),
-                                (0, scope.O.jsx)(`span`, {
-                                  className: `mt-0.5 block truncate text-[11px] text-ink-800/55 dark:text-ink-100/50`,
-                                  children: result?.message || `无附加说明`
-                                })
-                              ]
-                            }),
-                            (0, scope.O.jsx)(`span`, {
-                              className: (0, scope.$)(
-                                `inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold`,
-                                scope.Am[status]
-                              ),
-                              children: scope.km[status]
-                            })
-                          ]
-                        }),
-                        executionSteps.length > 0 && (0, scope.O.jsx)(`ol`, {
-                          className: `divide-y divide-slate-100 border-t border-slate-100 dark:divide-slate-800/70 dark:border-slate-800/70`,
-                          children: executionSteps.map((stepMessage, stepIndex) => {
-                            let isLastStep = stepIndex === executionSteps.length - 1, isFailedStep = isLastStep && result?.ok === false;
-                            return (0, scope.O.jsxs)(
-                              `li`,
-                              {
-                                className: `flex items-start gap-2.5 px-4 py-2`,
+              filteredExecutionRecords.map(({ account, result, outcome }) => {
+                let resultIcon = outcome === `attention` ? scope._ : outcome === `done` ? scope.o : scope.b, executionSteps = result?.steps ?? [];
+                return (0, scope.O.jsxs)(
+                  `article`,
+                  {
+                    className: `overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-950`,
+                    children: [
+                      (0, scope.O.jsxs)(`header`, {
+                        className: `flex flex-wrap items-center gap-3 px-4 py-3`,
+                        children: [
+                          (0, scope.O.jsx)(`span`, {
+                            className: (0, scope.$)(
+                              `grid size-7 shrink-0 place-items-center rounded-lg`,
+                              scope.Am[outcome]
+                            ),
+                            children: (0, scope.O.jsx)(resultIcon, { className: `size-3.5` })
+                          }),
+                          (0, scope.O.jsxs)(`span`, {
+                            className: `min-w-0 flex-1`,
+                            children: [
+                              (0, scope.O.jsxs)(`strong`, {
+                                className: `block truncate text-xs font-semibold text-ink-900 dark:text-ink-50`,
                                 children: [
-                                  (0, scope.O.jsx)(`span`, {
-                                    className: (0, scope.$)(
-                                      `mt-0.5 grid size-4 shrink-0 place-items-center rounded-full`,
-                                      isFailedStep ? `bg-rose-50 text-rose-600 dark:bg-rose-950/40` : `bg-mint-50 text-mint-700 dark:bg-mint-600/15`
-                                    ),
-                                    children: isFailedStep ? (0, scope.O.jsx)(scope.b, { className: `size-2.5` }) : (0, scope.O.jsx)(scope.o, { className: `size-2.5` })
-                                  }),
-                                  (0, scope.O.jsx)(`span`, {
-                                    className: `min-w-0 flex-1 text-[11px] text-ink-800/75 dark:text-ink-100/65`,
-                                    children: stepMessage
-                                  }),
-                                  isLastStep && (0, scope.O.jsx)(`span`, {
-                                    className: (0, scope.$)(
-                                      `shrink-0 text-[10px]`,
-                                      isFailedStep ? `text-rose-600 dark:text-rose-400` : `text-mint-700 dark:text-mint-300`
-                                    ),
-                                    children: isFailedStep ? `中断` : `完成`
+                                  account.label || account.username,
+                                  (0, scope.O.jsx)(`em`, {
+                                    className: `ml-1.5 rounded bg-slate-100 px-1.5 py-0.5 text-[9px] font-medium not-italic text-ink-800/55 dark:bg-slate-800 dark:text-ink-100/50`,
+                                    children: siteNamesById.get(account.siteId) ?? `未知站点`
                                   })
                                 ]
-                              },
-                              `${account.id}-${stepIndex}`
-                            );
+                              }),
+                              (0, scope.O.jsx)(`span`, {
+                                className: `mt-0.5 block truncate text-[11px] text-ink-800/55 dark:text-ink-100/50`,
+                                children: result?.message || `无附加说明`
+                              })
+                            ]
+                          }),
+                          (0, scope.O.jsx)(`span`, {
+                            className: (0, scope.$)(
+                              `inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold`,
+                              scope.Am[outcome]
+                            ),
+                            children: scope.km[outcome]
                           })
-                        }),
-                        result?.manual && (0, scope.O.jsx)(`p`, {
-                          className: `border-t border-amber-100 bg-amber-50/60 px-4 py-2 text-[10px] text-amber-800 dark:border-amber-900/50 dark:bg-amber-950/20 dark:text-amber-300`,
-                          children: `用户手动标记的结果：这条没有扩展的守恒差分证据，仅作记录。`
+                        ]
+                      }),
+                      executionSteps.length > 0 && (0, scope.O.jsx)(`ol`, {
+                        className: `divide-y divide-slate-100 border-t border-slate-100 dark:divide-slate-800/70 dark:border-slate-800/70`,
+                        children: executionSteps.map((stepMessage, stepIndex) => {
+                          let isLastStep = stepIndex === executionSteps.length - 1, stepOutcome = isLastStep ? outcome : `done`;
+                          return (0, scope.O.jsxs)(
+                            `li`,
+                            {
+                              className: `flex items-start gap-2.5 px-4 py-2`,
+                              children: [
+                                (0, scope.O.jsx)(`span`, {
+                                  className: (0, scope.$)(
+                                    `mt-0.5 grid size-4 shrink-0 place-items-center rounded-full`,
+                                    scope.Am[stepOutcome]
+                                  ),
+                                  children: (0, scope.O.jsx)(isLastStep ? resultIcon : scope.o, {
+                                    className: `size-2.5`
+                                  })
+                                }),
+                                (0, scope.O.jsx)(`span`, {
+                                  className: `min-w-0 flex-1 text-[11px] text-ink-800/75 dark:text-ink-100/65`,
+                                  children: stepMessage
+                                }),
+                                isLastStep && (0, scope.O.jsx)(`span`, {
+                                  className: (0, scope.$)(
+                                    `shrink-0 text-[10px]`,
+                                    scope.Am[stepOutcome]
+                                  ),
+                                  children: scope.km[stepOutcome]
+                                })
+                              ]
+                            },
+                            `${account.id}-${stepIndex}`
+                          );
                         })
-                      ]
-                    },
-                    account.id
-                  );
-                }
-              ),
+                      }),
+                      result?.manual && (0, scope.O.jsx)(`p`, {
+                        className: `border-t border-amber-100 bg-amber-50/60 px-4 py-2 text-[10px] text-amber-800 dark:border-amber-900/50 dark:bg-amber-950/20 dark:text-amber-300`,
+                        children: `用户手动标记的结果：这条没有扩展的守恒差分证据，仅作记录。`
+                      })
+                    ]
+                  },
+                  account.id
+                );
+              }),
               !filteredExecutionRecords.length && (0, scope.O.jsxs)(`div`, {
                 className: `flex flex-col items-center gap-2 rounded-xl border border-dashed border-slate-300 px-4 py-14 text-center dark:border-slate-700`,
                 children: [
@@ -14165,7 +14254,6 @@ var appRuntime4 = createUiModuleRuntime({
     "Dr",
     "Or",
     "kr",
-    "Ar",
     "jr",
     "Mr",
     "Nr",
@@ -14208,7 +14296,9 @@ var appRuntime4 = createUiModuleRuntime({
         usedQuota: balance.usedQuota,
         ...balance.symbol ? { symbol: balance.symbol } : {},
         at: balance.at,
-        source: balance.source ?? `api`
+        source: balance.source ?? `api`,
+        ...balance.fromVisibleText || balance.source === `visible` ? { fromVisibleText: true } : {},
+        ...balance.visiblePath ? { visiblePath: balance.visiblePath } : {}
       };
     };
     scope.Cr = function Cr(timestamp) {
@@ -14264,15 +14354,9 @@ var appRuntime4 = createUiModuleRuntime({
       }).slice(-maxDays).reverse();
     };
     scope.jr = function jr(previousBalance, currentBalance) {
-      let reward = currentBalance.quota + currentBalance.usedQuota - (previousBalance.quota + previousBalance.usedQuota), usageDelta = currentBalance.usedQuota - previousBalance.usedQuota;
       return {
-        reward,
-        usageDelta,
-        balanceDelta: currentBalance.quota - previousBalance.quota,
-        verdict: reward > scope.Ar ? `rewarded` : usageDelta > scope.Ar ? `already-used` : `unchanged`,
-        source: `balance-diff`,
-        quotaAfter: currentBalance.quota,
-        ...currentBalance.symbol ? { balanceSymbol: currentBalance.symbol } : {}
+        ...(0, compareBalances)(previousBalance, currentBalance),
+        source: `balance-diff`
       };
     };
     scope.Mr = function Mr(balance, currentDay = (0, scope.q)()) {
@@ -14588,10 +14672,6 @@ var appRuntime4 = createUiModuleRuntime({
         scope.kr = `手动标记为已签到`;
         break;
       }
-      case 2: {
-        scope.Ar = 1e-9;
-        break;
-      }
       case 3: {
         scope.Yi = {
           pending: `bg-amber-500/15 text-amber-600 dark:text-amber-400 ring-amber-500/30`,
@@ -14640,6 +14720,8 @@ var appRuntime4 = createUiModuleRuntime({
           ACCESS_DENIED: `access-denied`,
           MANUAL_REQUIRED: `manual-required`,
           NO_CHECKIN_ENTRY: `no-checkin-entry`,
+          CHECKIN_TIMEOUT: `checkin-timeout`,
+          CHECKIN_SUBMITTED_UNVERIFIED: `checkin-submitted-unverified`,
           PAGE_TIMEOUT: `page-timeout`,
           OBSCURED: `obscured`,
           CHECKIN_UNVERIFIED: `checkin-unverified`,
@@ -14647,7 +14729,6 @@ var appRuntime4 = createUiModuleRuntime({
           CONTROL_DISABLED: `control-disabled`,
           PROXY_UNREACHABLE: `proxy-unreachable`,
           NETWORK_FAILURE: `network-failure`,
-          ALREADY_DONE: `already-done`,
           UNKNOWN: `unknown`
         };
         break;
@@ -14781,11 +14862,11 @@ var appRuntime4 = createUiModuleRuntime({
             ]
           },
           [scope.Z.MANUAL_REQUIRED]: {
-            title: `需要你在页面上完成一步`,
-            detail: `站点弹出了验证码、滑块或二次验证，扩展不会替你绕过。任务会停在这里等你，不会自动跳过。`,
+            title: `网站要求本人验证或授权`,
+            detail: `网站要求本人完成验证或授权。无人值守签到遇到这一步会结束本次任务，记为失败。队列会继续处理下一个账号。`,
             nextActions: [
-              `切到扩展打开的站点标签页，按页面提示完成验证`,
-              `完成后回到扩展页，点该账号的「执行」继续；扩展会接着往下跑`
+              `打开网站，核对登录账号，按网站提示完成验证或授权`,
+              `查看今天的签到记录。若还未签到，回到扩展重新执行该账号的签到`
             ]
           },
           [scope.Z.NO_CHECKIN_ENTRY]: {
@@ -14795,6 +14876,14 @@ var appRuntime4 = createUiModuleRuntime({
               `若该站点登录即算签到：编辑本站，把签到方式改为「登录即签到」`,
               `若签到入口在特定页面：编辑本站，手动指定签到页地址和按钮选择器`,
               scope.ra
+            ]
+          },
+          [scope.Z.CHECKIN_TIMEOUT]: {
+            title: `签到任务超时`,
+            detail: `本次签到超过时限，后台已结束任务并记为失败。队列会继续处理下一个账号。`,
+            nextActions: [
+              `先查看网站今天的签到记录，确认该账号是否已经签到`,
+              `若还未签到，查看执行记录的最后一步，确认页面能正常打开后重新执行`
             ]
           },
           [scope.Z.PAGE_TIMEOUT]: {
@@ -14816,12 +14905,19 @@ var appRuntime4 = createUiModuleRuntime({
             ]
           },
           [scope.Z.CHECKIN_UNVERIFIED]: {
-            title: `登录即签到尚未确认`,
-            detail: `本站配置为「登录即签到」：登录本身就算签到，页面上没有签到按钮。这一轮打开页面时已经是登录状态，扩展没有重新登录，所以没有一次可以归到今天的登录动作；页面上也没有「已签到 / 签到成功」之类的完成提示。为了不给你一个无法核实的绿色对勾，扩展没有把它记成已完成。`,
+            title: `无法确认今天的签到结果`,
+            detail: `扩展没有取得足够的信息来确认该账号今天是否签到。无人值守签到会将本次任务记为失败，继续处理下一个账号。`,
             nextActions: [
-              `切到本站标签页确认今天的额度/余额是否已经增加；增加了就在账号行手动标记完成`,
-              `想每轮都强制拿到奖励：编辑本站，把签到方式改成「退出再登录」（配好退出接口或退出按钮），每轮都重新走一次登录`,
-              `若本站其实是登录后仍需点一次签到按钮的站点：在账号行点「学习本站流程」重录一遍（先过一遍资料页再进签到页）`
+              `打开网站，核对当前账号和今天的签到记录`,
+              `若还未签到，确认本站的签到方式与实际操作一致后重新执行`
+            ]
+          },
+          [scope.Z.CHECKIN_SUBMITTED_UNVERIFIED]: {
+            title: `签到结果未确认`,
+            detail: `已提交签到操作，但页面没有返回明确的今日签到结果。扩展未重复提交，避免重复签到。无人值守队列会继续处理下一个账号，本次记为失败。`,
+            nextActions: [
+              `查看网站今天的签到记录，确认这次提交是否已经生效`,
+              `若今天仍未签到，确认页面状态后重新执行该账号`
             ]
           },
           [scope.Z.CHECKIN_NO_BASELINE]: {
@@ -14860,14 +14956,6 @@ var appRuntime4 = createUiModuleRuntime({
               `若只有这个站点失败，多半是站点侧或该出口被墙，换一个节点再试`
             ]
           },
-          [scope.Z.ALREADY_DONE]: {
-            title: `今天已经签到过了`,
-            detail: `站点明确显示今日已完成。这不是失败，重复签到一般也不会再发奖励。`,
-            nextActions: [
-              `无需处理：这就是「今天已经签到」的结论，扩展已把该账号记为今日完成`,
-              `若站点显示的不是你的账号，说明登录态串了 —— 重新执行一次，扩展会先核对身份`
-            ]
-          },
           [scope.Z.UNKNOWN]: {
             title: `没能归类的失败`,
             detail: `日志里的线索不足以判断属于哪一类。`,
@@ -14886,22 +14974,24 @@ var appRuntime4 = createUiModuleRuntime({
             patterns: [/登录状态核验\[identity_conflict\]/, /身份证据冲突/, /不同用户\s*ID/i]
           },
           {
-            code: scope.Z.ALREADY_DONE,
-            patterns: [
-              /(?:今日|今天)[^，。；\n]{0,12}已(?:经)?签到/,
-              /已(?:经)?签到[^，。；\n]{0,8}(?:无需|不用|不必)/,
-              /(?:变为|变成|标记为|确认)今日已完成/,
-              /今日签到已完成/
-            ]
+            code: scope.Z.CHECKIN_TIMEOUT,
+            patterns: [/签到超过 \d+ 分钟未完成，后台已结束任务/]
           },
           { code: scope.Z.CHECKIN_NO_BASELINE, patterns: [/本轮已登录，但没有签到动作可确认/] },
           {
             code: scope.Z.CHECKIN_UNVERIFIED,
             patterns: [
               /没有签到动作可确认/,
+              /未读到签到结果证据/,
+              /未确认今日签到/,
+              /未显示今日签到结果/,
               /无法确认「登录即签到」/,
               /无法把「登录即签到」归因到本轮/
             ]
+          },
+          {
+            code: scope.Z.CHECKIN_SUBMITTED_UNVERIFIED,
+            patterns: [/提交后未能确认今日签到结果，未重复提交/]
           },
           {
             code: scope.Z.WORKFLOW_CONFIG,
@@ -14924,6 +15014,14 @@ var appRuntime4 = createUiModuleRuntime({
             code: scope.Z.IDENTITY_UNCONFIRMED,
             patterns: [
               /登录身份核验未通过/,
+              /账号身份核验未通过/,
+              /账号发生变化/,
+              /无法确认当前账号/,
+              /无法核对学习流程中的当前账号/,
+              /本轮未确认当前页面属于该账号/,
+              /尚未确认页面账号/,
+              /本次登录后还不能确认是账号/,
+              /当前登录身份与账号 .+ 不一致/,
               /Token 身份(?:尚未|未能)确认/,
               /身份核验页仍未显示可核对的账号身份/,
               /本站用户 ID 尚未绑定/,
@@ -14941,6 +15039,7 @@ var appRuntime4 = createUiModuleRuntime({
           {
             code: scope.Z.MANUAL_REQUIRED,
             patterns: [
+              /(?:要求|需要)本人/,
               /验证码/,
               /人机验证/,
               /安全验证/,
@@ -19408,6 +19507,14 @@ var parsePasswordCsv;
 var matchImportedAccounts;
 var RecoverAccountsPanel;
 var SavedCredentialsPanel;
+function interactiveLoginHint(method, label) {
+  const intro = {
+    oauth: `需要登录时将使用「${label || `第三方登录`}」入口。扩展不收集第三方密码。`,
+    manual: `「${label || `页面验证登录`}」无需填写密码。`,
+    passkey: `扩展不会保存或模拟 Passkey 私钥。`
+  }[method];
+  return `${intro}当前已登录身份与本账号一致时，签到可以继续。登录未完成时，扩展记录原因，队列继续处理下一个账号。`;
+}
 var appRuntime6 = createUiModuleRuntime({
   bindingNames: [
     "Pr",
@@ -19416,7 +19523,6 @@ var appRuntime6 = createUiModuleRuntime({
     "Lr",
     "Rr",
     "zr",
-    "Br",
     "Ii",
     "Aa",
     "Wa",
@@ -19542,9 +19648,6 @@ var appRuntime6 = createUiModuleRuntime({
       } catch {
         return ``;
       }
-    };
-    scope.Br = function Br(e) {
-      return (0, scope.zr)(e) === `agentrouter.org` || (0, scope.zr)(e) === `ps.air-outer.com`;
     };
     scope.Ii = function Ii(e, t) {
       let n = { ...e, ...t, id: e.id };
@@ -20030,7 +20133,7 @@ var appRuntime6 = createUiModuleRuntime({
                   type: `button`,
                   "data-learning-login-as-checkin": true,
                   onClick: () => N(e.id, P.kind ?? `both`, { loginAsCheckin: true }),
-                  title: `本站是「登录即签到」时点这里：登录成功后即算完成签到，不再需要点签到按钮。保存后自动签到按登录即签到收尾`,
+                  title: `本站是「登录即签到」时点这里：先核对今天是否已签到。本轮登录后出现签到成功提示或总额度增加，才记录本次签到成功；证据不足时不记成功，队列继续处理下一个账号。保存后按这个规则收尾`,
                   className: `rounded-md bg-violet-600 px-2 py-1 text-[11px] font-medium text-white transition-colors hover:bg-violet-700`,
                   children: `登录即签到（没有签到按钮）`
                 })
@@ -20898,7 +21001,7 @@ var appRuntime6 = createUiModuleRuntime({
         entry: selectedLoginEntry
       } : (i ? scope.Po : manualChoices).find((choice) => choice.value === _), probeHasMethods = detectedChoices.length > 0, chosenDetectedEntry = detectedChoices.find(
         (choice) => choice.value === _ || selectedLoginEntry && choice.entry && choice.entry.method === selectedLoginEntry.method && choice.entry.provider === selectedLoginEntry.provider && choice.entry.provider !== `oauth`
-      ), selectedEntryMissing = !!selectedLoginEntry && !!loginProbe.entries.length && !chosenDetectedEntry, probeTitle = loginProbe.status === `loading` ? loginProbe.updating ? `正在更新本站登录方式…` : loginProbe.readingSaved ? `正在读取本站保存的登录方式…` : `首次读取本站登录页…` : probeHasMethods ? selectedEntryMissing ? `本站入口已更新，本账号仍使用：${selectedLoginEntry.label}` : detectedChoices.length === 1 ? `${loginProbe.source === `saved` ? `本站已保存` : `本站已识别`}：${detectedChoices[0].label}` : chosenDetectedEntry ? `已选择：${chosenDetectedEntry.label}` : loginProbe.source === `saved` ? `本站保存了多种登录方式` : `本站支持多种登录方式` : loginProbe.status === `outdated` ? `本站登录地址已改变，等待手动更新` : loginProbe.status === `not-detected` ? `本站尚未保存登录方式` : loginProbe.status === `already-logged-in` ? loginProbe.source === `saved` ? `上次读取时已登录，未保存到登录入口` : `当前页面已登录，未显示登录入口` : loginProbe.status === `unavailable` ? `暂时无法读取本站登录页` : `当前页面未识别出登录方式`, probeDetail = probeHasMethods ? selectedEntryMissing ? `本站保存了${detectedChoices.map((choice) => choice.label).join(`、`)}。本次未找到账号原选定的「${selectedLoginEntry.label}」，原设置已保留；你可以从上方手动选择新的入口。` : detectedChoices.length === 1 ? [`form`, `github`].includes(detectedChoices[0].method) ? `填写此入口对应的账号密码即可。` : detectedChoices[0].method === `oauth` ? `请在「${detectedChoices[0].label}」的第三方授权页登录；这里只填写用于核对身份的账号标识，不收集第三方密码。` : detectedChoices[0].method === `manual` ? `填写账号标识，签到时在页面完成验证码或其他验证，无需填写密码。` : `填写账号标识，签到时在浏览器或系统的 Passkey 提示中确认。` : chosenDetectedEntry ? `下方填写此入口对应的账号信息；需要切换时，可从上方选择其他入口。` : `本站支持${detectedChoices.map((choice) => choice.label).join(`、`)}。请选择你已有的账号使用哪种方式。` : loginProbe.status === `loading` ? loginProbe.readingSaved && !loginProbe.updating ? `读取本地保存结果；需要重新打开网页检测时，请点击「更新登录方式」。` : `只读取本次页面入口，结果会随站点保存，之后直接使用。` : loginProbe.status === `outdated` ? `保存结果对应的登录地址已改变。点击「更新登录方式」重新读取；不会自动打开网页。` : loginProbe.status === `not-detected` ? `点击「更新登录方式」读取一次；也可保留本账号已有的登录方式。` : loginProbe.status === `already-logged-in` ? `当前保存结果未显示登录入口。可手动指定方式，或点击「更新登录方式」重新读取。` : `可手动指定登录方式；需要重新读取网页时，点击「更新登录方式」。手动选择尚未确认本站支持该入口。`;
+      ), selectedEntryMissing = !!selectedLoginEntry && !!loginProbe.entries.length && !chosenDetectedEntry, probeTitle = loginProbe.status === `loading` ? loginProbe.updating ? `正在更新本站登录方式…` : loginProbe.readingSaved ? `正在读取本站保存的登录方式…` : `首次读取本站登录页…` : probeHasMethods ? selectedEntryMissing ? `本站入口已更新，本账号仍使用：${selectedLoginEntry.label}` : detectedChoices.length === 1 ? `${loginProbe.source === `saved` ? `本站已保存` : `本站已识别`}：${detectedChoices[0].label}` : chosenDetectedEntry ? `已选择：${chosenDetectedEntry.label}` : loginProbe.source === `saved` ? `本站保存了多种登录方式` : `本站支持多种登录方式` : loginProbe.status === `outdated` ? `本站登录地址已改变，等待手动更新` : loginProbe.status === `not-detected` ? `本站尚未保存登录方式` : loginProbe.status === `already-logged-in` ? loginProbe.source === `saved` ? `上次读取时已登录，未保存到登录入口` : `当前页面已登录，未显示登录入口` : loginProbe.status === `unavailable` ? `暂时无法读取本站登录页` : `当前页面未识别出登录方式`, probeDetail = probeHasMethods ? selectedEntryMissing ? `本站保存了${detectedChoices.map((choice) => choice.label).join(`、`)}。本次未找到账号原选定的「${selectedLoginEntry.label}」，原设置已保留；你可以从上方手动选择新的入口。` : detectedChoices.length === 1 ? [`form`, `github`].includes(detectedChoices[0].method) ? `填写此入口对应的账号密码即可。` : `填写本站用户名或完整邮箱，用于核对当前登录账号。` : chosenDetectedEntry ? `下方填写此入口对应的账号信息；需要切换时，可从上方选择其他入口。` : `本站支持${detectedChoices.map((choice) => choice.label).join(`、`)}。请选择你已有的账号使用哪种方式。` : loginProbe.status === `loading` ? loginProbe.readingSaved && !loginProbe.updating ? `读取本地保存结果；需要重新打开网页检测时，请点击「更新登录方式」。` : `只读取本次页面入口，结果会随站点保存，之后直接使用。` : loginProbe.status === `outdated` ? `保存结果对应的登录地址已改变。点击「更新登录方式」重新读取；不会自动打开网页。` : loginProbe.status === `not-detected` ? `点击「更新登录方式」读取一次；也可保留本账号已有的登录方式。` : loginProbe.status === `already-logged-in` ? `当前保存结果未显示登录入口。可手动指定方式，或点击「更新登录方式」重新读取。` : `可手动指定登录方式；需要重新读取网页时，点击「更新登录方式」。手动选择尚未确认本站支持该入口。`;
       if (retainedChoice && !loginChoices.some((choice) => choice.value === retainedChoice.value))
         loginChoices.push(retainedChoice);
       function entryValue(entry) {
@@ -21099,6 +21202,10 @@ var appRuntime6 = createUiModuleRuntime({
                       className: `font-medium text-brand-700 dark:text-brand-300`,
                       children: probeTitle
                     }),
+                    [`unknown`, `unavailable`].includes(loginProbe.status) && loginProbe.evidence?.[0] && (0, scope.W.jsx)(`p`, {
+                      className: `mt-1 leading-relaxed text-amber-700 dark:text-amber-300`,
+                      children: loginProbe.evidence[0]
+                    }),
                     (0, scope.W.jsx)(`p`, {
                       className: `mt-1 leading-relaxed text-ink-800/70 dark:text-ink-100/70`,
                       children: probeDetail
@@ -21202,17 +21309,9 @@ var appRuntime6 = createUiModuleRuntime({
                     })
                   ]
                 }),
-                B.passkey && (0, scope.W.jsx)(`div`, {
-                  className: `rounded-xl bg-ink-50 p-3 text-[11px] leading-relaxed text-ink-800/60 dark:bg-ink-900/60 dark:text-ink-100/50`,
-                  children: `将使用浏览器/系统保存的 Passkey。扩展不会保存或模拟 Passkey 私钥；签到时会点站点的 Passkey 按钮，并等待你在原生系统提示中确认。`
-                }),
-                de2 === `oauth` && (0, scope.W.jsx)(`div`, {
+                [`oauth`, `manual`, `passkey`].includes(de2) && (0, scope.W.jsx)(`div`, {
                   className: `rounded-xl bg-ink-50 p-3 text-xs leading-relaxed text-ink-800/70 dark:bg-ink-900/60 dark:text-ink-100/65`,
-                  children: `将打开「${selectedLoginEntry?.label || `第三方登录`}」入口。请在第三方授权页登录并完成授权；这里只保存用于核对身份的账号标识，不收集第三方密码。`
-                }),
-                de2 === `manual` && (0, scope.W.jsx)(`div`, {
-                  className: `rounded-xl bg-ink-50 p-3 text-xs leading-relaxed text-ink-800/70 dark:bg-ink-900/60 dark:text-ink-100/65`,
-                  children: `将使用「${selectedLoginEntry?.label || `页面验证登录`}」。填写账号标识，签到时在页面完成验证码或其他验证，无需填写密码。`
+                  children: interactiveLoginHint(de2, selectedLoginEntry?.label)
                 }),
                 B.token ? (0, scope.W.jsx)(scope.Q, {
                   label: H ? `API Token（可留空）` : `API Token`,
@@ -21239,7 +21338,7 @@ var appRuntime6 = createUiModuleRuntime({
                       className: `mt-2 leading-relaxed`,
                       children: [
                         `先登录并确认账号 → `,
-                        R ? `执行本站已保存的签到流程` : ue ? `登录成功后直接视为签到完成，不再寻找签到按钮` : ce?.checkin?.method === `relogin` ? `按本站退出设置退出，再重新登录并确认账号` : `自动完成签到；可从账号旁「学习本站流程」一次教会登录与签到`
+                        R ? `执行本站已保存的签到流程` : ue ? `先核对今天是否已签到；本轮登录后出现签到成功提示或总额度增加才记成功，证据不足时不记成功并继续处理下一个账号` : ce?.checkin?.method === `relogin` ? `按本站退出设置退出，再重新登录并确认账号` : `自动完成签到；可从账号旁「学习本站流程」一次教会登录与签到`
                       ]
                     }),
                     (0, scope.W.jsx)(`p`, {

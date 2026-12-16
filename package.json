@@ -6,6 +6,7 @@
   "description": "Chrome 扩展打包代码的排版和资源引用检查工具",
   "scripts": {
     "build": "node scripts/build-extension.cjs",
+    "build:rules": "node scripts/build-rules.cjs",
     "preview:login": "node scripts/preview-login-ui.cjs",
     "build:legacy-root": "node scripts/build-extension.cjs --legacy-root",
     "clean:legacy-root": "node scripts/build-extension.cjs --clean-legacy-root",

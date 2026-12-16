@@ -1024,6 +1024,33 @@ test('shared identity: only exact login names or complete emails confirm name-on
   );
 });
 
+test('shared identity: a matching name cannot hide a different bound email, or vice versa', () => {
+  const { api } = fixture();
+  const expectedIdentity = { username: 'alice', email: 'alice@example.test' };
+  for (const changed of [{ username: 'bob' }, { email: 'bob@example.test' }]) {
+    const current = { source: 'api', ...expectedIdentity, ...changed };
+    const verdict = api.compareIdentity(current, 'alice', undefined, { expectedIdentity });
+    assert.equal(verdict.match, 'mismatch');
+    assert.match(verdict.detail, /邮箱|登录名/);
+  }
+  for (const current of [{ username: 'ALICE' }, { email: 'alice@example.test' }]) {
+    assert.equal(
+      api.compareIdentity({ ...current, source: 'visible' }, 'note', undefined, {
+        expectedIdentity,
+      }).match,
+      'confirmed',
+    );
+  }
+});
+
+test('shared identity: pending or rejected observations cannot confirm even a matching ID', () => {
+  const { api } = fixture();
+  for (const state of [{ identityPending: '等待资料更新' }, { sessionRejected: true }]) {
+    const current = { source: 'api', userId: '101', ...state };
+    assert.equal(api.compareIdentity(current, 'alice', '101').match, 'unknown');
+  }
+});
+
 test('shared identity: another saved name-only account cannot supply this account identity', () => {
   const runtime = fixture();
   assert.equal(

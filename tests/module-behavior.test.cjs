@@ -15,7 +15,7 @@ const backgroundBundle = esbuild.buildSync({
       import { handleEntryMutation } from './src/entries/background.js';
       export { handleEntryMutation };
       export { accountService } from './src/modules/accounts/service.js';
-      export { siteService } from './src/modules/sites/service.js';
+      export { siteService, bgSitesState } from './src/modules/sites/service.js';
       export { proxyService } from './src/modules/proxies/service.js';
       export { recordService } from './src/modules/records/service.js';
       export { checkinService } from './src/modules/checkin/service.js';
@@ -31,12 +31,13 @@ const backgroundBundle = esbuild.buildSync({
   write: false,
 });
 
-function browserFixture(seed = {}, { checkinControlSeen = true } = {}) {
+function browserFixture(seed = {}, { checkinControlSeen = true, clock = Date } = {}) {
   const local = structuredClone(seed);
   const session = {};
   const tabs = new Set([1, 2]);
   const tabUrls = new Map();
   const messages = [];
+  let onAlarm;
   let nextTabId = 10;
   const proxy = { value: { mode: 'system' }, clears: 0, rejectControl: false };
   const event = () => ({ addListener() {}, removeListener() {} });
@@ -70,7 +71,15 @@ function browserFixture(seed = {}, { checkinControlSeen = true } = {}) {
       onMessage: event(),
       openOptionsPage: async () => {},
     },
-    alarms: { create: async () => {}, clear: async () => true, onAlarm: event() },
+    alarms: {
+      create: async () => {},
+      clear: async () => true,
+      onAlarm: {
+        addListener(listener) {
+          onAlarm = listener;
+        },
+      },
+    },
     proxy: {
       settings: {
         async set({ value }) {
@@ -136,6 +145,7 @@ function browserFixture(seed = {}, { checkinControlSeen = true } = {}) {
     module,
     exports: module.exports,
     chrome,
+    Date: clock,
     console,
     URL,
     Blob,
@@ -156,8 +166,424 @@ function browserFixture(seed = {}, { checkinControlSeen = true } = {}) {
     },
   });
   vm.runInContext(backgroundBundle.outputFiles[0].text, context, { timeout: 10000 });
-  return { services: module.exports, local, session, proxy, tabs, tabUrls, messages };
+  return {
+    services: module.exports,
+    local,
+    session,
+    proxy,
+    tabs,
+    tabUrls,
+    messages,
+    onAlarm,
+    chrome,
+  };
 }
+
+test('check-in and learning do not restart a login page while Chrome is still loading it', async () => {
+  const { chrome, services } = browserFixture();
+  const loginUrl = 'https://slow.test/login';
+  const opened = [];
+  chrome.tabs.update = async (tabId, { url }) => {
+    opened.push(url);
+  };
+  chrome.tabs.get = async () => ({
+    url: 'about:blank',
+    pendingUrl: opened.at(-1),
+    status: opened.length ? 'loading' : 'complete',
+  });
+  await services.bgCheckinState.kh(1, loginUrl);
+  assert.deepEqual(opened, [loginUrl]);
+});
+
+function scheduledBrowser(hour = 9, savedData = {}, day = 14) {
+  let now = new Date(2026, 11, day, hour).getTime();
+  class ScheduleClock extends Date {
+    constructor(...args) {
+      super(...(args.length ? args : [now]));
+    }
+    static now() {
+      return now;
+    }
+  }
+  const fixture = browserFixture(
+    {
+      sites: [{ id: 'site', name: 'Site', loginUrl: 'https://schedule.test/login' }],
+      accounts: [{ id: 'alice', siteId: 'site', username: 'alice', loginMethod: 'manual' }],
+      checkinSchedule: { enabled: true, time: '08:00', weekdays: [1] },
+      ...savedData,
+    },
+    { clock: ScheduleClock },
+  );
+  fixture.advanceTo = (day, hour, minutes = 0) => {
+    now = new Date(2026, 11, day, hour, minutes).getTime();
+  };
+  fixture.alarm = async (name, scheduledTime = now) => {
+    fixture.onAlarm({ name, scheduledTime });
+    await new Promise(setImmediate);
+  };
+  return fixture;
+}
+
+test('schedule: an alarm arriving during startup does not block recovery or run twice', async () => {
+  const fixture = scheduledBrowser(8);
+  await fixture.alarm('checkin-schedule');
+  assert.equal(fixture.session.checkinQueue?.active?.accountId, 'alice');
+  await fixture.services.checkinService.cancel(['alice']);
+  await fixture.alarm('checkin-schedule');
+  assert.equal(fixture.session.checkinQueue.active, undefined);
+});
+
+test('schedule: a late start runs once even after cancellation and a browser restart', async () => {
+  const first = scheduledBrowser();
+  await new Promise(setImmediate);
+  assert.equal(first.session.checkinQueue.active.accountId, 'alice');
+  await first.services.checkinService.cancel(['alice']);
+  const restarted = scheduledBrowser(11, first.local);
+  await new Promise(setImmediate);
+  assert.equal(restarted.session.checkinQueue?.active, undefined);
+});
+
+function scheduledAccounts(...ids) {
+  return ids.map((id) => ({ id, siteId: 'site', username: id, loginMethod: 'manual' }));
+}
+
+test('schedule: restarting the browser continues only accounts that have not started', async () => {
+  const first = scheduledBrowser(9, { accounts: scheduledAccounts('alice', 'bob', 'carol') });
+  await new Promise(setImmediate);
+  assert.equal(first.local.status['alice:2026-12-14'], 'running');
+  assert.deepEqual(first.session.checkinQueue.pendingAccountIds, ['bob', 'carol']);
+  const restarted = scheduledBrowser(10, first.local);
+  await new Promise(setImmediate);
+  assert.deepEqual(
+    {
+      alice: restarted.local.status['alice:2026-12-14'],
+      active: restarted.session.checkinQueue?.active?.accountId,
+      pending: restarted.session.checkinQueue?.pendingAccountIds,
+    },
+    { alice: 'failed', active: 'bob', pending: ['carol'] },
+  );
+  assert.match(restarted.local.results.alice.message, /浏览器.*中断.*无法确认/);
+  const again = scheduledBrowser(11, restarted.local);
+  await new Promise(setImmediate);
+  assert.equal(again.local.status['bob:2026-12-14'], 'failed');
+  assert.equal(again.session.checkinQueue.active.accountId, 'carol');
+  assert.deepEqual(again.session.checkinQueue.pendingAccountIds, []);
+  assert.deepEqual(again.local.results.alice, restarted.local.results.alice);
+});
+
+test('schedule: cancelling a waiting account excludes it from browser recovery', async () => {
+  const first = scheduledBrowser(9, { accounts: scheduledAccounts('alice', 'bob', 'carol') });
+  await new Promise(setImmediate);
+  await first.services.checkinService.cancel(['bob']);
+  const restarted = scheduledBrowser(10, first.local);
+  await new Promise(setImmediate);
+  assert.equal(restarted.session.checkinQueue?.active?.accountId, 'carol');
+  assert.deepEqual(restarted.session.checkinQueue.pendingAccountIds, []);
+  assert.equal(restarted.local.results.bob, undefined);
+});
+
+test('schedule: cancelling the active account advances the saved queue without recording a failure', async () => {
+  const first = scheduledBrowser(9, { accounts: scheduledAccounts('alice', 'bob', 'carol') });
+  await new Promise(setImmediate);
+  await first.services.checkinService.cancel(['alice']);
+  await new Promise(setImmediate);
+  assert.equal(first.session.checkinQueue.active.accountId, 'bob');
+  const restarted = scheduledBrowser(10, first.local);
+  await new Promise(setImmediate);
+  assert.equal(restarted.local.results.alice, undefined);
+  assert.equal(restarted.local.status['alice:2026-12-14'], undefined);
+  assert.equal(restarted.local.status['bob:2026-12-14'], 'failed');
+  assert.equal(restarted.session.checkinQueue.active.accountId, 'carol');
+});
+
+test('schedule: a background restart keeps the live task and its queue intact', async () => {
+  const fixture = scheduledBrowser(9, { accounts: scheduledAccounts('alice', 'bob') });
+  await new Promise(setImmediate);
+  const task = fixture.session['task:10'];
+  await fixture.services.bgCheckinState.pm();
+  assert.equal(fixture.session['task:10'].runId, task.runId);
+  assert.equal(fixture.local.status['alice:2026-12-14'], 'running');
+  assert.deepEqual(fixture.session.checkinQueue.pendingAccountIds, ['bob']);
+  assert.equal(fixture.local.results?.alice, undefined);
+});
+
+test('schedule: a result saved before shutdown survives queue recovery', async () => {
+  for (const ok of [true, false]) {
+    const first = scheduledBrowser(9, { accounts: scheduledAccounts('alice', 'bob') });
+    await new Promise(setImmediate);
+    await first.services.bgCheckinState.V.complete({ accountId: 'alice', ok, message: 'saved' });
+    const restarted = scheduledBrowser(10, first.local);
+    await new Promise(setImmediate);
+    assert.deepEqual(restarted.local.results.alice, first.local.results.alice);
+    assert.equal(restarted.session.checkinQueue.active.accountId, 'bob');
+    assert.deepEqual(restarted.session.checkinQueue.pendingAccountIds, []);
+  }
+});
+
+test('schedule: a disabled plan or a new day cannot resume old waiting accounts', async () => {
+  const first = scheduledBrowser(9, { accounts: scheduledAccounts('alice', 'bob') });
+  await new Promise(setImmediate);
+  const tomorrow = scheduledBrowser(10, first.local, 15);
+  await first.services.checkinService.saveSchedule({
+    ...first.local.checkinSchedule,
+    enabled: false,
+  });
+  const disabled = scheduledBrowser(10, first.local);
+  await new Promise(setImmediate);
+  for (const restarted of [tomorrow, disabled]) {
+    assert.equal(restarted.session.checkinQueue?.active, undefined);
+    assert.equal(restarted.local.status['alice:2026-12-14'], 'failed');
+    assert.equal(restarted.local.status['alice:2026-12-15'], undefined);
+  }
+});
+
+test('schedule: a new execution day starts its own plan after yesterday was interrupted', async () => {
+  const first = scheduledBrowser(9, {
+    accounts: scheduledAccounts('alice', 'bob'),
+    checkinSchedule: { enabled: true, time: '08:00', weekdays: [1, 2] },
+  });
+  await new Promise(setImmediate);
+  const tomorrow = scheduledBrowser(9, first.local, 15);
+  await new Promise(setImmediate);
+  assert.equal(tomorrow.local.status['alice:2026-12-14'], 'failed');
+  assert.equal(tomorrow.local.status['alice:2026-12-15'], 'running');
+  assert.equal(tomorrow.session.checkinQueue.active.accountId, 'alice');
+  assert.deepEqual(tomorrow.session.checkinQueue.pendingAccountIds, ['bob']);
+});
+
+test('schedule: an edited plan cannot automatically repeat an interrupted submission', async () => {
+  const first = scheduledBrowser(9, { accounts: scheduledAccounts('alice', 'bob', 'carol') });
+  await new Promise(setImmediate);
+  await first.services.checkinService.saveSchedule({
+    ...first.local.checkinSchedule,
+    accountIds: ['alice', 'carol'],
+  });
+  const restarted = scheduledBrowser(10, first.local);
+  await new Promise(setImmediate);
+  assert.equal(restarted.session.checkinQueue?.active?.accountId, 'carol');
+  assert.deepEqual(restarted.session.checkinQueue.pendingAccountIds, []);
+  assert.equal(restarted.local.status['alice:2026-12-14'], 'failed');
+});
+
+test('schedule: a restart leaves an earlier manual batch out of scheduled recovery', async () => {
+  const first = scheduledBrowser(7, { accounts: scheduledAccounts('alice', 'bob', 'carol') });
+  await new Promise(setImmediate);
+  await first.services.checkinService.startBatch(['alice', 'bob']);
+  await new Promise(setImmediate);
+  first.advanceTo(14, 8);
+  await first.alarm('checkin-schedule');
+  assert.deepEqual(first.session.checkinQueue.pendingAccountIds, ['bob', 'carol']);
+  const restarted = scheduledBrowser(10, first.local);
+  await new Promise(setImmediate);
+  assert.equal(restarted.session.checkinQueue?.active?.accountId, 'carol');
+  assert.deepEqual(restarted.session.checkinQueue.pendingAccountIds, []);
+  assert.equal(restarted.local.results?.alice, undefined);
+});
+
+test('schedule: a blocked run starts after learning ends without restarting the browser', async () => {
+  const fixture = scheduledBrowser();
+  fixture.session['learn:1'] = {
+    tabId: 1,
+    runId: 'learning',
+    accountId: 'alice',
+    createdAt: new Date(2026, 11, 14, 9).getTime(),
+  };
+  await new Promise(setImmediate);
+  assert.equal(fixture.session.checkinQueue?.active, undefined);
+  await fixture.alarm('checkin-queue-watchdog');
+  assert.equal(fixture.session.checkinQueue?.active, undefined);
+  delete fixture.session['learn:1'];
+  await fixture.alarm('checkin-queue-watchdog');
+  assert.equal(fixture.session.checkinQueue?.active?.accountId, 'alice');
+});
+
+test('schedule: a blocked alarm cannot retry on another day or with an edited plan', async () => {
+  for (const change of ['next-day', 'edit']) {
+    const fixture = scheduledBrowser(7, {
+      checkinSchedule: { enabled: true, time: '08:00', weekdays: [1, 2] },
+    });
+    await new Promise(setImmediate);
+    fixture.advanceTo(14, 8);
+    fixture.session.networkToolLock = { kind: 'test', at: new Date(2026, 11, 14, 8).getTime() };
+    await fixture.alarm('checkin-schedule');
+    assert.equal(fixture.session.checkinQueue?.active, undefined);
+    delete fixture.session.networkToolLock;
+    if (change === 'next-day') fixture.advanceTo(15, 9);
+    else {
+      await fixture.services.checkinService.saveSchedule({
+        ...fixture.local.checkinSchedule,
+        accountIds: ['alice'],
+      });
+    }
+    await fixture.alarm('checkin-queue-watchdog');
+    assert.equal(fixture.session.checkinQueue?.active, undefined, change);
+  }
+});
+
+test('schedule: duplicate alarms append eligible accounts once to a running batch', async () => {
+  const fixture = scheduledBrowser(7, {
+    accounts: scheduledAccounts('alice', 'bob', 'carol', 'done', 'waiting', 'other'),
+    status: { 'done:2026-12-14': 'done', 'waiting:2026-12-14': 'attention' },
+    checkinSchedule: {
+      enabled: true,
+      time: '08:00',
+      weekdays: [1],
+      accountIds: ['alice', 'bob', 'carol', 'done', 'waiting'],
+    },
+  });
+  await new Promise(setImmediate);
+  await fixture.services.checkinService.startBatch(['alice', 'bob']);
+  await new Promise(setImmediate);
+  fixture.advanceTo(14, 8);
+  await Promise.all([fixture.alarm('checkin-schedule'), fixture.alarm('checkin-schedule')]);
+  assert.equal(fixture.session.checkinQueue.active.accountId, 'alice');
+  assert.deepEqual(fixture.session.checkinQueue.pendingAccountIds, ['bob', 'carol']);
+});
+
+test('schedule: early startup and delayed alarms do not run on the wrong day', async () => {
+  const fixture = scheduledBrowser(7);
+  await new Promise(setImmediate);
+  assert.equal(fixture.session.checkinQueue?.active, undefined);
+  fixture.advanceTo(15, 9);
+  await fixture.alarm('checkin-schedule', new Date(2026, 11, 14, 8).getTime());
+  await fixture.services.bgCheckinState.pm();
+  assert.equal(fixture.session.checkinQueue?.active, undefined);
+});
+
+test('schedule: waking after two daily alarms runs only the current day once', async () => {
+  const fixture = scheduledBrowser(7, {
+    accounts: scheduledAccounts('alice', 'bob'),
+    checkinSchedule: { enabled: true, time: '08:00', weekdays: [1, 2] },
+    status: { 'bob:2026-12-15': 'done' },
+  });
+  await new Promise(setImmediate);
+  const yesterday = new Date(2026, 11, 14, 8).getTime();
+  fixture.advanceTo(15, 11);
+  await fixture.alarm('checkin-schedule', yesterday);
+  assert.equal(fixture.session.checkinQueue?.active?.accountId, 'alice');
+  assert.equal(fixture.local.checkinScheduleLastRun.key, '2026-12-15@08:00');
+  assert.equal(fixture.local.status['alice:2026-12-14'], undefined);
+  assert.deepEqual(fixture.session.checkinQueue.pendingAccountIds, []);
+  await fixture.services.checkinService.cancel(['alice']);
+  await fixture.alarm('checkin-schedule', yesterday);
+  await fixture.alarm('checkin-schedule', new Date(2026, 11, 15, 8).getTime());
+  assert.equal(fixture.session.checkinQueue.active, undefined);
+});
+
+test('schedule: a delayed notification before today’s scheduled time cannot start early', async () => {
+  const fixture = scheduledBrowser(7, {
+    checkinSchedule: { enabled: true, time: '08:00', weekdays: [1, 2] },
+  });
+  await new Promise(setImmediate);
+  fixture.advanceTo(15, 7);
+  await fixture.alarm('checkin-schedule', new Date(2026, 11, 14, 8).getTime());
+  assert.equal(fixture.session.checkinQueue?.active, undefined);
+  assert.equal(fixture.local.checkinScheduleLastRun, undefined);
+  fixture.advanceTo(15, 8);
+  await fixture.alarm('checkin-schedule');
+  assert.equal(fixture.session.checkinQueue.active.accountId, 'alice');
+});
+
+async function startBeforeMidnight() {
+  const fixture = scheduledBrowser(23, {
+    checkinSchedule: { enabled: true, time: '23:59', weekdays: [1, 2] },
+  });
+  await new Promise(setImmediate);
+  fixture.advanceTo(14, 23, 59);
+  await fixture.alarm('checkin-schedule');
+  const task = fixture.session['task:10'];
+  await fixture.services.bgCheckinState.V.confirmIdentity(10, task.runId);
+  fixture.advanceTo(15, 0, 1);
+  return fixture;
+}
+
+test('schedule: a late page result closes the original day and leaves the next plan due', async (t) => {
+  const fixture = await startBeforeMidnight();
+  const task = fixture.session['task:10'];
+  await fixture.services.bgCheckinState.V.updateStage(10, task.runId, 'checkin-result', []);
+  assert.equal(fixture.local.status['alice:2026-12-15'], undefined);
+  const response = await fixture.services.checkinService.handleMessage(
+    {
+      type: 'TASK_RESULT',
+      runId: task.runId,
+      result: { accountId: 'alice', ok: true, steps: [], message: '今日已签到' },
+    },
+    { tab: { id: 10 }, frameId: 0, id: 'test-extension', url: task.site.loginUrl },
+  );
+  assert.equal(response.ok, true);
+  assert.deepEqual(fixture.local.status, { 'alice:2026-12-14': 'done' });
+  assert.equal(fixture.local.results.alice.at, new Date(2026, 11, 15, 0, 1).getTime());
+  fixture.advanceTo(15, 23, 59);
+  await fixture.alarm('checkin-schedule');
+  await t.waitFor(() => assert.ok(fixture.session['task:11']));
+  assert.equal(fixture.local.status['alice:2026-12-15'], 'running');
+  assert.notEqual(fixture.session['task:11'].runId, task.runId);
+});
+
+test('schedule: cancellation and failure after midnight clear the original running status', async () => {
+  for (const action of ['cancel', 'failure', 'closed']) {
+    const fixture = await startBeforeMidnight();
+    if (action === 'cancel') {
+      await fixture.services.checkinService.cancel(['alice']);
+      assert.deepEqual(fixture.local.status, {});
+      assert.equal(fixture.local.results?.alice, undefined);
+    } else {
+      await fixture.services.bgCheckinState.Mh({
+        tabId: 10,
+        runId: fixture.session['task:10'].runId,
+        failure: '页面已关闭',
+        keepAttention: action === 'closed',
+      });
+      assert.deepEqual(fixture.local.status, { 'alice:2026-12-14': 'failed' });
+      assert.equal(fixture.local.results.alice.ok, false);
+    }
+  }
+});
+
+test('schedule: a new day waits for the same account to finish its previous task', async (t) => {
+  const fixture = await startBeforeMidnight();
+  const task = fixture.session['task:10'];
+  await fixture.services.checkinService.saveSchedule({
+    enabled: true,
+    time: '00:01',
+    weekdays: [2],
+  });
+  await fixture.alarm('checkin-schedule');
+  await fixture.alarm('checkin-schedule');
+  assert.equal(fixture.session['task:10'].runId, task.runId);
+  assert.deepEqual(fixture.session.checkinQueue.pendingAccountIds, ['alice']);
+  await fixture.services.bgCheckinState.Mh({
+    tabId: 10,
+    runId: task.runId,
+    result: { accountId: 'alice', ok: true, message: '签到成功', steps: [] },
+  });
+  await t.waitFor(() => assert.ok(fixture.session['task:11']));
+  assert.equal(fixture.session.checkinQueue.active?.accountId, 'alice');
+  assert.equal(fixture.session.checkinQueue.active.tabId, 11);
+  assert.deepEqual(fixture.session.checkinQueue.pendingAccountIds, []);
+  assert.deepEqual(fixture.local.status, {
+    'alice:2026-12-14': 'done',
+    'alice:2026-12-15': 'running',
+  });
+});
+
+test('schedule: restarting across overlapping days resolves yesterday and restores today', async () => {
+  const fixture = await startBeforeMidnight();
+  await fixture.services.checkinService.saveSchedule({
+    enabled: true,
+    time: '00:01',
+    weekdays: [2],
+  });
+  await fixture.alarm('checkin-schedule');
+  const restarted = scheduledBrowser(1, fixture.local, 15);
+  await new Promise(setImmediate);
+  assert.equal(restarted.session.checkinQueue.active?.accountId, 'alice');
+  assert.deepEqual(restarted.local.status, {
+    'alice:2026-12-14': 'failed',
+    'alice:2026-12-15': 'running',
+  });
+  assert.equal(restarted.local.results.alice.scheduledCheckinInterrupted, true);
+});
 
 test('learning: a login redirect resumes learning before a previous check-in task', async () => {
   const site = {
@@ -214,6 +640,103 @@ test('learning: a login redirect resumes learning before a previous check-in tas
   assert.equal(reply.task, null);
   assert.deepEqual(plain(reply.feature.learningSession), fixture.session['learn:1']);
 });
+
+async function siteSettingsFixture() {
+  const { appRuntime, sharedUiRuntime } = await import('../src/modules/sites/view.js');
+  const accounts = await import('../src/modules/accounts/view.js');
+  const learning = await import('../src/modules/learning/view.js');
+  const scope = {};
+  sharedUiRuntime.initialize(scope, 0);
+  sharedUiRuntime.initialize(scope, 1);
+  scope.V = scope.td;
+  scope.N = scope.nd;
+  accounts.appRuntime.register(scope);
+  learning.appRuntime.register(scope);
+  appRuntime.register(scope);
+  for (let step = 0; step <= 33; step++) appRuntime.initialize(scope, step);
+  return scope;
+}
+
+for (const [host, defaultMethod] of [
+  ['anyrouter.top', 'none'],
+  ['api.futureppo.top', 'button'],
+]) {
+  test(`sites: ${host} retains selected check-in types and logout settings after reload`, async () => {
+    const scope = await siteSettingsFixture();
+    const { services, local } = browserFixture();
+    const loginUrl = `https://${host}/login`;
+    const template = scope.vn(loginUrl);
+    await services.siteService.add({ name: template.label, loginUrl, ...template.preset });
+    let [site] = await services.siteService.list();
+    assert.equal(site.checkin.method, defaultMethod);
+    for (const selected of ['relogin', 'none', 'button']) {
+      const checkin = plain({
+        ...site.checkin,
+        ...scope.createSiteCheckinTypePatch(site, selected),
+        ...(selected === 'relogin' ? { logoutSelector: '#custom-logout' } : {}),
+      });
+      await services.siteService.update(site.id, { checkin });
+      [site] = await services.siteService.list();
+      assert.deepEqual(plain(site.checkin), checkin);
+      assert.deepEqual(plain(local.sites[0].checkin), checkin);
+      assert.deepEqual(plain(scope.Ti(site).checkin), checkin);
+      assert.equal(site.checkin.logoutSelector, '#custom-logout');
+    }
+  });
+
+  test(`sites: ${host} migrates only old defaults for manual and built-in sites`, async () => {
+    const scope = await siteSettingsFixture();
+    const { siteService, bgSitesState } = browserFixture().services;
+    const loginUrl = `https://${host}/login`;
+    const template = scope.vn(loginUrl);
+    const builtin = scope.fn(`builtin-${template.id}`, template.label, loginUrl, template.preset);
+    bgSitesState.j.push(builtin);
+    for (const id of ['manual', builtin.id]) {
+      for (const [checkin, expected] of [
+        [{ method: 'auto', workflowReplayDisabled: true }, 'auto'],
+        [{ method: 'auto', logoutSelector: '#sign-out' }, 'auto'],
+        [{ method: 'auto', url: '/custom-rewards' }, 'auto'],
+        [{ method: 'none', learnedLoginAsCheckin: true }, 'none'],
+        [{ method: 'auto' }, defaultMethod],
+        [{ method: 'none' }, defaultMethod],
+        [{ method: 'auto', url: '/console/personal' }, defaultMethod],
+        [{ method: 'auto', url: '/console/personal', apiUrl: '/api/user/checkin' }, defaultMethod],
+      ]) {
+        const saved = { id, loginUrl, checkin };
+        const configured = siteService.getConfig(id, [saved]);
+        const displayed = scope.Ti(id === builtin.id ? scope.xn(builtin, saved) : saved);
+        for (const result of [configured, displayed]) {
+          assert.equal(result.checkin.method, expected, `${id} ${JSON.stringify(checkin)}`);
+          if (expected === 'auto') {
+            for (const [key, value] of Object.entries(checkin))
+              assert.equal(result.checkin[key], value);
+          }
+        }
+      }
+    }
+  });
+}
+
+for (const host of ['agentrouter.org', 'ps.air-outer.com']) {
+  test(`sites: ${host} preserves an edited login address and logout options`, async () => {
+    const scope = await siteSettingsFixture();
+    const { services, local } = browserFixture();
+    const loginUrl = `https://${host}/login`;
+    const template = scope.vn(loginUrl);
+    await services.siteService.add({ name: template.label, loginUrl, ...template.preset });
+    const [original] = await services.siteService.list();
+    const editedUrl = `https://${host}/custom-login?lang=zh#signin`;
+    const checkin = { ...original.checkin, logoutApiUrl: '', logoutSelector: '#sign-out' };
+    await services.siteService.update(original.id, { loginUrl: editedUrl, checkin });
+    const [saved] = await services.siteService.list();
+    for (const site of [saved, local.sites[0], scope.Ti(saved)]) {
+      assert.equal(site.loginUrl, editedUrl);
+      assert.deepEqual(plain(site.checkin), plain(checkin));
+    }
+    assert.equal(scope._n(`https://${host}/`), loginUrl);
+    assert.equal(scope._n(editedUrl), editedUrl);
+  });
+}
 
 test('sites: Agent Router never adds an identity endpoint and migrates only its legacy preset', () => {
   const fixture = browserFixture();
@@ -1451,6 +1974,216 @@ test('login: a new manual account never inherits an adapter identity or silently
   assert.equal(fixture.local.headlessStats, undefined);
 });
 
+test('direct check-in requires a stable current user even for one saved account', async () => {
+  const fixture = browserFixture();
+  const site = {
+    id: 'direct',
+    loginUrl: 'https://single.test/login',
+    checkin: { method: 'api', apiUrl: '/daily', apiMethod: 'POST' },
+    identitySource: { endpoint: '/me' },
+  };
+  const account = { id: 'alice', username: 'alice', identity: { userId: '42' } };
+  for (const [ids, submissions] of [
+    [['43'], 0],
+    [['42', '43'], 0],
+    [['42', null], 0],
+    [['42', '42', '42'], 1],
+  ]) {
+    let reads = 0;
+    const writes = [];
+    const result = await fixture.services.bgCheckinState.nc(account, site, {
+      now: () => 1000,
+      sleep: async () => {},
+      async fetch(url, options) {
+        const path = new URL(url).pathname;
+        if (options.method === 'POST') writes.push(path);
+        const data = path === '/me' ? { id: ids[reads++] } : { quota: 100, used_quota: 1 };
+        return {
+          status: 200,
+          headers: { get: () => 'application/json' },
+          text: async () => JSON.stringify({ success: true, data }),
+        };
+      },
+    });
+    assert.equal(reads, ids.length, result.message);
+    assert.deepEqual(writes, submissions ? ['/daily'] : [], result.message);
+    if (!submissions) assert.equal(result.verdict, 'inconclusive');
+  }
+});
+
+function directSubmissionFixture({ status, body, reward = 0, switchAt, ledger }) {
+  const site = {
+    id: 'direct',
+    name: 'Direct',
+    loginUrl: 'https://single.test/login',
+    checkin: { method: 'api', apiUrl: '/daily', apiMethod: 'POST' },
+    identitySource: { endpoint: '/me' },
+  };
+  const account = {
+    id: 'alice',
+    siteId: site.id,
+    username: 'alice',
+    loginMethod: 'form',
+    password: 'test-only',
+    identity: { userId: '42', source: 'api' },
+  };
+  const fixture = scheduledBrowser(
+    9,
+    { sites: [site], accounts: [account], checkinSchedule: { enabled: false } },
+    15,
+  );
+  if (ledger) {
+    fixture.local.sites[0].adapter = { family: 'new-api' };
+    fixture.local.sites[0].checkin.apiUrl = '/api/user/checkin';
+  }
+  const { bgCheckinState } = fixture.services;
+  const actions = [];
+  let userId = 42;
+  bgCheckinState.qs = {
+    now: bgCheckinState.qs.now,
+    sleep: async () => {},
+    async fetch(url, options) {
+      const path = new URL(url).pathname;
+      if (options.method === 'POST') {
+        actions.push('submit');
+        if (switchAt === 'submit') userId = 43;
+        if (!status) throw Error('连接中断');
+        return {
+          status,
+          headers: { get: () => (body.startsWith('<') ? 'text/html' : 'application/json') },
+          text: async () => body,
+        };
+      }
+      if (path === '/api/user/checkin') {
+        actions.push('ledger');
+        const stats = actions.includes('submit')
+          ? ledger
+          : { records: [], checked_in_today: false };
+        return {
+          status: 200,
+          headers: { get: () => 'application/json' },
+          text: async () => JSON.stringify({ success: true, data: { stats } }),
+        };
+      }
+      const identity = path === '/me';
+      actions.push(identity ? 'identity' : 'balance');
+      if (!identity && switchAt === 'balance') userId = 43;
+      const data = identity
+        ? { id: userId }
+        : { quota: 100 + (actions.includes('submit') ? reward : 0), used_quota: 1 };
+      return {
+        status: 200,
+        headers: { get: () => 'application/json' },
+        text: async () => JSON.stringify({ success: true, data }),
+      };
+    },
+  };
+  return { fixture, actions };
+}
+
+async function runDirectSubmission(options) {
+  const { fixture, actions } = directSubmissionFixture(options);
+  const started = await fixture.services.bgCheckinState.Ah('alice', async () => {});
+  assert.equal(started.ok, true, started.error);
+  return { actions, started, balances: fixture.local.balances };
+}
+
+test('schedule: direct check-in saves the original day before reporting an idle queue', async () => {
+  const { fixture, actions } = directSubmissionFixture({
+    status: 200,
+    body: '{"success":true}',
+    ledger: {
+      checked_in_today: true,
+      records: [
+        { checkin_date: '2026-12-15', quota_awarded: 5 },
+        { checkin_date: '2026-12-16', quota_awarded: 8 },
+      ],
+    },
+  });
+  await new Promise(setImmediate);
+  fixture.advanceTo(15, 23, 59);
+  const { bgCheckinState, checkinService } = fixture.services;
+  bgCheckinState.qs.sleep = async () => fixture.advanceTo(16, 0, 1);
+  const notifications = [];
+  fixture.chrome.runtime.sendMessage = async ({ type }) => {
+    if (type === 'STATUS_CHANGED' && fixture.local.results?.alice)
+      notifications.push(fixture.session.checkinQueue.active?.accountId);
+    return { ok: true };
+  };
+  await checkinService.saveSchedule({ enabled: true, time: '23:59', weekdays: [2, 3] });
+  await fixture.alarm('checkin-schedule');
+  assert.equal(actions.filter((action) => action === 'submit').length, 1);
+  assert.equal(fixture.local.results.alice.metrics.reward, 5);
+  assert.equal(fixture.local.results.alice.at, new Date(2026, 11, 16, 0, 1).getTime());
+  assert.deepEqual(fixture.local.status, { 'alice:2026-12-15': 'done' });
+  assert.equal(fixture.local.checkinScheduleLastRun.activeAccountId, undefined);
+  assert.deepEqual(notifications, [undefined]);
+});
+
+test('direct check-in reads the outcome after a timeout without submitting again in a tab', async () => {
+  for (const [status, body] of [
+    [504, '{"message":"上游网络超时"}'],
+    [502, '<html>Bad Gateway</html>'],
+    [408, ''],
+    [0, ''],
+  ]) {
+    const { actions, started } = await runDirectSubmission({ status, body });
+    assert.equal(started.tabId, undefined, String(status));
+    assert.equal(started.completedResult.ok, false);
+    assert.match(started.completedResult.message, /未重复提交/);
+    assert.doesNotMatch(started.completedResult.message, /声称成功/);
+    assert.equal(actions.filter((action) => action === 'submit').length, 1);
+    assert.ok(actions.lastIndexOf('balance') > actions.indexOf('submit'));
+  }
+});
+
+test('direct check-in can confirm a reward after losing the response', async () => {
+  const { actions, started } = await runDirectSubmission({ status: 504, body: '', reward: 8 });
+  assert.equal(started.completedResult?.ok, true);
+  assert.equal(started.completedResult.metrics.reward, 8);
+  assert.match(started.completedResult.message, /到账/);
+  assert.equal(actions.filter((action) => action === 'submit').length, 1);
+});
+
+test('direct check-in counts only the new record for today after a lost response', async () => {
+  const yesterday = { checkin_date: '2026-12-14', quota_awarded: 80 };
+  const today = { checkin_date: '2026-12-15', quota_awarded: 5 };
+  for (const [checked, records, expectedReward] of [
+    [false, [yesterday], 0],
+    [true, [yesterday], undefined],
+    [true, [yesterday, today], 5],
+  ]) {
+    const { actions, started } = await runDirectSubmission({
+      status: 504,
+      body: '',
+      ledger: { checked_in_today: checked, records },
+    });
+    assert.equal(actions.filter((action) => action === 'ledger').length, 2);
+    assert.equal(actions.filter((action) => action === 'submit').length, 1);
+    assert.equal(started.completedResult.ok, checked);
+    assert.equal(started.completedResult.metrics?.reward, expectedReward);
+  }
+});
+
+test('direct check-in stops when a different account appears during balance or submission', async () => {
+  for (const switchAt of ['balance', 'submit']) {
+    const { actions, started, balances } = await runDirectSubmission({
+      status: 200,
+      body: '{"success":true}',
+      reward: 8,
+      switchAt,
+    });
+    assert.equal(actions.includes('submit'), switchAt === 'submit');
+    assert.equal(balances?.alice, undefined);
+    if (switchAt === 'submit') {
+      assert.equal(started.tabId, undefined);
+      assert.equal(started.completedResult.ok, false);
+      assert.match(started.completedResult.message, /身份/);
+      assert.equal(started.completedResult.metrics, undefined);
+    }
+  }
+});
+
 async function manualWaitingFixture(pendingAccountIds = []) {
   const site = { id: 'manual-site', name: 'Manual', loginUrl: 'https://manual.test/login' },
     fixture = browserFixture({
@@ -1495,6 +2228,112 @@ async function manualWaitingFixture(pendingAccountIds = []) {
   });
   return fixture;
 }
+
+test('unattended: an unconfirmed single account cannot store a balance or success', async () => {
+  const fixture = await manualWaitingFixture();
+  Object.assign(fixture.session['task:1'], { unattended: true, siteAccountCount: 1 });
+  const balance = await fixture.services.recordService.handleMessage(
+    { type: 'BALANCE_SNAPSHOT', runId: 'manual-run', snapshot: { quota: 12, usedQuota: 1 } },
+    fixture.sender,
+  );
+  assert.equal(balance.ok, false);
+  assert.match(balance.error, /身份尚未确认/);
+  const ended = await fixture.services.checkinService.handleMessage(
+    {
+      type: 'TASK_RESULT',
+      runId: 'manual-run',
+      result: { accountId: 'alice', ok: true, steps: [], message: '签到成功' },
+    },
+    fixture.sender,
+  );
+  assert.equal(ended.ok, true);
+  assert.equal(fixture.local.results.alice.ok, false);
+  assert.match(fixture.local.results.alice.message, /未确认当前页面/);
+});
+
+for (const type of ['MANUAL_LOGIN_WAITING', 'NEEDS_USER']) {
+  test(`unattended: ${type} ends only the current task and starts the next account`, async () => {
+    const fixture = await manualWaitingFixture(['bob']);
+    fixture.session['task:1'].unattended = true;
+    const message = { ...fixture.message, type };
+    const send = (runId) =>
+      fixture.services.checkinService.handleMessage({ ...message, runId }, fixture.sender);
+    assert.equal((await send('previous-run')).ok, false);
+    assert.equal(fixture.session.checkinQueue.active.accountId, 'alice');
+    assert.equal(fixture.session.proxyHolderTabId, 1);
+    const reply = await send(message.runId);
+    assert.equal(reply.ok, true, reply.error);
+    assert.deepEqual(plain(reply.feature), { unattendedEnded: true });
+    await new Promise(setImmediate);
+    assert.equal(fixture.session['task:1'], undefined);
+    assert.equal(fixture.session.proxyHolderTabId, undefined);
+    assert.equal(await fixture.services.bgCheckinState.V.statusOf('alice'), 'failed');
+    assert.equal(fixture.local.results.alice.ok, false);
+    assert.equal(fixture.local.results.alice.message, message.message);
+    assert.deepEqual(plain(fixture.local.results.alice.steps), message.steps);
+    const next = fixture.session.checkinQueue.active;
+    assert.equal(next.accountId, 'bob');
+    assert.equal(fixture.session[`task:${next.tabId}`].unattended, true);
+    assert.deepEqual(plain(fixture.session.checkinQueue.pendingAccountIds), []);
+    assert.equal((await send(message.runId)).ok, false);
+    assert.deepEqual(plain(fixture.session.checkinQueue.active), next);
+  });
+}
+
+test('unattended: an OAuth redirect can return to the site and a stalled redirect times out', async () => {
+  const fixture = await manualWaitingFixture(['bob']);
+  Object.assign(fixture.session['task:1'], {
+    unattended: true,
+    effectiveLoginMethod: 'oauth',
+    stage: 'verify-oauth',
+  });
+  const { checkinService, bgCheckinState } = fixture.services;
+  await bgCheckinState.V.setStatus('alice', 'running');
+  const redirect = { ...fixture.sender, url: 'https://identity.test/authorize' };
+  const request = { type: 'GET_TASK' };
+  assert.equal((await checkinService.handleMessage(request, redirect)).task, null);
+  assert.equal(await bgCheckinState.V.statusOf('alice'), 'running');
+  const resumed = await checkinService.handleMessage(request, fixture.sender);
+  assert.equal(resumed.task.runId, 'manual-run');
+  assert.equal(resumed.task.unattended, true);
+  await checkinService.handleMessage(request, redirect);
+  fixture.session.checkinQueue.active.startedAt = Date.now() - bgCheckinState.Hp - 1;
+  await bgCheckinState.Ph();
+  await new Promise(setImmediate);
+  assert.equal(fixture.session['task:1'], undefined);
+  assert.equal(fixture.session.proxyHolderTabId, undefined);
+  assert.equal(await bgCheckinState.V.statusOf('alice'), 'failed');
+  assert.match(fixture.local.results.alice.message, /10 分钟/);
+  assert.equal(fixture.session.checkinQueue.active.accountId, 'bob');
+});
+
+test('unattended: a linked authorization tab reports a required user action to the original task', async () => {
+  const fixture = await manualWaitingFixture(['bob']);
+  Object.assign(fixture.session['task:1'], {
+    unattended: true,
+    effectiveLoginMethod: 'github',
+    githubUsername: 'alice',
+    githubPassword: 'fixture-password',
+    stage: 'verify-oauth',
+  });
+  const child = {
+    ...fixture.sender,
+    tab: { id: 2, openerTabId: 1 },
+    url: 'https://github.com/login',
+  };
+  const { checkinService } = fixture.services;
+  const received = await checkinService.handleMessage({ type: 'GET_TASK' }, child);
+  assert.equal(received.task.unattended, true);
+  const message = { ...fixture.message, type: 'NEEDS_USER', runId: received.task.runId };
+  const reply = await checkinService.handleMessage(message, child);
+  assert.equal(reply.feature.unattendedEnded, true);
+  await new Promise(setImmediate);
+  assert.equal(fixture.session['task:1'], undefined);
+  assert.equal(fixture.local.results.alice.ok, false);
+  assert.equal(fixture.session.checkinQueue.active.accountId, 'bob');
+  assert.equal((await checkinService.handleMessage(message, child)).ok, false);
+  assert.equal(fixture.session.checkinQueue.active.accountId, 'bob');
+});
 
 test('manual wait: a pending same-site account cannot replace the active queue or proxy before user completion', async () => {
   const fixture = await manualWaitingFixture(['bob']),
@@ -2227,6 +3066,32 @@ test('learning: quantity draw submits survive the login filter and only the last
   assert.ok(serialized.includes('#last-result >> text=You won'));
   assert.equal(serialized.includes('#first-result >> text='), false);
   assert.equal(serialized.includes('#dismiss-result'), false);
+});
+
+test('background check-in distinguishes current receipts from unrelated API messages', () => {
+  const { bgCheckinState } = browserFixture().services;
+  const { Fs, tc } = bgCheckinState;
+  const words = tc({ checkin: { method: 'api' } });
+  for (const [status, body, expected] of [
+    [200, '今日已消耗 1 美元', 'unreadable'],
+    [200, '套餐已生效', 'unreadable'],
+    [200, '昨日已签到', 'unreadable'],
+    [200, '今日已签到', 'claims-already'],
+    [200, { data: { msg: '昨日签到成功' } }, 'unreadable'],
+    [200, { success: false, message: '昨日已签到' }, 'claims-failure'],
+    [400, { success: false, message: '今日已签到' }, 'claims-already'],
+    [200, { success: true }, 'claims-success'],
+    [200, { data: { already: true } }, 'claims-already'],
+    [200, { code: 0, message: '签到成功' }, 'claims-success'],
+    [200, '<html><body>签到成功</body></html>', 'unsupported'],
+    [401, { message: '今日已签到' }, 'auth-expired'],
+  ]) {
+    const response = typeof body === 'string' ? body : JSON.stringify(body);
+    assert.equal(Fs(status, 'application/json', response, words).verdict, expected, response);
+  }
+  const custom = tc({ checkin: { successText: ['兑换已生效'], alreadyText: ['礼金已发'] } });
+  assert.equal(Fs(200, 'text/plain', '兑换已生效', custom).verdict, 'claims-success');
+  assert.equal(Fs(200, 'text/plain', '礼金已发', custom).verdict, 'claims-already');
 });
 
 test('learning: a normal checkin replay requires recorded success or already evidence', () => {

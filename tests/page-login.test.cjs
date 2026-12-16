@@ -833,6 +833,18 @@ test('login success: a footer login link does not suppress two fresh current-use
   assert.equal(reads, 2);
 });
 
+test('page login: the original login preparation runs without an extra confirmation', async () => {
+  const document = nativePage();
+  const { scope, site } = runtime({ document });
+  const actions = [];
+  scope.ur = async (steps, root) => {
+    assert.equal(root, document);
+    actions.push('prepare');
+  };
+  await scope.pr(site, []);
+  assert.deepEqual(actions, ['prepare']);
+});
+
 test('Agent Router relogin: an empty session starts GitHub login without waiting for the login timeout', async () => {
   const fixture = runtime({
     document: loginPage({ buttons: [new Button('使用 GitHub 继续')] }),
@@ -1218,3 +1230,38 @@ test('page login: unresolved account shells or identity APIs do not start OAuth 
     assert.deepEqual(outcome.identities, []);
   }
 });
+
+for (const host of ['agentrouter.org', 'ps.air-outer.com']) {
+  test(`Agent Router login: ${host} lists only site password, GitHub and Linux DO`, async () => {
+    const origin = `https://${host}`;
+    const button = (label) => new Button(label, { class: 'semi-button semi-button-light' });
+    const password = button('使用 邮箱或用户名 登录');
+    const github = button('使用 GitHub 继续');
+    const linuxdo = button('使用 LinuxDO 继续');
+    const document = loginPage({
+      buttons: [
+        new Anchor('控制台', { href: '/login' }),
+        new Anchor('控制台', { href: '/login' }),
+        github,
+        linuxdo,
+        password,
+      ],
+    });
+    const { api, scope, site } = runtime({ document, origin });
+    site.loginUrl = `${origin}/login`;
+    const options = plain(api.readLoginOptions(site));
+    assert.deepEqual(
+      options.entries.map(({ key }) => key),
+      ['form:site-password', 'github:github', 'oauth:linuxdo'],
+    );
+    const [native, githubEntry, linuxdoEntry] = options.entries;
+    assert.equal(api.detectPageLogin(site, { loginEntry: native }).entry, password);
+    assert.equal(scope.findSelectedLoginControl(githubEntry), github);
+    assert.equal(scope.findSelectedLoginControl(linuxdoEntry), linuxdo);
+    const clicked = [];
+    scope.dr = async (control) => clicked.push(control);
+    scope.jn = async () => true;
+    await scope.pr({ ...site, loginEntry: native }, []);
+    assert.deepEqual(clicked, [password]);
+  });
+}

@@ -1418,7 +1418,7 @@ export function createLearningAutoContent(__contentScope) {
       {
         order: 301,
         run() {
-          __contentState.Lm = `若本站是「登录即签到」（登录成功后自动完成、页面上没有签到按钮），回扩展里点「登录即签到」即可保存完整流程`;
+          __contentState.Lm = `若本站在登录时发放签到奖励，无需点签到按钮，可回扩展选择「登录即签到」保存流程。运行时扩展会自动核对签到结果`;
         },
       },
       {

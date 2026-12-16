@@ -192,6 +192,15 @@ test('check-in type: login-as-checkin recording has no redundant conversion butt
   );
 });
 
+test('login-as-checkin instructions require evidence before counting success', () => {
+  const text = learningInstructions('both', 'none');
+  assert.match(text, /核对今天是否已签到/);
+  assert.match(text, /签到成功提示或总额度增加/);
+  assert.match(text, /证据不足时不记成功/);
+  assert.match(text, /队列继续处理下一个账号/);
+  assert.doesNotMatch(text, /登录成功后即视为完成签到|登录成功即算完成|会停在「需处理」/);
+});
+
 function assertReloginInstructions(text) {
   assert.match(text, /本站已有退出设置/);
   assert.match(text, /已登录时先退出，再用本账号登录/);

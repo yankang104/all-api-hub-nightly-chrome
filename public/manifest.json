@@ -11,6 +11,9 @@
     "128": "icon/128.png"
   },
   "version_name": "0.2.3-build-20261201-checkin-result",
+  "content_security_policy": {
+    "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'"
+  },
   "action": { "default_title": "打开自助签到中转站" },
   "permissions": [
     "storage",

@@ -1,6 +1,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const esbuild = require('esbuild');
+const buildRules = require('./build-rules.cjs');
 
 const workspace = path.resolve(__dirname, '..');
 const sourceRoot = path.join(workspace, 'src');
@@ -61,6 +62,7 @@ function copyTree(source, destination) {
 }
 
 async function build() {
+  buildRules();
   const expectedOutput = path.resolve(workspace, 'output', 'chrome-mv3');
   if (outputRoot !== expectedOutput || !outputRoot.startsWith(workspace + path.sep)) {
     throw new Error(`Refusing to replace a directory outside this workspace: ${outputRoot}`);

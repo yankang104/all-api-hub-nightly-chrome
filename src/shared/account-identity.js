@@ -1,3 +1,5 @@
+import { checkinRules } from '../../output/rust/checkin-rules.js';
+
 export function readIdentitySource(site) {
   const source = site.identitySource;
   if (!source || typeof source !== 'object' || Array.isArray(source)) return null;
@@ -519,6 +521,8 @@ export function conflictingIdentitySamples(first, second) {
 }
 
 export function compareAccountIdentity(identity, username, expectedUserId, options = {}) {
+  if (identity?.identityPending || identity?.sessionRejected)
+    return { match: 'unknown', detail: identity.identityPending || '网站尚未确认当前登录状态' };
   if (identity?.identityConflict)
     return { match: 'unknown', detail: `身份证据冲突：${identity.identityConflict}` };
   if (!identity)
@@ -530,46 +534,57 @@ export function compareAccountIdentity(identity, username, expectedUserId, optio
     };
   const origin = `读自${identitySourceLabel(identity.source)}`;
   const owner = identity.userId ? options.knownUsers?.[identity.userId] : undefined;
+  const nameOwner = !expectedUserId && findIdentityOwner(identity, options.knownIdentities);
+  const expected = options.expectedIdentity;
+  const hasSavedName = !!(expected?.username || expected?.email);
+  const comparable = ['username', 'email'].filter((field) => expected?.[field] && identity[field]);
+  const differentField = comparable.find(
+    (field) => !identitiesEqual(identity[field], expected[field]),
+  );
+  const match = findIdentityMatch(identity, username, options.expectedAliases, expected);
+  const decision = ['unknown', 'confirmed', 'mismatch'][
+    checkinRules().account_match(
+      identity.source === 'api' || identity.source === 'visible',
+      !!(owner || nameOwner),
+      !!expectedUserId,
+      !!identity.userId,
+      String(identity.userId) === String(expectedUserId),
+      !!differentField,
+      !!match,
+      hasSavedName ? comparable.length > 0 : !!(identity.username || identity.email),
+    )
+  ];
   if (owner)
     return {
-      match: 'mismatch',
+      match: decision,
       detail: `当前登录的是用户 ID ${identity.userId}（本站账号 ${owner}，${origin}），本次要签到的是 ${expectedUserId ?? username}`,
     };
   if (expectedUserId) {
-    if (!identity.userId)
+    if (decision === 'unknown')
       return {
-        match: 'unknown',
-        detail: `本账号已绑定用户 ID ${expectedUserId}，当前页面尚未返回用户 ID（${origin}）`,
+        match: decision,
+        detail: identity.userId
+          ? '本地保存的用户 ID 相同，但尚未确认当前登录会话'
+          : `本账号已绑定用户 ID ${expectedUserId}，当前页面尚未返回用户 ID（${origin}）`,
       };
-    if (String(identity.userId) !== String(expectedUserId))
+    if (decision === 'mismatch')
       return {
-        match: 'mismatch',
+        match: decision,
         detail: `当前登录的是用户 ID ${identity.userId}（${origin}），本次要签到的是 ${expectedUserId}`,
       };
-    if (identity.source === 'storage')
-      return { match: 'unknown', detail: '本地保存的用户 ID 相同，但尚未确认当前登录会话' };
     return {
-      match: 'confirmed',
+      match: decision,
       detail: `用户 ID ${identity.userId} 一致（${origin}，账号备注不参与身份核验）`,
     };
   }
-  if (identity.source === 'storage')
-    return { match: 'unknown', detail: '本地登录态只是身份提示，不能证明当前登录账号' };
-  const nameOwner = findIdentityOwner(identity, options.knownIdentities);
   if (nameOwner)
     return {
-      match: 'mismatch',
+      match: decision,
       detail: `当前登录名已绑定给本站其他账号 ${nameOwner.label ?? nameOwner.username ?? nameOwner.email}`,
     };
-  const match = findIdentityMatch(
-    identity,
-    username,
-    options.expectedAliases,
-    options.expectedIdentity,
-  );
-  if (match)
+  if (decision === 'confirmed')
     return {
-      match: 'confirmed',
+      match: decision,
       detail:
         match.source === 'stored'
           ? `账号 ${username} 已保存的站点身份 ${match.expected} 与当前身份一致（${origin}）`
@@ -577,25 +592,32 @@ export function compareAccountIdentity(identity, username, expectedUserId, optio
             ? `账号 ${username} 保存的身份别名 ${match.expected} 与当前身份 ${match.value} 一致（${origin}）`
             : `账号 ${username} 的完整登录标识一致（${origin}）`,
     };
-  if (
-    (options.expectedIdentity?.username || options.expectedIdentity?.email) &&
-    !['username', 'email'].some((field) => options.expectedIdentity[field] && identity[field])
-  )
+  if (decision === 'unknown') {
+    if (identity.source === 'storage')
+      return { match: decision, detail: '本地登录态只是身份提示，不能证明当前登录账号' };
     return {
-      match: 'unknown',
-      detail: `本站已绑定登录标识 ${options.expectedIdentity.username ?? options.expectedIdentity.email}，当前尚未返回可核对的字段（${origin}）`,
+      match: decision,
+      detail: hasSavedName
+        ? `本站已绑定登录标识 ${expected.username ?? expected.email}，当前尚未返回可核对的字段（${origin}）`
+        : `站点未返回可比对的登录名（${origin}，昵称不作为唯一身份）`,
     };
-  const currentName = identity.username ?? identity.email;
-  return currentName
-    ? {
-        match: 'mismatch',
-        detail: `当前登录的是 ${currentName}（${origin}），本次要签到的是 ${options.expectedIdentity?.username ?? options.expectedIdentity?.email ?? username}`,
-      }
-    : { match: 'unknown', detail: `站点未返回可比对的登录名（${origin}，昵称不作为唯一身份）` };
+  }
+  return {
+    match: decision,
+    detail: differentField
+      ? `当前${differentField === 'email' ? '邮箱' : '登录名'}与本站已绑定的账号不一致（${origin}）`
+      : `当前登录的是 ${identity.username ?? identity.email}（${origin}），本次要签到的是 ${username}`,
+  };
 }
 
 export function identitySampleKey(identity) {
-  if (!identity || identity.identityConflict || identity.source === 'storage') return null;
+  if (
+    !['api', 'visible'].includes(identity?.source) ||
+    identity.identityConflict ||
+    identity.identityPending ||
+    identity.sessionRejected
+  )
+    return null;
   if (identity.userId) return JSON.stringify([identity.source, 'id', String(identity.userId)]);
   if (!identity.username && !identity.email) return null;
   return JSON.stringify([
@@ -607,8 +629,14 @@ export function identitySampleKey(identity) {
 }
 
 export function stableIdentitySamples(first, second) {
-  const key = identitySampleKey(first);
-  return !!key && key === identitySampleKey(second);
+  if (!identitySampleKey(first) || !identitySampleKey(second)) return false;
+  return !!checkinRules().stable_identity(
+    first.source === second.source,
+    !!(first.userId || second.userId),
+    !!first.userId && !!second.userId && String(first.userId) === String(second.userId),
+    (!first.username && !second.username) || identitiesEqual(first.username, second.username),
+    (!first.email && !second.email) || identitiesEqual(first.email, second.email),
+  );
 }
 
 export function resolveIdentityPage(site, document, location) {

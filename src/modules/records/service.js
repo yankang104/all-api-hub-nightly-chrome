@@ -4,6 +4,7 @@ import { bgCheckinState } from '../checkin/service.js';
 import { bgProxiesState } from '../proxies/service.js';
 import { bgPlatformState } from '../../shared/background-platform.js';
 import { bgEntryState } from '../../entries/background.js';
+import { compareBalances } from '../../shared/checkin-results.js';
 
 export const bgRecordsState = { store: {} };
 
@@ -256,35 +257,6 @@ function yi(e) {
     : t === bgSitesState.d.NEW_API
       ? bgRecordsState.di
       : [...bgRecordsState.di, ...bgRecordsState.fi];
-}
-
-function xi(e, t) {
-  if (
-    !e ||
-    !t ||
-    (e.fromVisibleText &&
-      t.fromVisibleText &&
-      e.visiblePath &&
-      t.visiblePath &&
-      e.visiblePath !== t.visiblePath)
-  )
-    return { verdict: `unknown` };
-  let n = e.quota + e.usedQuota,
-    r = t.quota + t.usedQuota - n,
-    i = t.usedQuota - e.usedQuota,
-    a = t.quota - e.quota,
-    o;
-  return (
-    (o = r > bgRecordsState.bi ? `rewarded` : i > bgRecordsState.bi ? `already-used` : `unchanged`),
-    {
-      reward: r,
-      usageDelta: i,
-      balanceDelta: a,
-      verdict: o,
-      quotaAfter: t.quota,
-      ...(t.symbol ? { balanceSymbol: t.symbol } : {}),
-    }
-  );
 }
 
 async function Si(e, t, n = !1, r = null, i = null) {
@@ -609,19 +581,8 @@ function Vi(e, t) {
       : Li(`最近一次成功余额读取于 ${r}，但该记录的额度数据不完整`);
 }
 
-function ha(e, t) {
-  let n = t.quota + t.usedQuota - (e.quota + e.usedQuota),
-    r = t.usedQuota - e.usedQuota;
-  return {
-    reward: n,
-    usageDelta: r,
-    balanceDelta: t.quota - e.quota,
-    verdict:
-      n > bgRecordsState.ma ? `rewarded` : r > bgRecordsState.ma ? `already-used` : `unchanged`,
-    source: `balance-diff`,
-    quotaAfter: t.quota,
-    ...(t.symbol ? { balanceSymbol: t.symbol } : {}),
-  };
+function ha(before, after) {
+  return { ...compareBalances(before, after), source: `balance-diff` };
 }
 
 function ga(e, t = bgPlatformState.formatLocalDate()) {
@@ -691,11 +652,6 @@ function Ls(e) {
   return null;
 }
 
-function Rs(e) {
-  let t = new Date(e);
-  return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, `0`)}`;
-}
-
 function zs(e, t, n) {
   if (e !== 200 || bgCheckinState.Ps(t, n)) return null;
   let r = null;
@@ -720,13 +676,10 @@ function zs(e, t, n) {
   return { enabled: i.enabled !== !1, checkedInToday: a.checked_in_today === !0, records: o };
 }
 
-function Bs(e, t) {
-  if (!e || !t) return null;
-  let n = new Set(e.records.map((e) => e.date)),
-    r = t.records.filter((e) => !n.has(e.date));
-  if (r.length === 0) return null;
-  let i = r.reduce((e, t) => e + t.quotaAwarded, 0);
-  return i > 0 ? i : null;
+function newDailyReward(before, after, today) {
+  if (!before || !after || before.records.some((record) => record.date === today)) return null;
+  const reward = after.records.find((record) => record.date === today)?.quotaAwarded;
+  return reward > 0 ? reward : null;
 }
 
 Object.assign(bgRecordsState, {
@@ -747,7 +700,7 @@ Object.assign(bgRecordsState, {
   _i,
   vi,
   yi,
-  xi,
+  xi: compareBalances,
   Si,
   Di,
   Oi,
@@ -766,9 +719,8 @@ Object.assign(bgRecordsState, {
   _a,
   Is,
   Ls,
-  Rs,
   zs,
-  Bs,
+  newDailyReward,
 });
 
 export async function handleRecordsMessage(e, i) {
@@ -789,7 +741,7 @@ export async function handleRecordsMessage(e, i) {
         }
         if (!(await bgCheckinState.th(n)))
           return { ok: !1, error: `账号归属已变更，已拒绝写入旧站余额` };
-        if ((n.siteAccountCount ?? 0) > 1 && !n.identityConfirmed)
+        if ((n.unattended || n.siteAccountCount > 1) && !n.identityConfirmed)
           return { ok: !1, error: `账号身份尚未确认，已拒绝写入余额快照` };
         if (e.phase === `relogin-before`) {
           if ((n.effectiveCheckinMethod ?? n.site.checkin?.method) !== `relogin`)
@@ -936,10 +888,6 @@ export function initializeBackgroundRecords(step) {
     }
     case 117: {
       bgRecordsState.pa = `手动标记为已签到`;
-      break;
-    }
-    case 118: {
-      bgRecordsState.ma = 1e-9;
       break;
     }
     case 131: {

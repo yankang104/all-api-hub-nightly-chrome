@@ -270,6 +270,158 @@ test('diagnostics: an active verification requirement remains manual despite mis
   assert.equal(result.code, scope.Z.MANUAL_REQUIRED);
 });
 
+test('diagnostics: personal verification ends the unattended attempt and allows a new run', async () => {
+  const scope = await classifier();
+  for (const message of [
+    '网站要求本人输入一次性验证码，已停止本次签到',
+    '网站要求本人完成滑块验证，已停止本次签到',
+    '扫码登录需要本人操作，已停止本次登录',
+    '通行密钥需要本人操作，已停止本次登录',
+    '重新登录需要本人操作，已保留当前登录状态',
+    'OAuth 尚未返回本站，请在授权页完成操作',
+  ]) {
+    const result = scope.ua(message, ['今天已经签到，无需再次签到']);
+    assert.equal(result.code, scope.Z.MANUAL_REQUIRED, message);
+    assert.match(result.detail, /失败.*下一个账号/);
+    assert.match(result.nextActions.join(''), /重新执行/);
+    assert.doesNotMatch(
+      [result.detail, ...result.nextActions].join(''),
+      /等你|接着往下跑|切到扩展打开/,
+    );
+  }
+});
+
+test('diagnostics: account changes and missing identity override earlier success text', async () => {
+  const scope = await classifier();
+  for (const message of [
+    '当前账号发生变化，已停止签到。请核对账号后重试。',
+    '提交签到前时账号发生变化，已停止本次签到。',
+    '记录签到结果时无法确认当前账号，已停止本次签到。',
+    '无法核对学习流程中的当前账号。',
+    'OAuth 返回后的账号身份核验未通过：账号不匹配。',
+    '本轮未确认当前页面属于该账号，已拒绝记录签到成功和增加量',
+  ]) {
+    const result = scope.ua(message, ['今天已经签到，无需再次签到']);
+    assert.equal(result.code, scope.Z.IDENTITY_UNCONFIRMED, message);
+    assert.match(result.nextActions[0], /当前用户 ID.*目标用户 ID/);
+  }
+});
+
+test('diagnostics: lack of a check-in result does not imply a successful login reward', async () => {
+  const scope = await classifier();
+  for (const message of [
+    '工作流步骤已执行完，未读到签到结果证据',
+    '退出后重新登录成功，但未确认今日签到。请查看本站今日签到记录或余额。',
+    '页面没有显示今天的签到结果，无法确认「登录即签到」已完成',
+    '本站未显示今日签到结果',
+  ]) {
+    const result = scope.ua(message, ['今天已经签到，无需再次签到']);
+    assert.equal(result.code, scope.Z.CHECKIN_UNVERIFIED, message);
+    assert.match(result.title, /签到结果/);
+    assert.match(result.nextActions[0], /签到记录/);
+    assert.doesNotMatch(result.detail, /配置为|已完成签到|已把该账号记为今日完成/);
+  }
+  const staleSuccess = scope.ua('本轮执行失败', [routeFailure, '今天已经签到，无需再次签到']);
+  assert.equal(staleSuccess.code, scope.Z.IDENTITY_ROUTE_UNREACHABLE);
+});
+
+test('diagnostics: a submitted check-in with no confirmed result is final and does not submit again', async () => {
+  const scope = await classifier();
+  const result = scope.ua('提交后未能确认今日签到结果，未重复提交');
+  assert.equal(result.code, 'checkin-submitted-unverified');
+  assert.match(result.title, /签到结果/);
+  assert.match(result.detail, /已提交签到操作/);
+  assert.match(result.detail, /未重复提交/);
+  assert.match(result.detail, /队列会继续处理下一个账号/);
+  assert.doesNotMatch(
+    [result.detail, ...result.nextActions].join(''),
+    /手动标记|本人确认|核对当前账号|点.*继续|重新提交/,
+  );
+});
+
+test('diagnostics: unattended verification guidance does not ask the user to resume or mark success', async () => {
+  const scope = await classifier();
+  const verification = scope.ua('网站要求本人输入一次性验证码，已停止本次签到');
+  assert.match(verification.detail, /结束本次任务.*失败.*继续处理下一个账号/);
+  assert.doesNotMatch(
+    [verification.detail, ...verification.nextActions].join(''),
+    /点.*继续|手动标记|确认签到成功|核对当前账号/,
+  );
+});
+
+test('diagnostics: the run deadline and a repeated identity redirect have distinct causes', async () => {
+  const scope = await classifier();
+  const timeout = scope.ua('签到超过 10 分钟未完成，后台已结束任务', ['找不到控件: #login']);
+  assert.equal(timeout.code, 'checkin-timeout');
+  assert.match(timeout.detail, /失败.*下一个账号/);
+  assert.match(timeout.nextActions[0], /签到记录/);
+  const redirect = scope.ua('身份核验页未能到达：已尝试 /profile，站点仍返回 /login；停止重复跳转');
+  assert.equal(redirect.code, scope.Z.IDENTITY_ROUTE_UNREACHABLE);
+});
+
+test('checkin progress: result collection has a clear active label', async () => {
+  const { appRuntime } = await import(
+    pathToFileURL(path.join(workspace, 'src', 'modules', 'checkin', 'view.js')).href
+  );
+  const scope = Object.create(null);
+  appRuntime.register(scope);
+  appRuntime.initialize(scope, 3);
+  appRuntime.initialize(scope, 4);
+  assert.equal(scope.qi('checkin-result'), '正在读取签到结果');
+  assert.equal(scope.qi('checkin-reward'), '正在领取签到奖励');
+});
+
+test('records: balance comparisons follow shared reward rules', async () => {
+  const [, records] = await runtimes;
+  const scope = Object.create(null);
+  records.appRuntime.register(scope);
+  const spent = scope.jr(
+    { quota: 100, usedQuota: 0, fromVisibleText: true, visiblePath: '/balance' },
+    { quota: 90, usedQuota: 10, fromVisibleText: true, visiblePath: '/balance' },
+  );
+  assert.equal(spent.verdict, 'already-used');
+  assert.equal(spent.source, 'balance-diff');
+  const differentPages = scope.jr(
+    { quota: 100, usedQuota: 0, fromVisibleText: true, visiblePath: '/a' },
+    { quota: 110, usedQuota: 0, fromVisibleText: true, visiblePath: '/b' },
+  );
+  assert.equal(differentPages.verdict, 'unknown');
+  assert.equal(differentPages.source, 'balance-diff');
+  const rewarded = scope.jr({ quota: 100, usedQuota: 0 }, { quota: 110, usedQuota: 0 });
+  assert.equal(rewarded.verdict, 'rewarded');
+  assert.equal(rewarded.reward, 10);
+});
+
+test('records: the failure filter and totals exclude older tasks needing attention', async () => {
+  const [, records] = await runtimes;
+  const accounts = [{ id: 'failed' }, { id: 'attention' }, { id: 'done' }];
+  const totals = new Map();
+  const rows = [];
+  function element(type, props, key) {
+    if (props.label) totals.set(props.label, props.value);
+    if (type === 'article') rows.push([key, props.children[0].at(-1)]);
+    return props.children;
+  }
+  const scope = {
+    k: { useMemo: (read) => read(), useState: () => ['失败'] },
+    O: { jsx: element, jsxs: element },
+    $: (...classes) => classes.join(' '),
+    Am: {},
+    km: { attention: '需处理', failed: '失败', done: '已完成', pending: '待签到' },
+  };
+  records.sharedUiRuntime.register(scope);
+  scope.Nm({
+    sites: [],
+    accounts,
+    statusOf: (id) => (id === 'failed' ? 'pending' : id),
+    resultOf: (id) => ({ ok: id === 'done', message: id, steps: [id] }),
+  });
+  assert.equal(totals.get('需处理'), 1);
+  assert.equal(totals.get('失败'), 1);
+  assert.equal(totals.get('成功率'), '50%');
+  assert.deepEqual(rows, [['failed', '失败']]);
+});
+
 test('diagnostics: shared login state reasons identify the actual pending or failed step', async () => {
   const scope = await classifier();
   const cases = [

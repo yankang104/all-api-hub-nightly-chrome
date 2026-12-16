@@ -2718,6 +2718,143 @@
     handleMessage: handleSliderMessage
   });
 
+  // output/rust/checkin-rules.js
+  function checkinRules() {
+    return (checkinRules.instance ??= new WebAssembly.Instance(
+      new WebAssembly.Module(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0, 1, 52, 5, 96, 8, 127, 127, 127, 127, 127, 127, 127, 127, 1, 127, 96, 2, 124, 124, 1, 127, 96, 5, 127, 127, 127, 127, 127, 1, 127, 96, 4, 127, 127, 127, 127, 1, 127, 96, 12, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127, 1, 127, 3, 8, 7, 0, 1, 2, 2, 3, 4, 2, 4, 5, 1, 112, 1, 1, 1, 5, 3, 1, 0, 16, 6, 25, 3, 127, 1, 65, 128, 128, 192, 0, 11, 127, 0, 65, 128, 128, 192, 0, 11, 127, 0, 65, 128, 128, 192, 0, 11, 7, 172, 1, 10, 6, 109, 101, 109, 111, 114, 121, 2, 0, 13, 97, 99, 99, 111, 117, 110, 116, 95, 109, 97, 116, 99, 104, 0, 0, 14, 98, 97, 108, 97, 110, 99, 101, 95, 99, 104, 97, 110, 103, 101, 0, 1, 16, 99, 104, 101, 99, 107, 105, 110, 95, 114, 101, 115, 112, 111, 110, 115, 101, 0, 2, 22, 100, 105, 114, 101, 99, 116, 95, 99, 104, 101, 99, 107, 105, 110, 95, 111, 117, 116, 99, 111, 109, 101, 0, 3, 23, 108, 111, 103, 105, 110, 95, 99, 104, 101, 99, 107, 105, 110, 95, 99, 111, 110, 102, 105, 114, 109, 101, 100, 0, 4, 11, 108, 111, 103, 105, 110, 95, 115, 116, 97, 116, 101, 0, 5, 15, 115, 116, 97, 98, 108, 101, 95, 105, 100, 101, 110, 116, 105, 116, 121, 0, 6, 10, 95, 95, 100, 97, 116, 97, 95, 101, 110, 100, 3, 1, 11, 95, 95, 104, 101, 97, 112, 95, 98, 97, 115, 101, 3, 2, 10, 166, 2, 7, 69, 1, 1, 127, 65, 2, 33, 8, 2, 64, 2, 64, 32, 1, 13, 0, 32, 2, 13, 1, 65, 2, 65, 0, 32, 0, 27, 33, 8, 32, 5, 13, 0, 32, 0, 69, 13, 0, 65, 1, 65, 2, 65, 0, 32, 7, 27, 32, 6, 27, 33, 8, 11, 32, 8, 15, 11, 32, 0, 65, 2, 32, 4, 27, 65, 0, 32, 3, 27, 11, 29, 0, 65, 2, 32, 1, 68, 149, 214, 38, 232, 11, 46, 17, 62, 100, 32, 0, 68, 149, 214, 38, 232, 11, 46, 17, 62, 100, 27, 11, 53, 1, 1, 127, 65, 2, 33, 5, 2, 64, 32, 3, 13, 0, 2, 64, 2, 64, 32, 1, 13, 0, 32, 0, 13, 1, 65, 3, 65, 3, 65, 0, 32, 4, 27, 32, 2, 27, 15, 11, 32, 0, 69, 13, 1, 11, 65, 1, 33, 5, 11, 32, 5, 11, 29, 0, 32, 0, 65, 2, 65, 3, 65, 4, 65, 5, 32, 4, 27, 32, 3, 27, 32, 2, 27, 32, 0, 32, 0, 27, 32, 1, 27, 11, 27, 1, 1, 127, 65, 1, 33, 4, 2, 64, 32, 0, 13, 0, 32, 1, 32, 2, 32, 3, 114, 113, 33, 4, 11, 32, 4, 11, 64, 0, 32, 0, 65, 2, 65, 3, 65, 4, 65, 5, 65, 6, 65, 7, 65, 8, 65, 9, 65, 9, 65, 10, 32, 11, 27, 65, 11, 32, 10, 27, 32, 9, 27, 32, 8, 27, 32, 7, 27, 32, 6, 27, 32, 5, 27, 32, 4, 27, 32, 3, 27, 32, 2, 27, 32, 0, 32, 0, 27, 32, 1, 27, 11, 15, 0, 32, 0, 32, 2, 32, 3, 32, 4, 113, 32, 1, 27, 113, 11]))
+    )).exports;
+  }
+
+  // src/shared/checkin-results.js
+  var checkinSuccessWords = [
+    "签到成功",
+    "打卡成功",
+    "领取成功",
+    "奖励到账",
+    "check-in success",
+    "checked in successfully"
+  ];
+  var checkinAlreadyWords = [
+    "已签到",
+    "已经签到",
+    "重复签到",
+    "already checked in",
+    "checked in today",
+    "已打卡",
+    "已领取"
+  ];
+  var checkinReceiptWords = [...checkinAlreadyWords, ...checkinSuccessWords];
+  function checkinRequestHeaders(method, body, headers) {
+    return {
+      ...method === "POST" ? { "Idempotency-Key": `"${crypto.randomUUID()}"` } : {},
+      ...body ? { "Content-Type": "application/json" } : {},
+      ...headers
+    };
+  }
+  function checkinMessageWithoutTotals(text) {
+    return text.replace(
+      /[，,。！!\s]+(?:已)?(?:累计|累計|连续|連續|总计|總計)\s*(?:已)?(?:签到|簽到|打卡)\s*\d+\s*(?:天|日|次)[。！!\s]*$/,
+      ""
+    );
+  }
+  function excludesCheckinMessage(text) {
+    if (/昨天|昨日|前天|前日|累计|累計|连续|連續|总计|總計|历史|歷史|记录|記錄|日历|日曆|说明|說明|规则|規則|例如|示例|尚未|未签到|未簽到|签到失败|簽到失敗|未成功|(?:已签到|已簽到)\s*\d+\s*(?:天|日|次)/.test(
+      text
+    ) || /\b(?:yesterday|history|records?|legend|example|last (?:week|month|year)|(?:a|one|\d+) (?:days?|weeks?|months?|years?) ago)\b/i.test(
+      text
+    ) || /\b(?:not|never|[a-z]+n['’]t)\s+(?:(?:yet|already)\s+)?checked\s+in\b/i.test(text))
+      return true;
+    if (!/\balready\s+(?:signed|logged)\s+in\b/i.test(text)) return false;
+    const message = text.toLowerCase();
+    return !checkinReceiptWords.some((word) => message.includes(word));
+  }
+  function responseObject(value) {
+    return typeof value === "object" && value && !Array.isArray(value) ? value : null;
+  }
+  function responseMessage(payload) {
+    const data = responseObject(payload.data);
+    const message = payload.message ?? payload.msg ?? data?.message ?? data?.msg;
+    return typeof message === "string" ? message : "";
+  }
+  function isHtmlResponse(contentType, body) {
+    const type = contentType.toLowerCase();
+    const start = body.trimStart().slice(0, 512);
+    return type.includes("text/html") || type.includes("application/xhtml+xml") || /^<!doctype\s+html\b|^<html\b|<(?:head|body|form)\b/i.test(start);
+  }
+  function readCheckinResponse(status, contentType, body, words, matches) {
+    if (status === 401 || status === 403)
+      return { verdict: "auth-expired", message: `登录态无效（HTTP ${status}）` };
+    if (status === 404 || status === 405)
+      return { verdict: "unsupported", message: `站点没有这个签到接口（HTTP ${status}）` };
+    if (status === 408 || status >= 500)
+      return { verdict: "unreadable", message: `签到接口未返回可靠结果（HTTP ${status}）` };
+    if (isHtmlResponse(contentType, body))
+      return { verdict: "unsupported", message: "接口返回 HTML 页面而非 JSON" };
+    let payload;
+    try {
+      payload = responseObject(JSON.parse(body));
+    } catch {
+      payload = null;
+    }
+    if (!payload && status >= 400)
+      return { verdict: "unsupported", message: `接口返回 HTTP ${status}` };
+    const data = responseObject(payload?.data);
+    const message = payload ? responseMessage(payload) : "";
+    const text = checkinMessageWithoutTotals(payload ? message : body);
+    const current = !excludesCheckinMessage(text);
+    const verdict = ["unreadable", "claims-failure", "claims-already", "claims-success"][checkinRules().checkin_response(
+      status >= 400 || payload?.success === false || data?.success === false,
+      payload?.already === true || data?.already === true,
+      current && (payload?.success === true || data?.success === true || payload?.code === 0 || payload?.ret === 1),
+      current && matches(text, words.already),
+      current && matches(text, words.success)
+    )];
+    const descriptions = {
+      "claims-already": "接口提示今日已签到",
+      "claims-success": payload ? "接口返回成功标志" : "接口返回签到成功",
+      "claims-failure": `接口返回失败（HTTP ${status}）`,
+      unreadable: payload ? "响应缺少可识别的成功或已签到标志" : "响应不是 JSON 且无可识别文案"
+    };
+    return { verdict, message: message || descriptions[verdict] };
+  }
+  function compareBalances(before, after) {
+    if (!before || !after || before.fromVisibleText && after.fromVisibleText && before.visiblePath && after.visiblePath && before.visiblePath !== after.visiblePath)
+      return { verdict: "unknown" };
+    const reward = after.quota + after.usedQuota - (before.quota + before.usedQuota);
+    const usageDelta = after.usedQuota - before.usedQuota;
+    const verdict = ["unchanged", "already-used", "rewarded"][checkinRules().balance_change(reward, usageDelta)];
+    return {
+      reward,
+      usageDelta,
+      balanceDelta: after.quota - before.quota,
+      verdict,
+      quotaAfter: after.quota,
+      ...after.symbol ? { balanceSymbol: after.symbol } : {}
+    };
+  }
+  function directCheckinOutcome({
+    sameAccount,
+    ledgerReward,
+    balanceChange,
+    response,
+    checkedToday
+  }) {
+    return [
+      "identity-unverified",
+      "ledger-reward",
+      "balance-reward",
+      "already",
+      "checked-today",
+      "unverified"
+    ][checkinRules().direct_checkin_outcome(
+      sameAccount,
+      ledgerReward != null,
+      balanceChange.verdict === "rewarded",
+      response.verdict === "claims-already",
+      checkedToday
+    )];
+  }
+
   // src/modules/records/service.js
   var bgRecordsState = { store: {} };
   function Qr(date) {
@@ -2901,19 +3038,6 @@
   function yi(e2) {
     let t = bgSitesState.fr(e2).family;
     return t === bgSitesState.d.SUB2API ? bgRecordsState.fi : t === bgSitesState.d.NEW_API ? bgRecordsState.di : [...bgRecordsState.di, ...bgRecordsState.fi];
-  }
-  function xi(e2, t) {
-    if (!e2 || !t || e2.fromVisibleText && t.fromVisibleText && e2.visiblePath && t.visiblePath && e2.visiblePath !== t.visiblePath)
-      return { verdict: `unknown` };
-    let n = e2.quota + e2.usedQuota, r = t.quota + t.usedQuota - n, i = t.usedQuota - e2.usedQuota, a = t.quota - e2.quota, o;
-    return o = r > bgRecordsState.bi ? `rewarded` : i > bgRecordsState.bi ? `already-used` : `unchanged`, {
-      reward: r,
-      usageDelta: i,
-      balanceDelta: a,
-      verdict: o,
-      quotaAfter: t.quota,
-      ...t.symbol ? { balanceSymbol: t.symbol } : {}
-    };
   }
   async function Si(e2, t, n = false, r = null, i = null) {
     let a = { Accept: `application/json` };
@@ -3156,17 +3280,8 @@
       `最近一次成功余额读取于 ${r}，晚于本次任务开始时间，不在 ${bgRecordsState.Fi} 小时归因窗口的可用范围内`
     ) : t - n.at > 1296e5 ? Li(`最近一次成功余额读取于 ${r}，已超过 ${bgRecordsState.Fi} 小时归因窗口`) : Li(`最近一次成功余额读取于 ${r}，但该记录的额度数据不完整`);
   }
-  function ha(e2, t) {
-    let n = t.quota + t.usedQuota - (e2.quota + e2.usedQuota), r = t.usedQuota - e2.usedQuota;
-    return {
-      reward: n,
-      usageDelta: r,
-      balanceDelta: t.quota - e2.quota,
-      verdict: n > bgRecordsState.ma ? `rewarded` : r > bgRecordsState.ma ? `already-used` : `unchanged`,
-      source: `balance-diff`,
-      quotaAfter: t.quota,
-      ...t.symbol ? { balanceSymbol: t.symbol } : {}
-    };
+  function ha(before, after) {
+    return { ...compareBalances(before, after), source: `balance-diff` };
   }
   function ga(e2, t = bgPlatformState.formatLocalDate()) {
     let n = e2?.daily;
@@ -3209,10 +3324,6 @@
     }
     return null;
   }
-  function Rs(e2) {
-    let t = new Date(e2);
-    return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, `0`)}`;
-  }
   function zs(e2, t, n) {
     if (e2 !== 200 || bgCheckinState.Ps(t, n)) return null;
     let r = null;
@@ -3234,12 +3345,10 @@
       }
     return { enabled: i.enabled !== false, checkedInToday: a.checked_in_today === true, records: o };
   }
-  function Bs(e2, t) {
-    if (!e2 || !t) return null;
-    let n = new Set(e2.records.map((e3) => e3.date)), r = t.records.filter((e3) => !n.has(e3.date));
-    if (r.length === 0) return null;
-    let i = r.reduce((e3, t2) => e3 + t2.quotaAwarded, 0);
-    return i > 0 ? i : null;
+  function newDailyReward(before, after, today) {
+    if (!before || !after || before.records.some((record) => record.date === today)) return null;
+    const reward = after.records.find((record) => record.date === today)?.quotaAwarded;
+    return reward > 0 ? reward : null;
   }
   Object.assign(bgRecordsState, {
     Qr,
@@ -3259,7 +3368,7 @@
     _i,
     vi,
     yi,
-    xi,
+    xi: compareBalances,
     Si,
     Di,
     Oi,
@@ -3278,9 +3387,8 @@
     _a,
     Is,
     Ls,
-    Rs,
     zs,
-    Bs
+    newDailyReward
   });
   async function handleRecordsMessage(e2, i) {
     switch (e2.type) {
@@ -3300,7 +3408,7 @@
           }
           if (!await bgCheckinState.th(n))
             return { ok: false, error: `账号归属已变更，已拒绝写入旧站余额` };
-          if ((n.siteAccountCount ?? 0) > 1 && !n.identityConfirmed)
+          if ((n.unattended || n.siteAccountCount > 1) && !n.identityConfirmed)
             return { ok: false, error: `账号身份尚未确认，已拒绝写入余额快照` };
           if (e2.phase === `relogin-before`) {
             if ((n.effectiveCheckinMethod ?? n.site.checkin?.method) !== `relogin`)
@@ -3425,10 +3533,6 @@
       }
       case 117: {
         bgRecordsState.pa = `手动标记为已签到`;
-        break;
-      }
-      case 118: {
-        bgRecordsState.ma = 1e-9;
         break;
       }
       case 131: {
@@ -5500,6 +5604,8 @@
     );
   }
   function compareAccountIdentity(identity, username, expectedUserId, options = {}) {
+    if (identity?.identityPending || identity?.sessionRejected)
+      return { match: "unknown", detail: identity.identityPending || "网站尚未确认当前登录状态" };
     if (identity?.identityConflict)
       return { match: "unknown", detail: `身份证据冲突：${identity.identityConflict}` };
     if (!identity)
@@ -5509,58 +5615,89 @@
       };
     const origin = `读自${identitySourceLabel(identity.source)}`;
     const owner = identity.userId ? options.knownUsers?.[identity.userId] : void 0;
+    const nameOwner = !expectedUserId && findIdentityOwner(identity, options.knownIdentities);
+    const expected = options.expectedIdentity;
+    const hasSavedName = !!(expected?.username || expected?.email);
+    const comparable = ["username", "email"].filter((field) => expected?.[field] && identity[field]);
+    const differentField = comparable.find(
+      (field) => !identitiesEqual(identity[field], expected[field])
+    );
+    const match = findIdentityMatch(identity, username, options.expectedAliases, expected);
+    const decision = ["unknown", "confirmed", "mismatch"][checkinRules().account_match(
+      identity.source === "api" || identity.source === "visible",
+      !!(owner || nameOwner),
+      !!expectedUserId,
+      !!identity.userId,
+      String(identity.userId) === String(expectedUserId),
+      !!differentField,
+      !!match,
+      hasSavedName ? comparable.length > 0 : !!(identity.username || identity.email)
+    )];
     if (owner)
       return {
-        match: "mismatch",
+        match: decision,
         detail: `当前登录的是用户 ID ${identity.userId}（本站账号 ${owner}，${origin}），本次要签到的是 ${expectedUserId ?? username}`
       };
     if (expectedUserId) {
-      if (!identity.userId)
+      if (decision === "unknown")
         return {
-          match: "unknown",
-          detail: `本账号已绑定用户 ID ${expectedUserId}，当前页面尚未返回用户 ID（${origin}）`
+          match: decision,
+          detail: identity.userId ? "本地保存的用户 ID 相同，但尚未确认当前登录会话" : `本账号已绑定用户 ID ${expectedUserId}，当前页面尚未返回用户 ID（${origin}）`
         };
-      if (String(identity.userId) !== String(expectedUserId))
+      if (decision === "mismatch")
         return {
-          match: "mismatch",
+          match: decision,
           detail: `当前登录的是用户 ID ${identity.userId}（${origin}），本次要签到的是 ${expectedUserId}`
         };
-      if (identity.source === "storage")
-        return { match: "unknown", detail: "本地保存的用户 ID 相同，但尚未确认当前登录会话" };
       return {
-        match: "confirmed",
+        match: decision,
         detail: `用户 ID ${identity.userId} 一致（${origin}，账号备注不参与身份核验）`
       };
     }
-    if (identity.source === "storage")
-      return { match: "unknown", detail: "本地登录态只是身份提示，不能证明当前登录账号" };
-    const nameOwner = findIdentityOwner(identity, options.knownIdentities);
     if (nameOwner)
       return {
-        match: "mismatch",
+        match: decision,
         detail: `当前登录名已绑定给本站其他账号 ${nameOwner.label ?? nameOwner.username ?? nameOwner.email}`
       };
-    const match = findIdentityMatch(
-      identity,
-      username,
-      options.expectedAliases,
-      options.expectedIdentity
-    );
-    if (match)
+    if (decision === "confirmed")
       return {
-        match: "confirmed",
+        match: decision,
         detail: match.source === "stored" ? `账号 ${username} 已保存的站点身份 ${match.expected} 与当前身份一致（${origin}）` : match.source === "alias" ? `账号 ${username} 保存的身份别名 ${match.expected} 与当前身份 ${match.value} 一致（${origin}）` : `账号 ${username} 的完整登录标识一致（${origin}）`
       };
-    if ((options.expectedIdentity?.username || options.expectedIdentity?.email) && !["username", "email"].some((field) => options.expectedIdentity[field] && identity[field]))
+    if (decision === "unknown") {
+      if (identity.source === "storage")
+        return { match: decision, detail: "本地登录态只是身份提示，不能证明当前登录账号" };
       return {
-        match: "unknown",
-        detail: `本站已绑定登录标识 ${options.expectedIdentity.username ?? options.expectedIdentity.email}，当前尚未返回可核对的字段（${origin}）`
+        match: decision,
+        detail: hasSavedName ? `本站已绑定登录标识 ${expected.username ?? expected.email}，当前尚未返回可核对的字段（${origin}）` : `站点未返回可比对的登录名（${origin}，昵称不作为唯一身份）`
       };
-    const currentName = identity.username ?? identity.email;
-    return currentName ? {
-      match: "mismatch",
-      detail: `当前登录的是 ${currentName}（${origin}），本次要签到的是 ${options.expectedIdentity?.username ?? options.expectedIdentity?.email ?? username}`
-    } : { match: "unknown", detail: `站点未返回可比对的登录名（${origin}，昵称不作为唯一身份）` };
+    }
+    return {
+      match: decision,
+      detail: differentField ? `当前${differentField === "email" ? "邮箱" : "登录名"}与本站已绑定的账号不一致（${origin}）` : `当前登录的是 ${identity.username ?? identity.email}（${origin}），本次要签到的是 ${username}`
+    };
+  }
+  function identitySampleKey(identity) {
+    if (!["api", "visible"].includes(identity?.source) || identity.identityConflict || identity.identityPending || identity.sessionRejected)
+      return null;
+    if (identity.userId) return JSON.stringify([identity.source, "id", String(identity.userId)]);
+    if (!identity.username && !identity.email) return null;
+    return JSON.stringify([
+      identity.source,
+      "name",
+      identity.username?.trim().toLowerCase(),
+      identity.email?.trim().toLowerCase()
+    ]);
+  }
+  function stableIdentitySamples(first, second) {
+    if (!identitySampleKey(first) || !identitySampleKey(second)) return false;
+    return !!checkinRules().stable_identity(
+      first.source === second.source,
+      !!(first.userId || second.userId),
+      !!first.userId && !!second.userId && String(first.userId) === String(second.userId),
+      !first.username && !second.username || identitiesEqual(first.username, second.username),
+      !first.email && !second.email || identitiesEqual(first.email, second.email)
+    );
   }
 
   // src/modules/learning/lottery-learning.js
@@ -5873,8 +6010,8 @@
     return {
       step: r,
       total: n,
-      title: loginAsCheckinLearning ? `登录即签到：登录成功并确认账号后，点「结束学习」` : `${i} ${cd(e2.kind, e2.stage)}${a ? `，可以点「结束学习」了` : ``}`,
-      hint: checkinMethod === `relogin` ? `已登录时先退出，再用本账号登录。登录成功后打开个人资料页确认身份，再点「结束学习」。不用找签到按钮。` : loginAsCheckinLearning ? `手动登录后，打开个人资料页确认当前账号，再点「结束学习」。本站已设为「登录即签到」，不用找签到按钮。` : !t && e2.loginAsCheckinAvailable ? `${o}；${bgLearningState.od}` : o,
+      title: loginAsCheckinLearning ? `登录即签到：登录并确认账号后，先核对今天是否已签到，再点「结束学习」` : `${i} ${cd(e2.kind, e2.stage)}${a ? `，可以点「结束学习」了` : ``}`,
+      hint: checkinMethod === `relogin` ? `已登录时先退出，再用本账号登录。登录成功后打开个人资料页确认身份，再点「结束学习」。不用找签到按钮。` : loginAsCheckinLearning ? `手动登录后，打开个人资料页确认当前账号，先核对今天是否已签到，再点「结束学习」。本站已设为「登录即签到」，不用找签到按钮。` : !t && e2.loginAsCheckinAvailable ? `${o}；${bgLearningState.od}` : o,
       steps: s2,
       ...e2.logout && checkinMethod !== `relogin` ? { warning: bgLearningState.id } : {}
     };
@@ -6243,7 +6380,7 @@
         ...lotteryScopes.length ? lotteryCompletedWords : [],
         ...f?.kind === `success` ? f.words : []
       ])
-    ] : f?.kind === `success` ? f.words : bgCheckinState.Cs.filter((word) => word !== `已生效`), m = u ? [
+    ] : f?.kind === `success` ? f.words : [...bgCheckinState.Cs], m = u ? [
       .../* @__PURE__ */ new Set([
         ...bgCheckinState.Es,
         ...lotteryAlreadyWords,
@@ -6293,9 +6430,9 @@
     }
     let u = [], lotteryPageOnly = t.some((event) => isLotteryPagePath(Hu(event))) && !t.some(isLearnedLotteryAction) && $u(t, n).checkin === `none`, lotteryNotice = `只打开了抽奖页面，还没有录到实际抽奖。请在原页面点击礼盒或抽奖按钮，等开奖结果出现后，再点「结束学习」。本次学习还在继续，不需要重新开始`;
     return n === `login` ? a || u.push(`还没有录到完整的登录动作；请手动完成登录后再结束学习`) : !a && !l ? u.push(
-      lotteryPageOnly ? lotteryNotice : c ? `这次演示还没有录到任何登录或签到动作。若本站是「登录即签到」（登录成功后自动完成、页面上没有签到按钮），在账号行点「登录即签到」即可保存完整流程；否则请继续在原页面演示：完成一遍登录并点到签到按钮，再点「结束学习」；本次学习还在继续，不需要重新开始` : `这次演示还没有录到任何登录或签到动作。请先在打开的站点页面里完成一遍登录、并点到签到按钮，再点「结束学习」；本次学习还在继续，不需要重新开始`
+      lotteryPageOnly ? lotteryNotice : c ? `这次演示还没有录到任何登录或签到动作。若本站是「登录即签到」（先核对今天是否已签到，本轮登录后以签到成功提示或总额度增加为成功依据，页面上没有签到按钮），在账号行点「登录即签到」即可保存完整流程；否则请继续在原页面演示：完成一遍登录并点到签到按钮，再点「结束学习」；本次学习还在继续，不需要重新开始` : `这次演示还没有录到任何登录或签到动作。请先在打开的站点页面里完成一遍登录、并点到签到按钮，再点「结束学习」；本次学习还在继续，不需要重新开始`
     ) : a ? l || u.push(
-      lotteryPageOnly ? lotteryNotice : c ? `没有录到签到动作：若本站是「登录即签到」（登录成功后自动完成、页面上没有签到按钮），在账号行点「登录即签到」即可保存完整流程；否则请在签到按钮可点时重新演示一次` : `没有录到登录之后的签到动作，这次只保存登录配置；请在按钮可点时重新演示一次签到`
+      lotteryPageOnly ? lotteryNotice : c ? `没有录到签到动作：若本站是「登录即签到」（先核对今天是否已签到，本轮登录后以签到成功提示或总额度增加为成功依据，页面上没有签到按钮），在账号行点「登录即签到」即可保存完整流程；否则请在签到按钮可点时重新演示一次` : `没有录到登录之后的签到动作，这次只保存登录配置；请在按钮可点时重新演示一次签到`
     ) : u.push(`没有录到完整的登录动作（账号/密码字段或第三方登录入口），这次只保存签到流程`), o && !s2 && u.push(
       `这次演示还不满足「登录即签到」的保存条件（需要先登录成功进入站内页面，且没有点到签到按钮），已按普通签到流程处理`
     ), { login: a, checkin: l, eventCount: i, notices: u };
@@ -6801,7 +6938,7 @@
     return {
       verdict: r,
       lines: e2,
-      summary: r === `complete` ? n.loginAsCheckin ? `已按「登录即签到」学会，可以放心使用` : t === `login` ? `登录配置已学会，可以放心使用` : `登录配置与签到流程都已学会` : r === `partial` ? `已学会的内容可用，但有需要留意的地方` : `这次演示还不够，先别指望它自动签到`,
+      summary: r === `complete` ? n.loginAsCheckin ? `已按「登录即签到」学会：运行时先核对今天是否已签到，以签到成功提示或总额度增加记录成功` : t === `login` ? `登录配置已学会，可以放心使用` : `登录配置与签到流程都已学会` : r === `partial` ? `已学会的内容可用，但有需要留意的地方` : `这次演示还不够，先别指望它自动签到`,
       warnings: e2.filter((e3) => e3.status !== `ok`).map((e3) => e3.text.replace(bgLearningState.dp, ``))
     };
   }
@@ -7702,7 +7839,7 @@
         break;
       }
       case 241: {
-        bgLearningState.od = `若本站是「登录即签到」（登录成功后自动完成、页面上没有签到按钮），回扩展里点「登录即签到」即可保存完整流程`;
+        bgLearningState.od = `若本站是「登录即签到」（先核对今天是否已签到，本轮登录后以签到成功提示或总额度增加为成功依据，页面上没有签到按钮），回扩展里点「登录即签到」即可保存完整流程`;
         break;
       }
       case 242: {
@@ -7831,11 +7968,11 @@
         break;
       }
       case 277: {
-        bgLearningState.xf = `这次演示登录成功了，但没有录到签到动作。若本站登录成功就算签到（页面上没有签到按钮），请点账号行的「登录即签到（没有签到按钮）」保存；若本站有签到按钮，请在原页面点一次签到后再点「结束学习」。本次学习还在继续；确认只保存登录配置的话，再点一次「结束学习」`;
+        bgLearningState.xf = `这次演示登录成功了，但没有录到签到动作。若本站没有签到按钮，请点账号行的「登录即签到（没有签到按钮）」保存；实际运行时先核对今天是否已签到，并以本轮登录后的签到成功提示或总额度增加作为成功依据。若本站有签到按钮，请在原页面点一次签到后再点「结束学习」。本次学习还在继续；确认只保存登录配置的话，再点一次「结束学习」`;
         break;
       }
       case 278: {
-        bgLearningState.Cf = `这次演示没有录到签到动作（没有点到签到/领取按钮），保存后自动签到会回放刚才的点击，可能并不会签到。若本站登录成功就算签到：请先放弃本次学习，在站点上退出登录后重新开始学习并完成一次登录；若刚才点的就是签到按钮（文案比较特别），再点一次「结束学习」即按回放流程保存`;
+        bgLearningState.Cf = `这次演示没有录到签到动作（没有点到签到/领取按钮），保存后自动签到会回放刚才的点击，可能并不会签到。若本站没有签到按钮：请先放弃本次学习，在站点上退出登录后重新开始学习并完成一次登录，再核对今天的签到状态；运行时只有出现签到成功提示或总额度增加才记录成功。若刚才点的就是签到按钮（文案比较特别），再点一次「结束学习」即按回放流程保存`;
         break;
       }
       case 279: {
@@ -7896,7 +8033,7 @@
         break;
       }
       case 291: {
-        bgLearningState.Sp = `✅ 已按「登录即签到」学会：本站登录成功后即算签到，不需要点签到按钮`;
+        bgLearningState.Sp = `✅ 已按「登录即签到」学会：先核对今天是否已签到，本轮登录后出现签到成功提示或总额度增加才记录成功，不需要点签到按钮`;
         break;
       }
       case 292: {
@@ -7908,15 +8045,15 @@
         break;
       }
       case 294: {
-        bgLearningState.Tp = `⚠️ 已按「登录即签到」保存：本次没录到登录动作（可能打开时已登录）；运行时若已登录，无法证明本轮登录拿到奖励，会停在「需处理」而不记成功；要每轮强制退出重登，请把本站签到方式改成「退出再登录」`;
+        bgLearningState.Tp = `⚠️ 已按「登录即签到」保存：本次没录到登录动作（可能打开时已登录）；运行时若已登录，无法证明本轮登录拿到奖励，本次不记成功，队列继续处理下一个账号；要每轮强制退出重登，请把本站签到方式改成「退出再登录」`;
         break;
       }
       case 295: {
-        bgLearningState.Op = `ℹ️ 若本站是「登录即签到」（登录成功后自动完成、页面上没有签到按钮）：开始学习并完成登录后，在账号行点「登录即签到」即可保存完整流程`;
+        bgLearningState.Op = `ℹ️ 若本站是「登录即签到」（先核对今天是否已签到，本轮登录后以签到成功提示或总额度增加为成功依据，页面上没有签到按钮）：开始学习并完成登录后，在账号行点「登录即签到」即可保存完整流程`;
         break;
       }
       case 296: {
-        bgLearningState.kp = `✅ 本站签到方式为「登录即签到」：登录成功即算完成，页面上没有签到按钮属于正常情况`;
+        bgLearningState.kp = `✅ 本站签到方式为「登录即签到」：先核对今天是否已签到，本轮登录后出现签到成功提示或总额度增加才记录成功；页面上没有签到按钮属于正常情况`;
         break;
       }
       case 303: {
@@ -8437,6 +8574,9 @@
   function wi(e2, t = bgPlatformState.formatLocalDate()) {
     return `${e2}:${t}`;
   }
+  function checkinDay(startedAt = Date.now()) {
+    return bgPlatformState.formatLocalDate(new Date(startedAt));
+  }
   function Ki(e2) {
     if (!e2 || typeof e2 != `object`) return { ...bgCheckinState.Wi };
     let t = e2, n = t.time !== void 0, r = typeof t.time == `string` && bgCheckinState.Gi.test(t.time), i = t.weekdays !== void 0, a = t.accountIds !== void 0, o = Array.isArray(t.accountIds) && t.accountIds.every((e3) => typeof e3 == `string` && e3.length > 0), s2 = Array.isArray(t.weekdays) ? [...new Set(t.weekdays.filter((e3) => Number.isInteger(e3) && e3 >= 0 && e3 <= 6))].sort(
@@ -8475,14 +8615,6 @@
     }
     return null;
   }
-  function Zi(e2, t, n = /* @__PURE__ */ new Date()) {
-    let r = Ki(e2);
-    if (!r.enabled || !Number.isFinite(t)) return false;
-    let i = new Date(t);
-    if (Number.isNaN(i.getTime())) return false;
-    let [a = 0, o = 0] = r.time.split(`:`).map(Number);
-    return i.getFullYear() === n.getFullYear() && i.getMonth() === n.getMonth() && i.getDate() === n.getDate() && i.getHours() === a && i.getMinutes() === o && r.weekdays.includes(i.getDay());
-  }
   function Qi(e2, t) {
     return `${e2.getFullYear()}-${String(e2.getMonth() + 1).padStart(2, `0`)}-${String(e2.getDate()).padStart(2, `0`)}@${t}`;
   }
@@ -8519,8 +8651,23 @@
     async function o() {
       return bgPlatformState.n.get(bgCheckinState.bo, bgCheckinState.xo());
     }
-    async function s2(e3) {
-      await bgPlatformState.n.set(bgCheckinState.bo, e3);
+    async function s2(queue) {
+      const run = queue.scheduledRun;
+      if (run) {
+        const remaining = new Set(queue.pendingAccountIds);
+        const active = queue.active?.accountId;
+        if (active && !remaining.has(active) && run.pendingAccountIds.includes(active)) {
+          run.activeAccountId = active;
+          run.startedAt = queue.active.startedAt;
+        } else if (active !== run.activeAccountId) {
+          delete run.activeAccountId;
+          delete run.startedAt;
+        }
+        run.pendingAccountIds = run.pendingAccountIds.filter((accountId) => remaining.has(accountId));
+        await bgPlatformState.t.set(bgCheckinState.Vp, run);
+        if (!run.activeAccountId && !run.pendingAccountIds.length) delete queue.scheduledRun;
+      }
+      await bgPlatformState.n.set(bgCheckinState.bo, queue);
     }
     function c() {
       return i = true, r ||= (async () => {
@@ -8531,41 +8678,46 @@
     }
     async function l() {
       for (; ; ) {
-        let t2 = await a(async () => {
+        const active = await a(async () => {
           let e3 = await o();
           if (e3.active || e3.pendingAccountIds.length === 0) return null;
           let t3 = e3.pendingAccountIds.shift();
-          return e3.active = { accountId: t3, tabId: 0, startedAt: Date.now(), launching: true }, await s2(e3), t3;
+          return e3.active = { accountId: t3, tabId: 0, startedAt: Date.now(), launching: true }, await s2(e3), e3.active;
         });
-        if (!t2) return;
+        if (!active) return;
+        const { accountId: t2, startedAt } = active;
         let n = await e2.launch(
           t2,
           (e3) => a(async () => {
             let n2 = await o();
             if (n2.active?.accountId !== t2) throw Error(`签到任务已被取消`);
-            n2.active = { accountId: t2, tabId: e3, startedAt: Date.now() }, await s2(n2);
-          })
+            n2.active = { accountId: t2, tabId: e3, startedAt }, await s2(n2);
+          }),
+          startedAt
         ).catch((e3) => ({ ok: false, error: e3 instanceof Error ? e3.message : String(e3) }));
         if (n.ok && n.completedResult) {
           let r2 = n.completedResult, i2 = await a(async () => {
             let n2 = await o();
             if (n2.active?.accountId !== t2) return { kind: `stolen` };
-            delete n2.active, await s2(n2);
             try {
-              return await e2.complete?.(t2, r2), { kind: `done` };
+              return await e2.complete(r2, startedAt), { kind: `done` };
             } catch (e3) {
               return { kind: `failed`, message: e3 instanceof Error ? e3.message : String(e3) };
+            } finally {
+              delete n2.active;
+              await s2(n2);
             }
           });
           if (i2.kind === `stolen`) return;
-          i2.kind === `failed` && (await e2.fail(t2, `签到结果落库失败：${i2.message}`), e2.changed());
+          if (i2.kind === `failed`) await e2.fail(t2, `签到结果落库失败：${i2.message}`, startedAt);
+          e2.changed();
         } else {
           if (n.ok && n.tabId != null) {
             if (!await a(async () => {
               let e3 = await o();
-              return e3.active?.accountId === t2 && (e3.active = { accountId: t2, tabId: n.tabId, startedAt: Date.now() }, await s2(e3), true);
+              return e3.active?.accountId === t2 && (e3.active = { accountId: t2, tabId: n.tabId, startedAt }, await s2(e3), true);
             })) {
-              await e2.abandon({ accountId: t2, tabId: n.tabId, startedAt: Date.now() });
+              await e2.abandon({ accountId: t2, tabId: n.tabId, startedAt });
               return;
             }
             e2.changed();
@@ -8575,19 +8727,29 @@
             let e3 = await o();
             return e3.active?.accountId === t2 && (delete e3.active, await s2(e3), true);
           }))
-            await e2.fail(t2, n.error || `无法启动签到任务`), e2.changed();
+            await e2.fail(t2, n.error || `无法启动签到任务`, startedAt), e2.changed();
           else return;
         }
       }
     }
     return {
-      async enqueue(t2) {
+      async enqueue(t2, scheduledRun) {
         let n = await a(async () => {
           let e3 = await o(), n2 = new Set(e3.pendingAccountIds);
-          e3.active && n2.add(e3.active.accountId);
-          let r2 = 0;
-          for (let i2 of t2) i2 && !n2.has(i2) && (n2.add(i2), e3.pendingAccountIds.push(i2), r2 += 1);
-          return await s2(e3), { queued: r2, skipped: t2.length - r2 };
+          const previousDay = scheduledRun && e3.active && checkinDay(e3.active.startedAt) !== checkinDay();
+          if (e3.active && !previousDay) n2.add(e3.active.accountId);
+          const added = [...new Set(t2)].filter((accountId) => accountId && !n2.has(accountId));
+          e3.pendingAccountIds.push(...added);
+          if (scheduledRun) {
+            const previous = e3.scheduledRun;
+            e3.scheduledRun = { ...scheduledRun, pendingAccountIds: added };
+            if (previousDay && previous?.activeAccountId) {
+              e3.scheduledRun.activeAccountId = previous.activeAccountId;
+              e3.scheduledRun.startedAt = previous.startedAt;
+            }
+          }
+          await s2(e3);
+          return { queued: added.length, skipped: t2.length - added.length };
         });
         return e2.changed(), c(), n;
       },
@@ -8611,6 +8773,7 @@
       },
       async recover() {
         let t2 = await o();
+        if (!t2.active && !t2.pendingAccountIds.length) await recordInterruptedSchedule();
         if (t2.active && !Co(t2.active) && !await e2.isAlive(t2.active)) {
           let n = t2.active;
           await e2.abandon(n);
@@ -8622,14 +8785,14 @@
           await a(async () => {
             let e3 = await o();
             e3.active?.accountId === n.accountId && delete e3.active, await s2(e3);
-          }), await e2.fail(n.accountId, `浏览器后台重启，原签到页面已失效`);
+          }), await e2.fail(n.accountId, `浏览器后台重启，原签到页面已失效`, n.startedAt);
         }
         e2.changed(), await c();
       },
       async rebindActiveTab(t2, n) {
         return a(async () => {
           let r2 = await o();
-          return !r2.active || r2.active.tabId !== t2 ? false : (r2.active = { ...r2.active, tabId: n, startedAt: Date.now() }, await s2(r2), e2.changed(), true);
+          return !r2.active || r2.active.tabId !== t2 ? false : (r2.active = { ...r2.active, tabId: n }, await s2(r2), e2.changed(), true);
         });
       },
       async active() {
@@ -8795,33 +8958,8 @@
       explicit: false
     } : null;
   }
-  function Ms(e2) {
-    return typeof e2 == `object` && e2 && !Array.isArray(e2) ? e2 : null;
-  }
-  function Ns(e2) {
-    let t = Ms(e2.data), n = e2.message ?? e2.msg ?? t?.message ?? t?.msg;
-    return typeof n == `string` ? n : ``;
-  }
-  function Ps(e2, t) {
-    let n = e2.toLowerCase(), r = t.trimStart().slice(0, 512).toLowerCase();
-    return n.includes(`text/html`) || n.includes(`application/xhtml+xml`) || /^<!doctype\s+html\b/.test(r) || /^<html\b/.test(r) || /<(?:head|body|form)\b/.test(r);
-  }
-  function Fs(e2, t, n, r) {
-    if (e2 === 401 || e2 === 403)
-      return { verdict: `auth-expired`, message: `登录态无效（HTTP ${e2}）` };
-    if (e2 === 404 || e2 === 405)
-      return { verdict: `unsupported`, message: `站点没有这个签到接口（HTTP ${e2}）` };
-    if (Ps(t, n)) return { verdict: `unsupported`, message: `接口返回 HTML 页面而非 JSON` };
-    let i = null;
-    try {
-      i = Ms(JSON.parse(n));
-    } catch {
-      i = null;
-    }
-    if (!i)
-      return e2 >= 400 ? { verdict: `unsupported`, message: `接口返回 HTTP ${e2}` } : bgRecordsState.Is(n, r.already) ? { verdict: `claims-already`, message: `接口提示今日已签到` } : bgRecordsState.Is(n, r.success) ? { verdict: `claims-success`, message: `接口返回签到成功` } : { verdict: `unreadable`, message: `响应不是 JSON 且无可识别文案` };
-    let a = Ms(i.data), o = Ns(i);
-    return e2 >= 400 || i.success === false || a?.success === false ? bgRecordsState.Is(o, r.already) ? { verdict: `claims-already`, message: o || `接口提示今日已签到` } : { verdict: `claims-failure`, message: o || `接口返回失败（HTTP ${e2}）` } : i.already === true || a?.already === true ? { verdict: `claims-already`, message: o || `接口提示今日已签到` } : bgRecordsState.Is(o, r.already) ? { verdict: `claims-already`, message: o } : i.success === true || a?.success === true || i.code === 0 || i.ret === 1 ? { verdict: `claims-success`, message: o || `接口返回成功标志` } : bgRecordsState.Is(o, r.success) ? { verdict: `claims-success`, message: o } : { verdict: `unreadable`, message: o || `响应缺少可识别的成功或已签到标志` };
+  function Fs(status, contentType, body, words) {
+    return readCheckinResponse(status, contentType, body, words, bgRecordsState.Is);
   }
   function Ws(e2) {
     return e2 === `confirmed` || e2 === `already`;
@@ -8924,143 +9062,170 @@
       already: e2.checkin?.alreadyText?.length ? e2.checkin.alreadyText : bgCheckinState.ws
     };
   }
-  async function nc(e2, t, n = bgCheckinState.qs) {
-    let r = [];
-    if (bgSitesState.oe(t))
-      return {
-        verdict: `inconclusive`,
-        message: `本站已保存签到流程，完成登录后由浏览器回放，不使用接口签到替代`,
-        steps: r
-      };
-    if (bgSitesState.se(t))
-      return {
-        verdict: `inconclusive`,
-        message: `本站已学会「登录即签到」，由浏览器完成登录后确认，不使用接口签到替代`,
-        steps: r
-      };
-    let i = n.now() + bgCheckinState.Hs, a = bgSitesState.fr(t).family, o = js(a, t.checkin?.apiUrl, t.checkin?.apiMethod);
-    if (!o)
-      return {
-        verdict: `unsupported`,
-        message: `站点类型未知且未配置签到接口地址，无法直连`,
-        steps: r
-      };
-    if (!o.checkin.some((e3) => Qs(t, e3)))
-      return { verdict: `unsupported`, message: `站点没有可安全访问的同源签到接口`, steps: r };
-    let s2 = Js(e2, t, o.auth);
-    if (s2.__missingBearer)
-      return delete s2.__missingBearer, {
-        verdict: `auth-expired`,
-        message: `该站点需要 Bearer 令牌，但账号还没有抓取过登录态`,
-        steps: r
-      };
-    if (Ys(e2, n.now()))
-      return { verdict: `auth-expired`, message: `抓取的访问令牌已过期，需要重新登录`, steps: r };
-    r.push(`尝试 API 直连签到（${o.explicit ? `站点配置的接口` : `${a} 家族默认接口`}）`);
-    let c = bgRecordsState.Rs(n.now()), l = o.checkin[0], u = !!l && $s(a, t, o, l), d = u && l ? await ec(n, t, l, s2, c) : null;
-    if (d) {
-      if (r.push(`已读到站点签到台账（本月 ${d.records.length} 条记录）`), !d.enabled)
-        return { verdict: `unsupported`, message: `站点已关闭签到功能`, steps: r };
-      if (d.checkedInToday) {
-        r.push(`台账显示今日已签到，无需再发签到请求`);
-        let e3 = await Zs(n, t, o.balance, s2);
-        return e3 && r.push(`已采集当前额度`), {
-          verdict: `already`,
-          message: `站点台账显示今日已签到`,
-          steps: r,
-          ...e3 ? { balance: e3 } : {}
-        };
+  async function readDirectCheckinIdentity(site, client, headers) {
+    const source = pt(site);
+    const endpoint = source?.endpoint && Qs(site, source.endpoint);
+    if (!endpoint) return null;
+    const response = await Xs(client, endpoint, { method: `GET`, headers, cache: `no-store` }, 4e3);
+    if (response?.status !== 200) return null;
+    let payload;
+    try {
+      payload = JSON.parse(response.body);
+    } catch {
+      return null;
+    }
+    const identity = parseIdentityResponse(payload, source.responseFields);
+    return identity && { ...identity, source: `api` };
+  }
+  async function runDirectCheckin(account, site, client = bgCheckinState.qs, startedAt = client.now()) {
+    const steps = [];
+    const result = (verdict, message) => ({ verdict, message, steps });
+    if (bgSitesState.oe(site))
+      return result(`inconclusive`, `本站已保存签到流程，完成登录后由浏览器回放，不使用接口签到替代`);
+    if (bgSitesState.se(site))
+      return result(
+        `inconclusive`,
+        `本站已学会「登录即签到」，由浏览器完成登录后确认，不使用接口签到替代`
+      );
+    const deadline = startedAt + bgCheckinState.Hs;
+    const family = bgSitesState.fr(site).family;
+    const adapter = js(family, site.checkin?.apiUrl, site.checkin?.apiMethod);
+    if (!adapter) return result(`unsupported`, `站点类型未知且未配置签到接口地址，无法直连`);
+    const endpoints = adapter.checkin.map((path) => Qs(site, path)).filter(Boolean);
+    if (!endpoints.length) return result(`unsupported`, `站点没有可安全访问的同源签到接口`);
+    const headers = Js(account, site, adapter.auth);
+    if (headers.__missingBearer)
+      return result(`auth-expired`, `该站点需要 Bearer 令牌，但账号还没有抓取过登录态`);
+    if (Ys(account, client.now()))
+      return result(`auth-expired`, `抓取的访问令牌已过期，需要重新登录`);
+    const identityPending = result(`inconclusive`, `后台未能连续确认目标账号，交由网页核对身份`);
+    if (!account.identity?.userId) return identityPending;
+    const initialIdentity = await readDirectCheckinIdentity(site, client, headers);
+    if (compareAccountIdentity(initialIdentity, account.username, account.identity.userId).match !== `confirmed`)
+      return identityPending;
+    const sameAccount = async () => stableIdentitySamples(initialIdentity, await readDirectCheckinIdentity(site, client, headers));
+    const readBalance = () => Zs(client, site, adapter.balance, headers);
+    const today = checkinDay(startedAt);
+    const ledgerEndpoint = endpoints[0];
+    const readLedger = () => ec(client, site, ledgerEndpoint, headers, today.slice(0, 7));
+    steps.push(
+      `尝试 API 直连签到（${adapter.explicit ? `站点配置的接口` : `${family} 家族默认接口`}）`
+    );
+    const ledgerBefore = $s(family, site, adapter, ledgerEndpoint) ? await readLedger() : null;
+    if (ledgerBefore) {
+      steps.push(`已读到站点签到台账（本月 ${ledgerBefore.records.length} 条记录）`);
+      if (!ledgerBefore.enabled) return result(`unsupported`, `站点已关闭签到功能`);
+      if (ledgerBefore.checkedInToday) {
+        const balance = await readBalance();
+        if (!await sameAccount()) return identityPending;
+        steps.push(`台账显示今日已签到，无需再发签到请求`);
+        if (balance) steps.push(`已采集当前额度`);
+        return { ...result(`already`, `站点台账显示今日已签到`), ...balance ? { balance } : {} };
       }
     }
-    let f = await Zs(n, t, o.balance, s2);
-    if (f ? r.push(`已采集签到前额度快照`) : r.push(`读不到签到前额度，本次无法用守恒差分确认结果`), !d && !f)
-      return r.push(`缺少可用的只读验证通道，已在发送签到请求前停止直连`), { verdict: `inconclusive`, message: `直连缺少可用的只读验证通道，改用浏览器签到`, steps: r };
-    let p = { ...s2 }, m = t.checkin?.apiBody;
-    m && o.method !== `GET` && (p[`Content-Type`] = `application/json`);
-    let h = null;
-    for (let a2 of o.checkin) {
-      if (n.now() > i)
-        return { verdict: `error`, message: `直连超出时间预算，改用浏览器签到`, steps: r };
-      let g = Qs(t, a2);
-      if (!g) {
-        r.push(`跳过非本站签到地址 ${a2}`);
+    const balanceBefore = await readBalance();
+    steps.push(
+      balanceBefore ? `已采集签到前额度快照` : `读不到签到前额度，本次无法用额度变化确认结果`
+    );
+    if (!ledgerBefore && !balanceBefore) {
+      steps.push(`无法读取签到记录或额度，未发送签到请求`);
+      return result(`inconclusive`, `直连缺少可用的只读验证通道，改用浏览器签到`);
+    }
+    const body = adapter.method === `GET` ? void 0 : site.checkin?.apiBody ?? void 0;
+    const requestHeaders = checkinRequestHeaders(adapter.method, body, headers);
+    let unsupportedMessage;
+    for (const endpoint of endpoints) {
+      if (client.now() > deadline) return result(`error`, `直连超出时间预算，改用浏览器签到`);
+      if (!await sameAccount()) return identityPending;
+      const reply = await Xs(client, endpoint, {
+        method: adapter.method,
+        headers: requestHeaders,
+        body
+      });
+      const response = reply ? Fs(reply.status, reply.contentType, reply.body, tc(site)) : { verdict: `unreadable`, message: `签到请求发出后未收到响应` };
+      steps.push(reply ? `签到接口返回 HTTP ${reply.status}：${response.message}` : response.message);
+      if (response.verdict === `auth-expired`) return result(`auth-expired`, response.message);
+      if (response.verdict === `claims-failure`) return result(`inconclusive`, response.message);
+      if (response.verdict === `unsupported`) {
+        unsupportedMessage = response.message;
         continue;
       }
-      let _ = await Xs(n, g, {
-        method: o.method,
-        headers: p,
-        body: o.method === `GET` ? void 0 : m ?? void 0
+      await client.sleep(bgCheckinState.Us);
+      const ledgerAfter = ledgerBefore && endpoint === ledgerEndpoint ? await readLedger() : null;
+      const balanceAfter = await readBalance();
+      return resolveDirectCheckin({
+        sameAccount: await sameAccount(),
+        ledgerReward: bgRecordsState.newDailyReward(ledgerBefore, ledgerAfter, today),
+        checkedToday: ledgerAfter?.checkedInToday === true,
+        balanceBefore,
+        balanceAfter,
+        response,
+        steps
       });
-      if (!_)
-        return r.push(`签到接口请求失败或超时`), r.push(`写请求可能已到达站点，为避免重复签到不再自动重试`), {
-          verdict: `write-unverified`,
-          message: `签到请求已发出但未收到可验证响应；为避免重复签到，未再自动重试`,
-          steps: r
-        };
-      let v = Fs(_.status, _.contentType, _.body, tc(t));
-      if (h = v, r.push(`签到接口返回 HTTP ${_.status}：${v.message}`), v.verdict === `auth-expired`)
-        return { verdict: `auth-expired`, message: v.message, steps: r };
-      if (v.verdict !== `unsupported`)
-        return v.verdict === `claims-failure` ? { verdict: `inconclusive`, message: v.message, steps: r } : rc(n, e2, t, o, s2, f, d, u && d && a2 === l ? () => ec(n, t, l, s2, c) : null, v, r);
     }
-    return { verdict: `unsupported`, message: h?.message ?? `站点没有可用的签到接口`, steps: r };
+    return result(`unsupported`, unsupportedMessage);
   }
-  async function rc(e2, t, n, r, i, a, o, s2, c, l) {
-    await e2.sleep(bgCheckinState.Us);
-    let u = s2 ? await s2() : null, d = bgRecordsState.Bs(o, u);
-    d != null && l.push(`签到台账已记入本次奖励`);
-    let f = await Zs(e2, n, r.balance, i);
-    f ? l.push(`已采集签到后额度快照`) : l.push(`读不到签到后额度快照`);
-    let p = (e3) => f ? { ...e3, balance: f } : e3;
-    if (d != null) {
-      let e3 = {
-        ...bgRecordsState.xi(a ?? void 0, f ?? void 0),
-        reward: d,
-        verdict: `rewarded`,
-        ...f ? { quotaAfter: f.quota } : {},
-        ...f?.symbol ? { balanceSymbol: f.symbol } : {}
-      };
-      return p({ verdict: `confirmed`, message: c.message, steps: l, metrics: e3 });
-    }
-    if (c.verdict === `claims-already`) {
-      if (a && f) {
-        let e3 = bgRecordsState.xi(a, f);
-        return l.push(`额度差分：${e3.verdict}`), p({
-          verdict: e3.verdict === `rewarded` ? `confirmed` : `already`,
-          message: c.message,
-          steps: l,
-          metrics: e3
-        });
-      }
-      return p({ verdict: `already`, message: c.message, steps: l });
-    }
-    if (u?.checkedInToday && !o?.checkedInToday) {
-      l.push(`台账已从未签到翻为已签到`);
-      let e3 = a && f ? bgRecordsState.xi(a, f) : null, t2 = e3?.verdict === `rewarded` ? e3 : f ? {
-        verdict: `unknown`,
-        quotaAfter: f.quota,
-        ...f.symbol ? { balanceSymbol: f.symbol } : {}
-      } : null;
-      return p({
-        verdict: `confirmed`,
-        message: c.message,
-        steps: l,
-        ...t2 ? { metrics: t2 } : {}
-      });
-    }
-    if (!a || !f)
-      return l.push(`写请求已发出但验证证据不完整，为避免重复签到不再自动重试`), p({
+  function resolveDirectCheckin({
+    sameAccount,
+    ledgerReward,
+    checkedToday,
+    balanceBefore,
+    balanceAfter,
+    response,
+    steps
+  }) {
+    const balanceChange = bgRecordsState.xi(balanceBefore, balanceAfter);
+    const outcome = directCheckinOutcome({
+      sameAccount,
+      ledgerReward,
+      checkedToday,
+      balanceChange,
+      response
+    });
+    if (outcome === `identity-unverified`)
+      return {
         verdict: `write-unverified`,
-        message: `接口声称成功但无法取得完整额度差分；为避免重复签到，未再自动重试`,
-        steps: l
-      });
-    let m = bgRecordsState.xi(a, f);
-    return l.push(`额度差分：${m.verdict}`), m.verdict === `rewarded` ? p({ verdict: `confirmed`, message: c.message, steps: l, metrics: m }) : (l.push(`写请求已发出但额度未增加，为避免重复签到不再自动重试`), p({
-      verdict: `write-unverified`,
-      message: `接口声称成功但额度未增加；为避免重复签到，未再自动重试`,
-      steps: l,
-      metrics: m
-    }));
+        message: `提交后未能核对原账号身份，未保存奖励和余额，扩展未重复提交`,
+        steps
+      };
+    steps.push(balanceAfter ? `已采集签到后额度快照` : `读不到签到后额度快照`);
+    const result = (verdict, message, metrics) => ({
+      verdict,
+      message,
+      steps,
+      ...balanceAfter ? { balance: balanceAfter } : {},
+      ...metrics ? { metrics } : {}
+    });
+    const currentBalance = balanceAfter ? {
+      verdict: `unknown`,
+      quotaAfter: balanceAfter.quota,
+      ...balanceAfter.symbol ? { balanceSymbol: balanceAfter.symbol } : {}
+    } : void 0;
+    const comparable = balanceBefore && balanceAfter ? balanceChange : void 0;
+    switch (outcome) {
+      case `ledger-reward`:
+        steps.push(`签到台账已记入本次奖励`);
+        return result(`confirmed`, `站点已记录今日签到奖励`, {
+          ...currentBalance,
+          ...balanceChange,
+          reward: ledgerReward,
+          verdict: `rewarded`
+        });
+      case `balance-reward`:
+        steps.push(`签到后总额度增加`);
+        return result(`confirmed`, `总额度增加，签到奖励已到账`, balanceChange);
+      case `already`:
+        return result(`already`, response.message, comparable);
+      case `checked-today`:
+        steps.push(`台账已从未签到改为已签到`);
+        return result(`confirmed`, `站点记录显示今日已签到`, currentBalance);
+      case `unverified`: {
+        const submission = response.verdict === `unreadable` ? response.message : `签到接口返回成功`;
+        const reason = comparable ? `未读到额度增加` : `无法核对签到前后的额度`;
+        steps.push(`签到请求已发出，${reason}，扩展未重复提交`);
+        return result(`write-unverified`, `${submission}，${reason}，扩展未重复提交`, comparable);
+      }
+    }
   }
   async function Pp(e2, t = bgPlatformState.Np) {
     if (!Number.isFinite(e2) || e2 <= 0) return `gone`;
@@ -9208,7 +9373,7 @@
         ), r = e4.map((e5) => e5.tabId).filter((e5) => e5 > 0), i = [.../* @__PURE__ */ new Set([...t ? [t.tabId] : [], ...n, ...r])];
         await bgProxiesState.W.recover(i);
       }
-      await gm(), await bm();
+      await gm(), await runScheduleInOrder(runDueCheckin);
     };
     return bgEntryState.Qp = bgEntryState.Qp.then(e2, e2).catch((e3) => {
       console.error(`[后台恢复] 失败`, e3);
@@ -9233,79 +9398,113 @@
     let e2 = Xi(Ki(await bgPlatformState.t.get(bgPlatformState.r.schedule, bgCheckinState.Wi)));
     e2 ? await chrome.alarms.create(bgCheckinState.zp, { when: e2.getTime() }) : await chrome.alarms.clear(bgCheckinState.zp).catch(() => false);
   }
-  function vm(e2) {
-    let t = bgPlatformState.tm.then(
-      () => ym(e2),
-      () => ym(e2)
-    );
-    return bgPlatformState.tm = t.then(
+  var pendingScheduledCheckin = null;
+  function runScheduleInOrder(run) {
+    const result = bgPlatformState.tm.then(run, run);
+    bgPlatformState.tm = result.then(
       () => void 0,
       () => void 0
-    ), t;
+    );
+    return result;
   }
-  async function ym(e2) {
+  async function handleScheduleAlarm() {
+    await bgEntryState.Qp;
     try {
-      await bgEntryState.Qp;
-      let n = Ki(await bgPlatformState.t.get(bgPlatformState.r.schedule, bgCheckinState.Wi));
-      if (e2 == null || !Zi(n, e2, /* @__PURE__ */ new Date())) return;
-      await Sm(n, new Date(e2));
-    } catch (e3) {
-      console.error(`[定时签到] 执行失败`, e3);
+      await runScheduleInOrder(runDueCheckin);
     } finally {
-      await gm().catch((e3) => console.error(`[定时签到] 重排闹钟失败`, e3));
+      await gm().catch((e2) => console.error(`[定时签到] 重排闹钟失败`, e2));
     }
   }
-  async function bm() {
-    let e2 = bgPlatformState.tm.then(xm, xm);
-    return bgPlatformState.tm = e2.then(
-      () => void 0,
-      () => void 0
-    ), e2;
+  async function retryScheduledCheckin() {
+    const pending = pendingScheduledCheckin;
+    if (!pending) return;
+    await bgEntryState.Qp;
+    return runScheduleInOrder(() => runDueCheckin(pending));
   }
-  async function xm() {
+  async function runDueCheckin(pending) {
     try {
-      let e2 = Ki(await bgPlatformState.t.get(bgPlatformState.r.schedule, bgCheckinState.Wi)), n = $i(e2, /* @__PURE__ */ new Date());
-      if (!n) return;
-      await Sm(e2, n);
+      const schedule = Ki(await bgPlatformState.t.get(bgPlatformState.r.schedule, bgCheckinState.Wi));
+      const due = $i(schedule, /* @__PURE__ */ new Date());
+      if (pending && (pending.time !== due?.getTime() || pending.signature !== Yi(schedule))) {
+        if (pending === pendingScheduledCheckin) pendingScheduledCheckin = null;
+        return;
+      }
+      if (due) await Sm(schedule, due);
     } catch (e2) {
       console.error(`[定时签到] 补跑检查失败`, e2);
     }
   }
-  async function Sm(e2, i) {
-    let a = Qi(i, e2.time), o = await bgPlatformState.n.get(bgCheckinState.Vp, {}), s2 = Yi(e2);
-    if (o.key === a && o.signature === s2) return;
-    let c = bgPlatformState.formatLocalDate(/* @__PURE__ */ new Date()), [l, u, d, f] = await Promise.all([
+  async function recordInterruptedSchedule() {
+    const run = await bgPlatformState.t.get(bgCheckinState.Vp, {});
+    const { activeAccountId: accountId, startedAt, ...remaining } = run;
+    if (!accountId) return;
+    await bgPlatformState.withAppDataLock(async () => {
+      const { status, results } = bgPlatformState.r;
+      const statuses = await bgPlatformState.t.get(status, {});
+      const key = wi(accountId, checkinDay(startedAt));
+      const changes = { [bgCheckinState.Vp]: remaining };
+      if (statuses[key] !== `done` && statuses[key] !== `failed`) {
+        const outcomes = await bgPlatformState.t.get(results, {});
+        statuses[key] = `failed`;
+        outcomes[accountId] = {
+          accountId,
+          ok: false,
+          scheduledCheckinInterrupted: true,
+          message: `浏览器关闭，定时签到中断，无法确认网站是否已签到。请先查看网站记录，再决定是否重试。`,
+          steps: [],
+          at: startedAt
+        };
+        changes[status] = statuses;
+        changes[results] = outcomes;
+      }
+      await bgPlatformState.t.setMany(changes);
+    });
+  }
+  async function Sm(schedule, due) {
+    const run = { key: Qi(due, schedule.time), signature: Yi(schedule) };
+    const previous = await bgPlatformState.t.get(bgCheckinState.Vp, {});
+    const resuming = previous.key === run.key && previous.signature === run.signature;
+    if (resuming && (!previous.pendingAccountIds?.length || (await bgCheckinState.Z.snapshot()).scheduledRun))
+      return;
+    const day = bgPlatformState.formatLocalDate(due);
+    const [accounts, statuses, results, sites, removedBuiltinSiteIds] = await Promise.all([
       bgPlatformState.t.get(bgPlatformState.r.accounts, []),
       bgPlatformState.t.get(bgPlatformState.r.status, {}),
+      bgPlatformState.t.get(bgPlatformState.r.results, {}),
       bgPlatformState.t.get(bgPlatformState.r.sites, []),
       bgPlatformState.t.get(bgPlatformState.r.removedBuiltinSiteIds, [])
-    ]), p = new Set(f), m = /* @__PURE__ */ new Set([
-      ...d.map((e3) => e3.id),
-      ...bgSitesState.j.filter((e3) => !p.has(e3.id)).map((e3) => e3.id)
-    ]), h = Ji(
-      e2,
-      l.map((e3) => e3.id)
-    ), g = new Set(h), _ = l.filter((e3) => {
-      if (!m.has(e3.siteId) || !g.has(e3.id)) return false;
-      let t = u[wi(e3.id, c)];
-      return t !== `done` && t !== `running` && t !== `attention`;
-    }).map((e3) => e3.id);
-    if (_.length) {
-      let e3 = await $m(_);
-      if (e3.ok) console.info(`[定时签到] 已加入 ${e3.queued ?? 0} 个账号，跳过 ${e3.skipped ?? 0} 个`);
-      else {
-        console.warn(`[定时签到] 入队失败：${e3.error}`);
+    ]);
+    const removed = new Set(removedBuiltinSiteIds);
+    const siteIds = /* @__PURE__ */ new Set([
+      ...sites.map((site) => site.id),
+      ...bgSitesState.j.filter((site) => !removed.has(site.id)).map((site) => site.id)
+    ]);
+    const eligible = accounts.filter((account) => siteIds.has(account.siteId)).map((account) => account.id);
+    const eligibleIds = new Set(eligible);
+    const selected = resuming ? previous.pendingAccountIds : Ji(schedule, eligible);
+    const ids = selected.filter((id) => {
+      const status = statuses[wi(id, day)];
+      if (status === `failed` && results[id]?.scheduledCheckinInterrupted) return false;
+      return eligibleIds.has(id) && status !== `done` && status !== `running` && status !== `attention`;
+    });
+    if (ids.length) {
+      const result = await $m(ids, run);
+      if (!result.ok) {
+        pendingScheduledCheckin = { time: due.getTime(), signature: run.signature };
+        console.warn(`[定时签到] 入队失败：${result.error}`);
         return;
       }
+      console.info(`[定时签到] 已加入 ${result.queued} 个账号，跳过 ${result.skipped} 个`);
       bgPlatformState.notifyStatusChanged();
-    }
-    await bgPlatformState.n.set(bgCheckinState.Vp, { key: a, signature: s2 });
+    } else await bgPlatformState.t.set(bgCheckinState.Vp, run);
+    pendingScheduledCheckin = null;
   }
   function Cm(e2, t) {
     let n = e2.githubUsername?.trim(), r = e2.stage === `github-logout` && (gt(t) || _t(t)), i = yt(t) && Tt(e2.stage);
     return !r && !i || e2.effectiveLoginMethod !== `github` || !n || !e2.githubPassword ? null : {
       tabId: e2.tabId,
       runId: e2.runId,
+      unattended: e2.unattended,
       accountId: e2.accountId,
       siteId: e2.siteId,
       username: ``,
@@ -9423,7 +9622,7 @@
       return n2[a] = { ...o, checkin: { ...o.checkin, claimUsedTexts: c } }, await bgPlatformState.t.set(bgPlatformState.r.sites, n2), { ok: true };
     });
   }
-  async function $m(e2) {
+  async function $m(e2, scheduledRun) {
     return bgPlatformState.X(async () => {
       let { accounts: t, userSites: n, removedBuiltinSiteIds: r } = await bgEntryState.store.load(), i = new Set(r), a = /* @__PURE__ */ new Set([
         ...n.map((e3) => e3.id),
@@ -9434,7 +9633,7 @@
         let e3 = await bgProxiesState.jm(`queue`);
         if (e3) return { ok: false, error: e3 };
       }
-      let c = await bgCheckinState.Z.enqueue(s2);
+      let c = await bgCheckinState.Z.enqueue(s2, scheduledRun);
       return { ok: true, queued: c.queued, skipped: e2.length - c.queued };
     });
   }
@@ -9452,9 +9651,12 @@
       }), await Pp(tabId).catch(() => {
       });
     let canceledQueueTaskCount = await bgCheckinState.Z.cancel(uniqueAccountIds), clearedInFlightTaskCount = 0;
-    for (let accountId of uniqueAccountIds)
-      await bgCheckinState.V.clearInFlight(accountId) && (clearedInFlightTaskCount += 1);
-    let storedTaskAccountCount = new Set(storedSessionTasks.map((storedTask) => storedTask.accountId)).size;
+    const starts = new Map(storedSessionTasks.map((task) => [task.accountId, task.startedAt]));
+    const storedTaskAccountCount = starts.size;
+    if (activeTask) starts.set(activeTask.accountId, activeTask.startedAt);
+    for (const accountId of uniqueAccountIds)
+      if (await bgCheckinState.V.clearInFlight(accountId, starts.get(accountId)))
+        clearedInFlightTaskCount += 1;
     return Math.max(canceledQueueTaskCount, clearedInFlightTaskCount, storedTaskAccountCount);
   }
   async function th(e2) {
@@ -9549,7 +9751,7 @@
         await new Promise((e3) => setTimeout(e3, 100));
         let t3 = await chrome.tabs.get(e2).catch(() => null);
         if (!t3) throw Error(`任务标签页已关闭`);
-        let n2 = t3.url ?? t3.pendingUrl ?? ``;
+        let n2 = t3.pendingUrl ?? t3.url ?? ``;
         if (i && n2 && new URL(n2).origin === i || n2 && n2 !== `about:blank` && !n2.startsWith(`chrome://`))
           return;
       }
@@ -9557,7 +9759,7 @@
     }
     throw Error(bgProxiesState.Ee(n, await bgProxiesState.we().catch(() => null)));
   }
-  async function Ah(e2, n) {
+  async function Ah(e2, n, startedAt = Date.now()) {
     let i = await bgPlatformState.t.get(bgPlatformState.r.accounts, []), a = i.find((t) => t.id === e2);
     if (!a) return { ok: false, error: `账号不存在` };
     let o = await bgPlatformState.t.get(bgPlatformState.r.sites, []), s2 = bgSitesState.Y(a.siteId, o);
@@ -9611,10 +9813,10 @@
           error: `${e3 === `scan` ? `本机端口扫描` : `代理测活`}正在使用网络配置，请完成后再开始签到`
         };
     }
-    if (f.loginMethod !== `manual` && !bgSitesState.ce(d) && !S && !v && g.length === 1) {
+    if ([`auto`, `api`].includes(f.checkinMethod) && f.loginMethod !== `manual` && !bgSitesState.ce(d) && _?.userId && pt(d)?.endpoint && !S && !v && g.length === 1) {
       let e3 = await bgPlatformState.t.get(bgPlatformState.r.headlessStats, {});
       if (sa(e3, d.id, Date.now())) {
-        let n2 = await nc(a, b), i2 = ca(e3, d.id, Ks(n2.verdict), Date.now());
+        let n2 = await runDirectCheckin(a, b, bgCheckinState.qs, startedAt), i2 = ca(e3, d.id, Ks(n2.verdict), Date.now());
         if (await bgPlatformState.t.set(bgPlatformState.r.headlessStats, i2), Ws(n2.verdict))
           return n2.balance && await bgRecordsState.store.saveBalance(a.id, n2.balance), {
             ok: true,
@@ -9644,9 +9846,10 @@
     }
     let C = await chrome.tabs.create({ url: `about:blank`, active: true }).catch(() => null);
     if (!C || C.id == null) return { ok: false, error: `无法创建标签页` };
-    let w = Date.now(), T = a.githubUsername?.trim(), E = bgRecordsState.ki(h, w), loginEntry = sanitizeLoginEntry(a.loginEntry), D = {
+    let T = a.githubUsername?.trim(), E = bgRecordsState.ki(h, startedAt), loginEntry = sanitizeLoginEntry(a.loginEntry), D = {
       tabId: C.id,
       runId: bgPlatformState.createPrefixedId(`run`),
+      unattended: true,
       accountId: a.id,
       siteId: d.id,
       username: a.username,
@@ -9680,7 +9883,7 @@
       siteAccountUserIds: Object.fromEntries(
         g.filter((e3) => e3.id !== a.id && e3.identity?.userId).map((e3) => [e3.identity.userId, e3.label || e3.username])
       ),
-      createdAt: w,
+      createdAt: startedAt,
       stage: `login`,
       ...E ? { context: { loginCheckinBalanceBefore: E } } : {},
       steps: [
@@ -9690,7 +9893,7 @@
           let e3 = bgProxiesState._e(S), t = e3.scheme === S.scheme ? `` : `，已将本地 https 网关修正为 http`, n2 = (a.proxyMode ?? `inherit`) === `inherit` ? `站点` : `账号`;
           return `已启用扩展代理「${S.name}」(${e3.scheme}://${e3.host}:${e3.port}${t})，来自${n2}配置`;
         })() : `使用 Chrome/系统网络设置（扩展未覆盖代理）`,
-        ...f.checkinMethod === `none` ? [E ? bgRecordsState.Pi : bgRecordsState.Vi(h, w)] : [],
+        ...f.checkinMethod === `none` ? [E ? bgRecordsState.Pi : bgRecordsState.Vi(h, startedAt)] : [],
         ...v ? [
           `检测到旧数据冲突：站点用户 ID ${a.identity.userId} 也绑定给账号 ${v.label || v.username}，已禁用 API 直连并改为页面重新核对`
         ] : []
@@ -9720,25 +9923,47 @@
     }
     await bgProxiesState.W.release(e2);
   }
-  async function Mh(e2) {
-    return bgPlatformState.rm(async () => {
-      let t = await bgCheckinState.Z.active();
-      if (e2.requireActive && (!t || t.tabId !== e2.tabId || e2.accountId && t.accountId !== e2.accountId))
+  function Mh(options) {
+    return bgPlatformState.rm(() => finishCheckinWhileLocked(options));
+  }
+  async function finishCheckinWhileLocked(options) {
+    const { tabId, runId, accountId, result, failure = `签到任务已中断` } = options;
+    if (options.requireActive) {
+      const active = await bgCheckinState.Z.active();
+      if (!active || active.tabId !== tabId || accountId && active.accountId !== accountId)
         return false;
-      let n = await bgCheckinState.V.take(e2.tabId, e2.runId, e2.accountId);
-      if (!n) return false;
-      try {
-        e2.result ? await bgCheckinState.V.complete(e2.result) : e2.keepAttention ? await bgCheckinState.V.closedTab(
-          n.accountId,
-          e2.failure ?? `签到任务已中断`,
-          n.steps ?? []
-        ) : await bgCheckinState.V.fail(n.accountId, e2.failure ?? `签到任务已中断`, n.steps ?? []);
-      } catch (t2) {
-        throw await bgCheckinState.V.put(e2.tabId, n).catch(() => {
-        }), t2;
+    }
+    const task = await bgCheckinState.V.take(tabId, runId, accountId);
+    if (!task) return false;
+    try {
+      if (result) await bgCheckinState.V.complete(result, task.createdAt);
+      else if (options.keepAttention) {
+        await bgCheckinState.V.closedTab(task.accountId, failure, task.steps, task.createdAt);
+      } else {
+        await bgCheckinState.V.fail(task.accountId, failure, task.steps, task.createdAt);
       }
-      return e2.closeTab && await Jm(e2.tabId), await qm(`释放代理`, () => jh(e2.tabId)), await qm(`推进签到队列`, () => bgCheckinState.Z.finish(e2.tabId)), bgPlatformState.notifyStatusChanged(), true;
+    } catch (error) {
+      await bgCheckinState.V.put(tabId, task).catch(() => {
+      });
+      throw error;
+    }
+    if (options.closeTab) await Jm(tabId);
+    await qm(`释放代理`, () => jh(tabId));
+    await qm(`推进签到队列`, () => bgCheckinState.Z.finish(tabId));
+    bgPlatformState.notifyStatusChanged();
+    return true;
+  }
+  async function endUnattendedCheckinWhileLocked(task, report) {
+    const { tabId, accountId } = task;
+    const completed = await finishCheckinWhileLocked({
+      tabId,
+      accountId,
+      runId: report.runId,
+      requireActive: true,
+      closeTab: true,
+      result: { accountId, ok: false, message: report.message, steps: report.steps }
     });
+    return completed ? { ok: true, feature: { unattendedEnded: true } } : { ok: false, error: `任务已结束` };
   }
   async function Nh(e2, t) {
     let n = await bgCheckinState.V.get(e2);
@@ -9765,7 +9990,7 @@
         closeTab: true,
         requireActive: true
       });
-    !e2 || Date.now() - e2.startedAt <= bgCheckinState.Hp || (await bgCheckinState.V.statusOf(e2.accountId) === `attention` ? (await jh(e2.tabId).catch(() => {
+    !e2 || Date.now() - e2.startedAt <= bgCheckinState.Hp || (await bgCheckinState.V.statusOf(e2.accountId, e2.startedAt) === `attention` ? (await jh(e2.tabId).catch(() => {
     }), await bgCheckinState.Z.finish(e2.tabId), bgPlatformState.notifyStatusChanged()) : e2.tabId > 0 && await Mh({
       tabId: e2.tabId,
       accountId: e2.accountId,
@@ -9777,8 +10002,13 @@
       if (!t || t.accountId !== e2.accountId || t.tabId !== e2.tabId) return;
       t.tabId > 0 && (await Pp(t.tabId).catch(() => {
       }), await jh(t.tabId));
-      let n = await bgCheckinState.V.statusOf(t.accountId);
-      n !== `done` && n !== `failed` && await bgCheckinState.V.fail(t.accountId, `签到任务状态丢失，后台已安全结束`), await bgCheckinState.Z.finish(t.tabId), bgPlatformState.notifyStatusChanged();
+      let n = await bgCheckinState.V.statusOf(t.accountId, t.startedAt);
+      n !== `done` && n !== `failed` && await bgCheckinState.V.fail(
+        t.accountId,
+        `签到任务状态丢失，后台已安全结束`,
+        [],
+        t.startedAt
+      ), await bgCheckinState.Z.finish(t.tabId), bgPlatformState.notifyStatusChanged();
     }));
   }
   async function Fh() {
@@ -9845,7 +10075,6 @@
     Ji,
     Yi,
     Xi,
-    Zi,
     Qi,
     $i,
     sa,
@@ -9872,9 +10101,9 @@
     xs,
     Ss,
     js,
-    Ms,
-    Ns,
-    Ps,
+    Ms: responseObject,
+    Ns: responseMessage,
+    Ps: isHtmlResponse,
     Fs,
     Ws,
     Gs,
@@ -9887,8 +10116,8 @@
     $s,
     ec,
     tc,
-    nc,
-    rc,
+    nc: runDirectCheckin,
+    resolveDirectCheckin,
     Pp,
     Fp,
     Ip,
@@ -9907,10 +10136,9 @@
     hm,
     gm,
     _m,
-    vm,
-    ym,
-    bm,
-    xm,
+    handleScheduleAlarm,
+    retryScheduledCheckin,
+    runDueCheckin,
     Sm,
     Cm,
     wm,
@@ -9973,7 +10201,7 @@
         }
         if (!ut(t, i.url ?? i.tab?.url)) {
           let n = i.url ?? i.tab?.url ?? ``, r = Cm(t, n);
-          return r ? { ok: true, task: r } : (t.stage === `verify-oauth` && !vt(n) && await bgCheckinState.V.markAttention(
+          return r ? { ok: true, task: r } : (!t.unattended && t.stage === `verify-oauth` && !vt(n) && await bgCheckinState.V.markAttention(
             e3,
             t.runId,
             `OAuth 等待你在授权页面完成操作`,
@@ -10078,7 +10306,12 @@
       case `NEEDS_USER`: {
         let t = i.tab?.id;
         if (t == null) return { ok: false, error: `缺少任务标签页` };
-        let n = (await bgCheckinState.V.get(t))?.runId ? t : yt(i.url ?? i.tab?.url) ? (await bgCheckinState.Z.active())?.tabId ?? t : t;
+        let task = await bgCheckinState.V.get(t);
+        if (!task?.runId && yt(i.url ?? i.tab?.url)) task = await Tm(t, i.tab?.openerTabId);
+        if (!task?.runId || task.runId !== e2.runId) return { ok: false, error: `任务已结束` };
+        if (task.unattended)
+          return bgPlatformState.rm(() => endUnattendedCheckinWhileLocked(task, e2));
+        const n = task.tabId;
         return ht(i.url ?? i.tab?.url) && await bgCheckinState.V.setGithubCredentialsSubmitted(n, e2.runId, false), await bgCheckinState.V.markAttention(n, e2.runId, e2.message, e2.steps) ? (await jh(n).catch(() => {
         }), await bgCheckinState.Z.finish(n), bgPlatformState.notifyStatusChanged(), { ok: true }) : { ok: false, error: `任务已结束` };
       }
@@ -10092,6 +10325,7 @@
             return { ok: false, error: `页面登录任务已结束或不再持有当前执行队列` };
           if (typeof e2.message !== `string` || !Array.isArray(e2.steps))
             return { ok: false, error: `页面登录等待提示格式无效` };
+          if (task.unattended) return endUnattendedCheckinWhileLocked(task, e2);
           const deadline = task.manualLoginWaitUntil ?? Math.min(Date.now() + 3e5, active.startedAt + bgCheckinState.Hp);
           if (!Number.isFinite(deadline) || deadline <= Date.now())
             return { ok: false, error: `页面登录等待已超时，请重新签到` };
@@ -10112,14 +10346,11 @@
       case `TASK_RESULT`: {
         let t = i.tab?.id;
         if (t == null) return { ok: false, error: `缺少任务标签页` };
-        let n = await bgCheckinState.V.get(t), r = e2.result.ok && (n?.siteAccountCount ?? 0) > 1 && !n?.identityConfirmed ? {
+        let n = await bgCheckinState.V.get(t), r = e2.result.ok && (n?.unattended || n?.siteAccountCount > 1) && !n.identityConfirmed ? {
           accountId: n?.accountId ?? e2.result.accountId,
           ok: false,
           message: `本轮未确认当前页面属于该账号，已拒绝记录签到成功和增加量`,
-          steps: [
-            ...e2.result.steps ?? [],
-            `最终身份闸门未通过：多账号站点必须先确认页面账号，结果已改记为失败`
-          ]
+          steps: [...e2.result.steps ?? [], `尚未确认页面账号，已将本次签到记为失败`]
         } : e2.result, a = await Mh({
           tabId: t,
           runId: e2.runId,
@@ -10377,13 +10608,13 @@
       }
       case 153: {
         Object.assign(bgCheckinState.store, {
-          setStatusAndResult(e2, n) {
+          setStatusAndResult(e2, n, startedAt) {
             return bgPlatformState.withAppDataLock(async () => {
               let [i, a] = await Promise.all([
                 bgPlatformState.t.get(bgPlatformState.r.status, {}),
                 bgPlatformState.t.get(bgPlatformState.r.results, {})
               ]);
-              i[wi(n.accountId)] = e2, a[n.accountId] = { ...n, at: Date.now() }, await bgPlatformState.t.setMany({
+              i[wi(n.accountId, checkinDay(startedAt))] = e2, a[n.accountId] = { ...n, at: Date.now() }, await bgPlatformState.t.setMany({
                 [bgPlatformState.r.status]: i,
                 [bgPlatformState.r.results]: a
               });
@@ -10394,8 +10625,8 @@
       }
       case 154: {
         Object.assign(bgCheckinState.store, {
-          setOutcome(e2) {
-            return this.setStatusAndResult(e2.ok ? `done` : `failed`, e2);
+          setOutcome(e2, startedAt) {
+            return this.setStatusAndResult(e2.ok ? `done` : `failed`, e2, startedAt);
           }
         });
         break;
@@ -10456,7 +10687,10 @@
           },
           start(e2, t) {
             return B(async () => {
-              await bgPlatformState.n.set(bgCheckinState.i(e2), t), await bgCheckinState.store.setStatus(wi(t.accountId), `running`);
+              await bgPlatformState.n.set(bgCheckinState.i(e2), t), await bgCheckinState.store.setStatus(
+                wi(t.accountId, checkinDay(t.createdAt)),
+                `running`
+              );
             });
           },
           remove(e2) {
@@ -10475,7 +10709,10 @@
               let s2 = { ...o, stage: r, steps: a };
               if (![`verify-manual`, `relogin-verify-manual`].includes(r))
                 delete s2.manualLoginWaitUntil;
-              return (r === `login` || r === `github-logout` || r === `relogin`) && (s2.identityConfirmed = false, delete s2.workflowRouteIndex, s2.formCredentialsSubmitted = false, s2.loginMethodPreference === `auto` && r !== `github-logout` && (o.stage !== r || resetLoginMethod) && (s2.effectiveLoginMethod = `auto`, delete s2.loginEntry, s2.site = { ...s2.site, loginEntry: void 0 }, s2.githubCredentialsSubmitted = false), r !== `relogin` && (s2.githubCredentialsSubmitted = false)), await bgPlatformState.n.set(bgCheckinState.i(e2), s2), await bgCheckinState.store.setStatusUnlessTerminal(wi(o.accountId), `running`), s2;
+              return (r === `login` || r === `github-logout` || r === `relogin`) && (s2.identityConfirmed = false, delete s2.workflowRouteIndex, s2.formCredentialsSubmitted = false, s2.loginMethodPreference === `auto` && r !== `github-logout` && (o.stage !== r || resetLoginMethod) && (s2.effectiveLoginMethod = `auto`, delete s2.loginEntry, s2.site = { ...s2.site, loginEntry: void 0 }, s2.githubCredentialsSubmitted = false), r !== `relogin` && (s2.githubCredentialsSubmitted = false)), await bgPlatformState.n.set(bgCheckinState.i(e2), s2), await bgCheckinState.store.setStatusUnlessTerminal(
+                wi(o.accountId, checkinDay(o.createdAt)),
+                `running`
+              ), s2;
             });
           },
           updateProgress(e2, t, r) {
@@ -10581,7 +10818,11 @@
           resumeAttention(e2, t) {
             return B(async () => {
               let r = await bgPlatformState.n.get(bgCheckinState.i(e2), null);
-              return !r || r.runId !== t ? false : bgCheckinState.store.setStatusIfExpected(wi(r.accountId), `attention`, `running`);
+              return !r || r.runId !== t ? false : bgCheckinState.store.setStatusIfExpected(
+                wi(r.accountId, checkinDay(r.createdAt)),
+                `attention`,
+                `running`
+              );
             });
           },
           markAttention(e2, t, r, a) {
@@ -10589,12 +10830,16 @@
               let o = await bgPlatformState.n.get(bgCheckinState.i(e2), null);
               if (!o || o.runId !== t) return null;
               let s2 = { ...o, steps: a };
-              return await bgPlatformState.n.set(bgCheckinState.i(e2), s2), await bgCheckinState.store.setStatusAndResult(`attention`, {
-                accountId: o.accountId,
-                ok: false,
-                message: r,
-                steps: a
-              }), s2;
+              return await bgPlatformState.n.set(bgCheckinState.i(e2), s2), await bgCheckinState.store.setStatusAndResult(
+                `attention`,
+                {
+                  accountId: o.accountId,
+                  ok: false,
+                  message: r,
+                  steps: a
+                },
+                o.createdAt
+              ), s2;
             });
           },
           async setStatus(e2, t) {
@@ -10603,28 +10848,34 @@
           async markDone(e2) {
             await bgCheckinState.store.markDone(e2);
           },
-          async clearInFlight(e2) {
-            return bgCheckinState.store.clearInFlightStatus(wi(e2));
+          async clearInFlight(e2, startedAt) {
+            return bgCheckinState.store.clearInFlightStatus(wi(e2, checkinDay(startedAt)));
           },
-          async statusOf(e2) {
-            return bgCheckinState.store.getStatus(wi(e2));
+          async statusOf(e2, startedAt) {
+            return bgCheckinState.store.getStatus(wi(e2, checkinDay(startedAt)));
           },
-          complete(e2) {
-            return B(() => bgCheckinState.store.setOutcome(e2));
+          complete(e2, startedAt) {
+            return B(() => bgCheckinState.store.setOutcome(e2, startedAt));
           },
-          fail(e2, t, n = []) {
+          fail(e2, t, n = [], startedAt) {
             return B(
-              () => bgCheckinState.store.setOutcome({ accountId: e2, ok: false, message: t, steps: n })
+              () => bgCheckinState.store.setOutcome(
+                { accountId: e2, ok: false, message: t, steps: n },
+                startedAt
+              )
             );
           },
-          closedTab(e2, t, n = []) {
+          closedTab(e2, t, n = [], startedAt) {
             return B(
-              async () => await bgCheckinState.store.getStatus(wi(e2)) === `attention` || (await bgCheckinState.store.setOutcome({
-                accountId: e2,
-                ok: false,
-                message: t,
-                steps: n
-              }), false)
+              async () => await this.statusOf(e2, startedAt) === `attention` || (await bgCheckinState.store.setOutcome(
+                {
+                  accountId: e2,
+                  ok: false,
+                  message: t,
+                  steps: n
+                },
+                startedAt
+              ), false)
             );
           }
         };
@@ -10806,28 +11057,11 @@
         break;
       }
       case 181: {
-        bgCheckinState.Cs = [
-          `签到成功`,
-          `打卡成功`,
-          `领取成功`,
-          `奖励到账`,
-          `已生效`,
-          `check-in success`,
-          `checked in successfully`
-        ];
+        bgCheckinState.Cs = checkinSuccessWords;
         break;
       }
       case 182: {
-        bgCheckinState.ws = [
-          `已签到`,
-          `已经签到`,
-          `今日已`,
-          `重复签到`,
-          `already checked`,
-          `already signed`,
-          `已打卡`,
-          `已领取`
-        ];
+        bgCheckinState.ws = checkinAlreadyWords;
         break;
       }
       case 183: {
@@ -10929,12 +11163,12 @@
       case 311: {
         bgCheckinState.Z = wo({
           launch: Ah,
-          async fail(e2, t) {
-            let n = await bgCheckinState.V.statusOf(e2);
-            n !== `done` && n !== `failed` && await bgCheckinState.V.fail(e2, t);
+          async fail(e2, t, startedAt) {
+            let n = await bgCheckinState.V.statusOf(e2, startedAt);
+            n !== `done` && n !== `failed` && await bgCheckinState.V.fail(e2, t, [], startedAt);
           },
-          async complete(e2, t) {
-            await bgCheckinState.V.complete(t), bgPlatformState.notifyStatusChanged();
+          complete(result, startedAt) {
+            return bgCheckinState.V.complete(result, startedAt);
           },
           async isAlive(e2) {
             if (e2.tabId <= 0) return false;
@@ -11103,10 +11337,217 @@
     handleMutation: handleCheckinMutation
   });
 
+  // src/modules/sites/checkin-presets.js
+  var agentRouter = {
+    id: `agentrouter`,
+    label: `Agent Router`,
+    siteType: `new-api`,
+    loginPath: `/login`,
+    fingerprints: {
+      hostnames: [`agentrouter.org`, `ps.air-outer.com`],
+      titleWords: [`agent router`, `agentrouter`]
+    }
+  };
+  var anyRouter = {
+    id: `anyrouter`,
+    label: `AnyRouter（登录即签到）`,
+    siteType: `anyrouter`,
+    loginPath: `/sign-in`,
+    fingerprints: { hostnames: [`anyrouter.top`], titleWords: [`any router`, `anyrouter`] }
+  };
+  var routerLoginUrls = /* @__PURE__ */ new Map();
+  for (const router of [agentRouter, anyRouter]) {
+    for (const host of router.fingerprints.hostnames) {
+      const loginUrl = new URL(router.loginPath, `https://${host}`);
+      for (const root of [host, `${host}/`, loginUrl.origin, `${loginUrl.origin}/`])
+        routerLoginUrls.set(root, loginUrl.href);
+    }
+  }
+  var agentRouterModalSelectors = [`button >> text=今日关闭`, `button >> text=关闭公告`];
+  function createRouterTemplates({ closeModalSelectors, username, password }) {
+    return {
+      agentRouter: {
+        ...agentRouter,
+        preset: {
+          pointerMode: `trusted`,
+          loginMethod: `github`,
+          oauthButtonSelector: `text=GitHub`,
+          selectors: {
+            username: `#username, input[name="username"]`,
+            password: `#password, input[name="password"]`,
+            submit: `button[type="submit"]`
+          },
+          closeModalSelectors: [...agentRouterModalSelectors, ...closeModalSelectors],
+          successIndicator: `div >> text=账户数据, div >> text=Account Data, a[href="/console/token"], a[href="/console/topup"]`,
+          identitySource: {
+            storageKey: `user`,
+            storageType: `localStorage`,
+            pagePath: `/console/personal`
+          },
+          checkin: {
+            method: `relogin`,
+            url: `/console`,
+            logoutApiUrl: `/api/user/logout`,
+            logoutStorageKeys: [`user`, `token`, `access_token`],
+            logoutMenuSelector: `.semi-navigation-footer .semi-avatar, .semi-navigation-footer .semi-dropdown`,
+            logoutSelector: `text=退出`
+          },
+          adapter: {
+            siteType: agentRouter.siteType,
+            family: `new-api`,
+            checkinPath: `/console`,
+            checkin: { pathPatterns: [`/console*`], titleWords: [`每日签到`, `daily check-in`] },
+            quotaPerUnit: 5e5
+          }
+        }
+      },
+      anyRouter: {
+        ...anyRouter,
+        preset: {
+          selectors: {
+            username: username.join(`, `),
+            password: password.join(`, `),
+            submit: `button[type="submit"], button.semi-button-primary`
+          },
+          loginMethod: `auto`,
+          closeModalSelectors,
+          checkin: { method: `none` },
+          adapter: {
+            siteType: anyRouter.siteType,
+            family: `new-api`,
+            checkinPath: ``,
+            quotaPerUnit: 5e5
+          }
+        }
+      }
+    };
+  }
+  function newSiteLoginUrl(loginUrl) {
+    return routerLoginUrls.get(loginUrl.trim().toLowerCase()) ?? loginUrl;
+  }
+  function siteTemplateForAddress(address, templates) {
+    let hostname;
+    try {
+      hostname = new URL(newSiteLoginUrl(address)).hostname;
+    } catch {
+      return null;
+    }
+    const template = templates.find(
+      (candidate) => candidate.fingerprints.hostnames?.some((host) => host.toLowerCase() === hostname)
+    );
+    return { hostname, template };
+  }
+  function newSiteWithDefaults(input, routers) {
+    const loginUrl = newSiteLoginUrl(input.loginUrl);
+    const match = siteTemplateForAddress(loginUrl, Object.values(routers));
+    return { ...match?.template?.preset, ...input, loginUrl };
+  }
+  function siteLoginPatch(patch) {
+    return `loginUrl` in patch ? { ...patch, loginUrl: newSiteLoginUrl(patch.loginUrl) } : patch;
+  }
+  function importLoginUrls(knownLoginUrls = [], savedSites) {
+    const urls = new Set(Array.from(knownLoginUrls, (url) => newSiteLoginUrl(url).trim()));
+    for (const site of savedSites) urls.add(newSiteLoginUrl(site.loginUrl).trim());
+    return urls;
+  }
+  function migrateAgentRouter(site, preset) {
+    const identitySource = { ...preset.identitySource, ...site.identitySource };
+    if (site.identitySource?.endpoint === `/api/user/self` && site.identitySource.storageKey === `user` && site.identitySource.storageType === `localStorage` && site.identitySource.pagePath === `/console/personal` && Object.keys(site.identitySource).every(
+      (key) => [`endpoint`, `storageKey`, `storageType`, `pagePath`].includes(key)
+    ))
+      delete identitySource.endpoint;
+    const useDefaultIndicator = !site.successIndicator || site.successIndicator === `a[href="/console/token"], a[href="/console/topup"]`;
+    const updated = {
+      ...site,
+      loginUrl: newSiteLoginUrl(site.loginUrl),
+      pointerMode: site.pointerMode ?? preset.pointerMode,
+      successIndicator: useDefaultIndicator ? preset.successIndicator : site.successIndicator,
+      identitySource,
+      closeModalSelectors: [
+        .../* @__PURE__ */ new Set([...agentRouterModalSelectors, ...site.closeModalSelectors ?? []])
+      ]
+    };
+    if (site.checkin?.method === `relogin`)
+      updated.checkin = {
+        ...preset.checkin,
+        ...site.checkin,
+        logoutStorageKeys: [
+          .../* @__PURE__ */ new Set([
+            ...site.checkin.logoutStorageKeys ?? [],
+            ...preset.checkin.logoutStorageKeys
+          ])
+        ]
+      };
+    return updated;
+  }
+  function usesLegacyCheckinDefaults(checkin) {
+    return !checkin || (checkin.method === `auto` || checkin.method === `none`) && (!checkin.url || checkin.url === `/console/personal`) && (!checkin.apiUrl || checkin.apiUrl === `/api/user/checkin`) && Object.keys(checkin).every((key) => [`method`, `url`, `apiUrl`].includes(key));
+  }
+  function usesLegacyBuiltinCheckin(builtinId, checkin) {
+    return (builtinId === `builtin-anyrouter` || builtinId === `builtin-futurehub`) && usesLegacyCheckinDefaults(checkin);
+  }
+  function withTaBiAiButtons(checkin) {
+    const updated = { ...checkin };
+    if (checkin.buttonSelector === `button >> text=立即签到, button >> text=签到`)
+      updated.buttonSelector = `${checkin.buttonSelector}, button >> text=Check in now`;
+    if (checkin.alreadySelector === `button >> text=已签到`)
+      updated.alreadySelector = `${checkin.alreadySelector}, button >> text=Checked in`;
+    if (checkin.alreadyText?.length === 2 && checkin.alreadyText[0] === `已签到` && checkin.alreadyText[1] === `今日已签到`)
+      updated.alreadyText = [...checkin.alreadyText, `Checked in`];
+    return updated;
+  }
+  function migrateLegacyCheckin(site, hostname, routers) {
+    if (agentRouter.fingerprints.hostnames.includes(hostname))
+      return migrateAgentRouter(site, routers.agentRouter.preset);
+    if (anyRouter.fingerprints.hostnames.includes(hostname)) {
+      const loginUrl = newSiteLoginUrl(site.loginUrl);
+      if (!usesLegacyCheckinDefaults(site.checkin)) return { ...site, loginUrl };
+      const preset = routers.anyRouter.preset;
+      return {
+        ...site,
+        loginUrl,
+        loginMethod: site.loginMethod || preset.loginMethod,
+        checkin: { ...preset.checkin },
+        adapter: {
+          ...site.adapter,
+          ...preset.adapter,
+          checkin: { pathPatterns: [], titleWords: [] },
+          quotaPerUnit: site.adapter?.quotaPerUnit ?? preset.adapter.quotaPerUnit
+        }
+      };
+    }
+    if (hostname === `tabitoken.com` && site.checkin?.method === `button` && site.checkin.url === `/profile`)
+      return { ...site, checkin: withTaBiAiButtons(site.checkin) };
+    if (!usesLegacyCheckinDefaults(site.checkin)) return site;
+    if (hostname === `api.futureppo.top`)
+      return {
+        ...site,
+        loginUrl: `https://api.futureppo.top/login`,
+        loginMethod: site.loginMethod || `auto`,
+        checkin: {
+          method: `button`,
+          url: `/console/personal`,
+          buttonSelector: `button >> text=立即签到`,
+          alreadySelector: `button >> text=今日已签到`,
+          alreadyText: [`今日已签到`]
+        },
+        adapter: {
+          ...site.adapter,
+          siteType: `new-api`,
+          family: `new-api`,
+          checkinPath: `/console/personal`,
+          checkin: { pathPatterns: [`/console/personal*`], titleWords: [`每日签到`] },
+          quotaPerUnit: 5e5
+        }
+      };
+    return site;
+  }
+
   // src/modules/sites/service.js
   var bgSitesState = { store: {} };
   var loginPageProbePending = /* @__PURE__ */ new Map();
   var loginPageProbeTimeout = 6e3;
+  var loginPageLoadTimeout = 3e4;
   function ae(e2, t, n, r) {
     return {
       id: e2,
@@ -11140,17 +11581,9 @@
     });
     return n(t);
   }
-  function de(e2, t) {
-    let n = t.checkin;
-    return e2.id === `builtin-futurehub` && n?.method === `auto` && n.workflow === void 0 && (!n.url || n.url === `/console/personal`) && !n.buttonSelector && !n.alreadySelector && !n.successSelector;
-  }
-  function fe(e2, t) {
-    let n = t.checkin;
-    return e2.id === `builtin-anyrouter` && n?.method === `auto` && n.workflow === void 0 && (!n.url || n.url === `/console/personal`) && !n.buttonSelector && !n.alreadySelector && !n.successSelector;
-  }
   function pe(e2, t) {
     if (!t) return { ...e2, builtin: true };
-    let n = de(e2, t), r = fe(e2, t), i = n || r, a = !!t.checkin && se(t);
+    let i = usesLegacyBuiltinCheckin(e2.id, t.checkin), a = !!t.checkin && se(t);
     return {
       ...e2,
       ...t,
@@ -11196,17 +11629,9 @@
       clearTimeout(n);
     }
   }
-  function Ut(e2) {
-    let t;
-    try {
-      t = new URL(e2).hostname.toLowerCase();
-    } catch {
-      return null;
-    }
-    for (let e3 of bgSitesState.ie)
-      if ((e3.fingerprints.hostnames ?? []).some((e4) => e4.toLowerCase() === t))
-        return Vt(e3, `域名 ${t} 是已知的${e3.label}站点`);
-    return null;
+  function Ut(address) {
+    const match = siteTemplateForAddress(address, bgSitesState.ie);
+    return match?.template ? Vt(match.template, `域名 ${match.hostname} 是已知的${match.template.label}站点`) : null;
   }
   async function Wt(e2) {
     for (let t of bgSitesState.ie) {
@@ -11357,60 +11782,6 @@
     } catch {
       return ``;
     }
-  }
-  function Ca(e2) {
-    return F(e2) === `agentrouter.org` || F(e2) === `ps.air-outer.com`;
-  }
-  function wa(e2) {
-    let t = (() => {
-      try {
-        let t2 = new URL(e2.loginUrl);
-        return t2.pathname = `/login`, t2.search = ``, t2.hash = ``, t2.href;
-      } catch {
-        return e2.loginUrl;
-      }
-    })(), n = !e2.successIndicator || e2.successIndicator === `a[href="/console/token"], a[href="/console/topup"]`, r = e2.checkin?.method === `relogin` ? {
-      ...bgSitesState.f.checkin,
-      ...e2.checkin,
-      logoutStorageKeys: [
-        .../* @__PURE__ */ new Set([
-          ...e2.checkin.logoutStorageKeys ?? [],
-          ...bgSitesState.f.checkin?.logoutStorageKeys ?? []
-        ])
-      ]
-    } : e2.checkin;
-    const identitySource = { ...bgSitesState.f.identitySource, ...e2.identitySource };
-    if (e2.identitySource?.endpoint === `/api/user/self` && e2.identitySource.storageKey === `user` && e2.identitySource.storageType === `localStorage` && e2.identitySource.pagePath === `/console/personal` && Object.keys(e2.identitySource).every(
-      (key) => [`endpoint`, `storageKey`, `storageType`, `pagePath`].includes(key)
-    ))
-      delete identitySource.endpoint;
-    return {
-      ...e2,
-      loginUrl: t,
-      pointerMode: e2.pointerMode ?? bgSitesState.f.pointerMode,
-      successIndicator: n ? bgSitesState.f.successIndicator : e2.successIndicator,
-      identitySource,
-      closeModalSelectors: [
-        .../* @__PURE__ */ new Set([
-          `button >> text=今日关闭`,
-          `button >> text=关闭公告`,
-          ...(e2.closeModalSelectors ?? []).filter(
-            (e3) => e3 !== `button >> text=今日关闭` && e3 !== `button >> text=关闭公告`
-          )
-        ])
-      ],
-      ...r ? { checkin: r } : {}
-    };
-  }
-  function Ta(e2) {
-    if (F(e2) !== `api.futureppo.top` || se(e2)) return false;
-    let t = e2.checkin;
-    return !t || (t.method === `auto` || t.method === `none`) && t.workflow === void 0 && !t.buttonSelector && !t.alreadySelector && !t.successSelector;
-  }
-  function Ea(e2) {
-    if (F(e2) !== `anyrouter.top` || se(e2)) return false;
-    let t = e2.checkin;
-    return !t || (t.method === `auto` || t.method === `none`) && t.workflow === void 0 && !t.buttonSelector && !t.alreadySelector && !t.successSelector;
   }
   function Da(e2) {
     if (F(e2) !== `linux.sb`) return false;
@@ -11905,34 +12276,11 @@
     else if (za(t)) t = Ba(t);
     else if (Ka(t)) t = qa(t);
     else if (Ja(t)) t = Xa(t);
-    else if (Ca(t)) t = wa(t);
     else if (Da(t)) t = Aa(t);
     else if ($a(t)) t = eo(t);
     else if (Za(t)) t = Qa(t);
     else if (to(t)) t = lo(t);
-    else if (Ea(t)) t = uo(t);
-    else if (Ta(t))
-      t = {
-        ...t,
-        loginUrl: `https://api.futureppo.top/login`,
-        loginMethod: e2.loginMethod || `auto`,
-        checkin: {
-          method: `button`,
-          url: `/console/personal`,
-          buttonSelector: `button >> text=立即签到`,
-          alreadySelector: `button >> text=今日已签到`,
-          alreadyText: [`今日已签到`]
-        },
-        adapter: {
-          ...e2.adapter,
-          siteType: bgSitesState.u.NEW_API,
-          family: bgSitesState.d.NEW_API,
-          checkinPath: `/console/personal`,
-          checkin: { pathPatterns: [`/console/personal*`], titleWords: [`每日签到`] },
-          quotaPerUnit: 5e5
-        }
-      };
-    else return no(e2, t);
+    else t = migrateLegacyCheckin(t, F(t), bgSitesState.routerTemplates);
     return no(e2, t);
   }
   function co(e2) {
@@ -11960,7 +12308,7 @@
           alreadyText: [...r.alreadyText ?? []],
           ...i ? { entry: i } : {}
         }
-      } : n && i ? { checkin: { ...e2.checkin, entry: i } } : {},
+      } : n && i ? { checkin: { ...withTaBiAiButtons(e2.checkin), entry: i } } : {},
       adapter: {
         ...e2.adapter,
         siteType: bgSitesState.u.NEW_API,
@@ -11969,21 +12317,6 @@
           checkinPath: `/profile`,
           checkin: { pathPatterns: [`/profile*`], titleWords: [`每日签到`] }
         } : {},
-        quotaPerUnit: e2.adapter?.quotaPerUnit ?? 5e5
-      }
-    };
-  }
-  function uo(e2) {
-    return {
-      ...e2,
-      loginMethod: e2.loginMethod || `auto`,
-      checkin: { method: `none` },
-      adapter: {
-        ...e2.adapter,
-        siteType: bgSitesState.u.ANYROUTER,
-        family: bgSitesState.d.NEW_API,
-        checkinPath: ``,
-        checkin: { pathPatterns: [], titleWords: [] },
         quotaPerUnit: e2.adapter?.quotaPerUnit ?? 5e5
       }
     };
@@ -12032,8 +12365,6 @@
     se,
     ce,
     ue,
-    de,
-    fe,
     pe,
     me,
     Vt,
@@ -12056,10 +12387,6 @@
     xa,
     Sa,
     F,
-    Ca,
-    wa,
-    Ta,
-    Ea,
     Da,
     Oa,
     ka,
@@ -12094,7 +12421,6 @@
     so,
     co,
     lo,
-    uo,
     fo,
     po,
     mo,
@@ -12256,7 +12582,7 @@
     }
   }
   async function runLoginPageProbe(site, loginUrl, deadline) {
-    let ownedTabId, finished = false, lastMethodsSignature, last = loginProbeResult(
+    let ownedTabId, finished = false, waitingForPage = false, lastMethodsSignature, last = loginProbeResult(
       site.id,
       `unknown`,
       [],
@@ -12265,6 +12591,19 @@
     );
     async function bounded(operation) {
       return loginProbeBounded(operation, deadline);
+    }
+    function startReadingControls() {
+      waitingForPage = false;
+      deadline = Date.now() + loginPageProbeTimeout;
+    }
+    function loadingTimeout() {
+      return loginProbeResult(
+        site.id,
+        `unavailable`,
+        [],
+        [`登录页加载超时，未能读取登录入口`],
+        loginUrl.href
+      );
     }
     async function closeOwnedTab() {
       if (ownedTabId == null) return;
@@ -12293,9 +12632,12 @@
       }
       if (tabId == null)
         return loginProbeResult(site.id, `unavailable`, [], [`无法打开本站登录页`], loginUrl.href);
+      waitingForPage = true;
+      deadline = Date.now() + loginPageLoadTimeout;
       for (; Date.now() < deadline; ) {
         let nextPollMs = 120;
         const tab = await bounded(() => chrome.tabs.get(tabId)), observedUrl = tab.url || tab.pendingUrl || ``;
+        if (waitingForPage && tab.status === `complete`) startReadingControls();
         if (loginProbeGithubPage(observedUrl))
           return loginProbeResult(
             site.id,
@@ -12341,6 +12683,7 @@
             );
             const options = response?.feature?.loginOptions;
             if (response?.ok && options && options.siteId === site.id) {
+              if (waitingForPage) startReadingControls();
               const responseUrl = options.pageUrl || observedUrl;
               if (loginProbePageUrl(responseUrl) !== loginProbePageUrl(observedUrl)) {
                 lastMethodsSignature = void 0;
@@ -12421,14 +12764,16 @@
         if (remaining > 0)
           await new Promise((resolve) => setTimeout(resolve, Math.min(nextPollMs, remaining)));
       }
-      return last;
+      return waitingForPage ? loadingTimeout() : last;
     } catch (error) {
+      const timedOut = /超时/.test(error instanceof Error ? error.message : String(error));
+      if (waitingForPage && timedOut) return loadingTimeout();
       return loginProbeResult(
         site.id,
         `unavailable`,
         [],
         [
-          /超时/.test(error instanceof Error ? error.message : String(error)) ? `登录页未能在 6 秒内完成识别，请确认页面可正常打开后重试` : `登录页已关闭或无法读取，请重新打开后重试`
+          timedOut ? `登录页未能在 6 秒内完成识别，请确认页面可正常打开后重试` : `登录页已关闭或无法读取，请重新打开后重试`
         ],
         last.pageUrl || loginUrl.href
       );
@@ -12553,55 +12898,11 @@
         break;
       }
       case 11: {
-        bgSitesState.f = {
-          pointerMode: `trusted`,
-          loginMethod: `github`,
-          oauthButtonSelector: `text=GitHub`,
-          selectors: {
-            username: `#username, input[name="username"]`,
-            password: `#password, input[name="password"]`,
-            submit: `button[type="submit"]`
-          },
-          closeModalSelectors: [
-            `button >> text=今日关闭`,
-            `button >> text=关闭公告`,
-            ...bgCheckinState.o
-          ],
-          successIndicator: `div >> text=账户数据, div >> text=Account Data, a[href="/console/token"], a[href="/console/topup"]`,
-          identitySource: {
-            storageKey: `user`,
-            storageType: `localStorage`,
-            pagePath: `/console/personal`
-          },
-          checkin: {
-            method: `relogin`,
-            url: `/console`,
-            logoutApiUrl: `/api/user/logout`,
-            logoutStorageKeys: [`user`, `token`, `access_token`],
-            logoutMenuSelector: `.semi-navigation-footer .semi-avatar, .semi-navigation-footer .semi-dropdown`,
-            logoutSelector: `text=退出`
-          },
-          adapter: {
-            siteType: bgSitesState.u.NEW_API,
-            family: bgSitesState.d.NEW_API,
-            checkinPath: `/console`,
-            checkin: { pathPatterns: [`/console*`], titleWords: [`每日签到`, `daily check-in`] },
-            quotaPerUnit: 5e5
-          }
-        };
-        break;
-      }
-      case 12: {
-        bgSitesState.p = {
-          id: `agentrouter`,
-          label: `Agent Router`,
-          siteType: bgSitesState.u.NEW_API,
-          fingerprints: {
-            hostnames: [`agentrouter.org`, `ps.air-outer.com`],
-            titleWords: [`agent router`, `agentrouter`]
-          },
-          preset: bgSitesState.f
-        };
+        bgSitesState.routerTemplates = createRouterTemplates({
+          closeModalSelectors: bgCheckinState.o,
+          username: bgCheckinState.s,
+          password: bgCheckinState.c
+        });
         break;
       }
       case 13: {
@@ -12729,31 +13030,6 @@
               family: bgSitesState.d.NEW_API,
               checkinPath: `/console/personal`,
               checkin: { pathPatterns: [`/console/personal*`], titleWords: [`每日签到`] },
-              quotaPerUnit: 5e5
-            }
-          }
-        };
-        break;
-      }
-      case 17: {
-        bgSitesState.v = {
-          id: `anyrouter`,
-          label: `AnyRouter（登录即签到）`,
-          siteType: bgSitesState.u.ANYROUTER,
-          fingerprints: { hostnames: [`anyrouter.top`], titleWords: [`any router`, `anyrouter`] },
-          preset: {
-            selectors: {
-              username: bgCheckinState.s.join(`, `),
-              password: bgCheckinState.c.join(`, `),
-              submit: `button[type="submit"], button.semi-button-primary`
-            },
-            loginMethod: `auto`,
-            closeModalSelectors: bgCheckinState.o,
-            checkin: { method: `none` },
-            adapter: {
-              siteType: bgSitesState.u.ANYROUTER,
-              family: bgSitesState.d.NEW_API,
-              checkinPath: ``,
               quotaPerUnit: 5e5
             }
           }
@@ -12975,7 +13251,7 @@
           closeModalSelectors: [...bgSitesState.E.preset.closeModalSelectors],
           oauthButtonSelector: `text=GitHub`,
           checkin: {
-            ...bgSitesState.E.preset.checkin,
+            ...withTaBiAiButtons(bgSitesState.E.preset.checkin),
             entry: {
               readySelector: [
                 `button >> text=立即签到`,
@@ -13185,12 +13461,12 @@
       }
       case 34: {
         bgSitesState.ie = [
-          bgSitesState.p,
+          bgSitesState.routerTemplates.agentRouter,
           bgSitesState.m,
           bgSitesState.h,
           bgSitesState.g,
           bgSitesState._,
-          bgSitesState.v,
+          bgSitesState.routerTemplates.anyRouter,
           bgSitesState.b,
           bgSitesState.x,
           bgSitesState.C,
@@ -13395,16 +13671,17 @@
       }
       case 127: {
         Object.assign(bgSitesState.store, {
-          addSite(e2) {
+          addSite(input) {
             return bgPlatformState.withAppDataLock(async () => {
-              bgCheckinState.Dt(e2);
+              const site = newSiteWithDefaults(input, bgSitesState.routerTemplates);
+              bgCheckinState.Dt(site);
               let [n, i] = await Promise.all([
                 bgPlatformState.t.get(bgPlatformState.r.sites, []),
                 bgPlatformState.t.get(bgPlatformState.r.proxies, [])
               ]);
-              bgProxiesState.vo(e2.proxyId, bgProxiesState.go(i)), await bgPlatformState.t.set(
+              bgProxiesState.vo(site.proxyId, bgProxiesState.go(i)), await bgPlatformState.t.set(
                 bgPlatformState.r.sites,
-                n.concat({ ...e2, id: bgPlatformState.createPrefixedId(`site`) })
+                n.concat({ ...site, id: bgPlatformState.createPrefixedId(`site`) })
               );
             });
           }
@@ -13413,18 +13690,20 @@
       }
       case 128: {
         Object.assign(bgSitesState.store, {
-          addSites(e2, n, i = false) {
+          addSites(inputs, n, i = false) {
             return bgPlatformState.withAppDataLock(async () => {
-              e2.forEach(bgCheckinState.Dt);
+              const sites = inputs.map(
+                (input) => newSiteWithDefaults(input, bgSitesState.routerTemplates)
+              );
+              sites.forEach(bgCheckinState.Dt);
               let [a, o] = await Promise.all([
                 bgPlatformState.t.get(bgPlatformState.r.sites, []),
                 bgPlatformState.t.get(bgPlatformState.r.proxies, [])
-              ]), s2 = bgProxiesState.go(o), c = new Set(n);
-              a.forEach((e3) => c.add(e3.loginUrl.trim()));
+              ]), s2 = bgProxiesState.go(o), c = importLoginUrls(n, a);
               let l = [];
-              for (let t of e2) {
-                let e3 = t.loginUrl.trim();
-                !e3 || !i && c.has(e3) || t.proxyId && !s2.has(t.proxyId) || (c.add(e3), l.push({ ...t, id: bgPlatformState.createPrefixedId(`site`) }));
+              for (let t of sites) {
+                let e2 = t.loginUrl.trim();
+                !e2 || !i && c.has(e2) || t.proxyId && !s2.has(t.proxyId) || (c.add(e2), l.push({ ...t, id: bgPlatformState.createPrefixedId(`site`) }));
               }
               return l.length && await bgPlatformState.t.set(bgPlatformState.r.sites, a.concat(l)), l.length;
             });
@@ -13434,8 +13713,9 @@
       }
       case 129: {
         Object.assign(bgSitesState.store, {
-          updateSite(e2, n) {
+          updateSite(e2, patch) {
             return bgPlatformState.withAppDataLock(async () => {
+              const n = siteLoginPatch(patch);
               let [i, a] = await Promise.all([
                 bgPlatformState.t.get(bgPlatformState.r.sites, []),
                 bgPlatformState.t.get(bgPlatformState.r.proxies, [])
@@ -14480,7 +14760,7 @@
           }), chrome.runtime.onStartup.addListener(() => {
             bgCheckinState.pm();
           }), chrome.alarms.onAlarm.addListener((e2) => {
-            e2.name === bgCheckinState.Rp && (bgCheckinState.Ph(), bgCheckinState.Fh()), e2.name === bgCheckinState.zp && bgCheckinState.vm(e2.scheduledTime), e2.name === bgProxiesState.Bp && bgProxiesState._h().catch(() => {
+            e2.name === bgCheckinState.Rp && (bgCheckinState.Ph(), bgCheckinState.Fh(), bgCheckinState.retryScheduledCheckin()), e2.name === bgCheckinState.zp && bgCheckinState.handleScheduleAlarm(), e2.name === bgProxiesState.Bp && bgProxiesState._h().catch(() => {
             });
           }), chrome.webNavigation.onErrorOccurred.addListener((e2) => {
             e2.frameId === 0 && bgCheckinState.Nh(e2.tabId, e2.error);

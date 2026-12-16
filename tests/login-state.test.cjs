@@ -61,6 +61,14 @@ test('login state: OAuth returning to the same page confirms two fresh server id
   assert.equal(fixture.now(), 300);
 });
 
+test('login state: rejected samples without a message cannot confirm the previous profile', () => {
+  const page = { sameOrigin: true, logoutControl: true };
+  const state = classifyLoginState(page, [user('42'), { ...user('42'), sessionRejected: true }]);
+  assert.equal(state.status, 'pending');
+  assert.equal(state.reason, 'session_probe_rejected');
+  assert.equal(state.identity, undefined);
+});
+
 test('login state: page success controls preserve stable current-user details', () => {
   for (const [control] of pageSuccessControls) {
     const current = {
@@ -323,6 +331,56 @@ test('login state: a verification step appearing during an identity request stil
   assert.equal(state.status, 'blocked');
   assert.equal(state.reason, 'second_factor_pending');
   assert.equal(fixture.identityReads(), 2);
+});
+
+test('login state: returning to the login form breaks the sequence of current-user reads', async () => {
+  const ready = { sameOrigin: true };
+  for (const pages of [
+    [ready, ready, { ...ready, loginForm: true }, ready],
+    [ready, { ...ready, loginForm: true }, ready],
+  ]) {
+    const fixture = resolver({
+      identities: [user('42'), user('42'), user('43'), user('43')],
+      pages,
+    });
+    const state = await fixture.reader.wait({}, { timeoutMs: 1800 });
+    assert.equal(state.status, 'authenticated');
+    assert.equal(state.identity.userId, '43');
+    assert.equal(fixture.identityReads(), 4);
+  }
+});
+
+test('login state: a form appearing during a read is actionable without retaining the old profile', async () => {
+  const ready = { sameOrigin: true };
+  const fixture = resolver({
+    identities: [user('42')],
+    pages: [ready, { ...ready, loginForm: true }, ready],
+  });
+  const state = await fixture.reader.wait({}, { stopOnLoginForm: true });
+  assert.equal(state.reason, 'login_form_visible');
+  assert.equal(state.identity, undefined);
+  assert.equal(fixture.identityReads(), 1);
+});
+
+test('login state: a verification screen interrupts even a pending identity read', async () => {
+  const ready = { sameOrigin: true };
+  const fixture = resolver({
+    identities: [{ identityPending: '页面正在更新' }, user('42'), user('42')],
+    pages: [ready, { ...ready, secondFactor: '邮箱验证' }, ready],
+  });
+  const state = await fixture.reader.wait({});
+  assert.equal(state.status, 'blocked');
+  assert.equal(state.reason, 'second_factor_pending');
+  assert.equal(fixture.identityReads(), 1);
+});
+
+test('login state: a stale success control cannot confirm a missing second sample', () => {
+  for (const [control] of pageSuccessControls) {
+    const state = classifyLoginState({ sameOrigin: true, [control]: true }, [user('42'), null]);
+    assert.equal(state.status, 'pending');
+    assert.equal(state.reason, 'identity_unstable');
+    assert.equal(state.identity, undefined);
+  }
 });
 
 test('login state: a visible login form avoids probes and waiting while an established page is immediate', async () => {

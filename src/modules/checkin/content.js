@@ -1,5 +1,18 @@
 import { bindContentState } from '../../shared/content-runtime.js';
 import {
+  checkinSuccessWords,
+  checkinAlreadyWords,
+  checkinMessageWithoutTotals,
+  checkinRequestHeaders,
+  compareBalances,
+  excludesCheckinMessage,
+  loginCheckinConfirmed,
+  readCheckinResponse,
+  responseObject,
+  responseMessage,
+  isHtmlResponse,
+} from '../../shared/checkin-results.js';
+import {
   SiteIdentityResolver,
   compareAccountIdentity,
   findIdentityMatch,
@@ -465,7 +478,6 @@ export function createCheckinAutoContent(__contentScope, sessionEvidence) {
     'ap',
     'op',
     'sp',
-    'cp',
     'lp',
     'up',
     'dp',
@@ -649,29 +661,17 @@ export function createCheckinAutoContent(__contentScope, sessionEvidence) {
     return (0, __contentScope.St)(e) ? !0 : !!(0, __contentScope.yt)(document, e);
   }
 
-  function wt(e, t = __contentScope.F, n) {
-    let r = (0, __contentScope.L)(e);
-    if (__contentScope.ct.test(r) && !__contentScope.lt.test(r))
-      return {
-        verdict: `keep`,
-        reason: `候选关闭按钮自身是签到动作「${r.slice(0, 20)}」`,
-      };
-    let i = n ?? (0, __contentScope.vt)(e);
-    if ((0, __contentScope.ht)(r)) return { verdict: `close` };
-    if (i) {
-      let e = (0, __contentScope.yt)(i, t);
-      if (e) {
-        let t = e.text ? `「${e.text.slice(0, 20)}」` : ``;
-        return { verdict: `keep`, reason: `弹窗内含签到${e.kind}${t}` };
-      }
-      return { verdict: `close` };
-    }
-    return (0, __contentScope.St)(t) && !(0, __contentScope.ht)(r)
-      ? {
-          verdict: `keep`,
-          reason: `关闭按钮归属不明，且页面存在含签到控件的弹窗`,
-        }
-      : { verdict: `close` };
+  function wt(button, alreadyWords = __contentScope.F, dialog = button.closest(__contentScope.Mt)) {
+    if (!dialog || !isOrdinaryNotice(dialog, alreadyWords))
+      return { verdict: `keep`, reason: `无法确认是普通公告` };
+    const label = (button.innerText ?? ``).trim() || (0, __contentScope.L)(button);
+    const dismiss = label
+      ? (0, __contentScope.ht)(label) ||
+        __contentScope.gt.has(label.replace(/\s+/g, ``).toLowerCase())
+      : button.matches(
+          `.semi-modal-close, .ant-modal-close, .modal-close, .close-btn, [data-slot="dialog-close"], [data-radix-dialog-close]`,
+        );
+    return dismiss ? { verdict: `close` } : { verdict: `keep`, reason: `这个控件不是公告关闭按钮` };
   }
 
   function Ft(e) {
@@ -954,34 +954,52 @@ export function createCheckinAutoContent(__contentScope, sessionEvidence) {
     return { closed: a, kept: o, lostEvidence: s };
   }
 
-  function Xt(e) {
-    return [...e.querySelectorAll(__contentScope.Ut), ...(0, __contentScope.z)(e)].some(
-      (e) =>
-        (0, __contentScope.It)(e) &&
-        ((0, __contentScope.ht)((0, __contentScope.L)(e)) || (0, __contentScope._t)(e)),
+  function isOrdinaryNotice(dialog, alreadyWords) {
+    if (!dialog.matches(__contentScope.Mt)) return !1;
+    const heading = dialog.querySelector(
+      `h1, h2, h3, h4, [role="heading"], .semi-modal-title, .ant-modal-title, [data-slot="dialog-title"]`,
     );
+    const title =
+      heading?.innerText ||
+      dialog.getAttribute(`aria-label`) ||
+      dialog.innerText.split(/\r?\n/, 1)[0];
+    if (
+      !/^(?:(?:系统|系统更新|重要|最新|网站|站点|站内|平台|服务|更新|维护|温馨|通知)?(?:公告|通知|通告)|(?:(?:system|service|important|site|maintenance)\s+)?(?:announcements?|notices?)\b)/i.test(
+        title.trim(),
+      )
+    )
+      return !1;
+    if (
+      dialog.querySelector(
+        `form, input:not([type="hidden"]), textarea, select, [contenteditable="true"], iframe, canvas, [role="slider"]`,
+      )
+    )
+      return !1;
+    const controls = (0, __contentScope.z)(dialog).map(__contentScope.L).join(` `);
+    if (
+      /授权|授權|同意|协议|協議|隐私|隱私|验证|驗證|滑块|滑塊|扫码|掃碼|领取|領取|奖励|獎勵|签到成功|已签到|抽奖|支付|删除|authorize|authorization|consent|accept|privacy|terms|captcha|verif(?:y|ication)|slider|claim|reward/i.test(
+        `${dialog.innerText} ${controls}`,
+      ) ||
+      /登录|登入|签到|簽到|打卡|sign[\s-]?in|log[\s-]?in|check[\s-]?in/i.test(controls)
+    )
+      return !1;
+    return !(0, __contentScope.yt)(dialog, alreadyWords);
   }
 
   async function Zt(e, t, n, r) {
     let i = (0, __contentScope.Ft)(n);
     if (!i) return `absent`;
-    if ((0, __contentScope.St)(e)) return `functional`;
-    let a = (0, __contentScope.Lt)(i);
-    if (a.some((t) => (0, __contentScope.yt)(t, e))) return `functional`;
-    let o = `${__contentScope.ft.join(`, `)}, ${__contentScope.Mt}`,
-      s = [
-        ...new Set(
-          a.flatMap((e) => [...(e.matches(o) ? [e] : []), ...(0, __contentScope.xe)(o, e)]),
-        ),
-      ].filter(__contentScope.It);
-    if (s.length === 0 && !a.some((e) => (0, __contentScope.Xt)(e))) return `skipped`;
+    const dialogs = [...document.querySelectorAll(__contentScope.Mt)].filter(__contentScope.It);
+    if (dialogs.length !== 1) return `skipped`;
+    const [dialog] = dialogs;
+    if (!(0, __contentScope.Lt)(i).some((root) => root.contains(dialog))) return `skipped`;
+    if (!isOrdinaryNotice(dialog, e)) return `functional`;
     if (r.escapedOverlays.has(i)) return `failed`;
     r.escapedOverlays.add(i);
     let c = r.failedButtons.size > 0 ? `已尝试的公告关闭按钮未生效` : `当前公告没有可用的关闭按钮`;
     t.push(`${c}（${(0, __contentScope.N)(i)}），尝试一次 Esc`);
-    let l = document.activeElement;
     return (
-      (0, __contentScope.Ye)([l && s.some((e) => e.contains(l)) ? l : (s[s.length - 1] ?? i)]),
+      (0, __contentScope.Ye)([dialog]),
       (await (0, __contentScope.Jt)(i, n, __contentScope.Dt)) ? `gone` : `failed`
     );
   }
@@ -1030,7 +1048,7 @@ export function createCheckinAutoContent(__contentScope, sessionEvidence) {
         : d === `gone`
           ? t.push(`已用 Esc 关闭挡住页面的公告弹窗`)
           : l > 0 || d === `functional`
-            ? t.push(`保留了 ${Math.max(l, 1)} 个含登录/签到控件的弹窗，未作为公告关闭`)
+            ? t.push(`已保留需要操作或用途不明的弹窗，未作为公告关闭`)
             : f
               ? d === `failed`
                 ? t.push(
@@ -1249,6 +1267,24 @@ export function createCheckinAutoContent(__contentScope, sessionEvidence) {
     );
   }
 
+  function isPasswordLoginControl(control) {
+    const label = (
+      control.innerText ||
+      control.textContent ||
+      control.getAttribute(`aria-label`) ||
+      control.value ||
+      ``
+    ).replace(/\s+/g, ``);
+    return (
+      !/忘记|重置|找回|修改|验证码|登录链接|forgot|reset|recover|change|signup|register|emailcode|magiclink/i.test(
+        label,
+      ) &&
+      /^(?:使用|通过|用)?(?:邮箱或用户名|用户名或邮箱|邮箱|用户名|账号|密码|账密|账号密码)(?:登录|登陆|登入)[.!。！›»>→]*$|账号密码|^(?:sign|log)in(?:with|using)?(?:email|password)$|^(?:use|continuewith)password$|^password(?:login)?$/i.test(
+        label,
+      )
+    );
+  }
+
   function Nn() {
     let e;
     try {
@@ -1268,17 +1304,19 @@ export function createCheckinAutoContent(__contentScope, sessionEvidence) {
   }
 
   function In() {
+    let loginButton = null;
     for (let e of document.querySelectorAll(`button, [role="button"]`)) {
       if (!(0, __contentScope.O)(e) || isLoginHelpControl(e)) continue;
+      if (isPasswordLoginControl(e)) return e;
       let t = (0, __contentScope.Rn)(e).replace(/\s+/g, ``).toLowerCase();
       if (
         t &&
         !__contentScope.Fn.some((e) => t.includes(e.replace(/\s+/g, ``))) &&
         (directLoginLabel.test(t) || __contentScope.Pn.some((e) => t.includes(e)))
       )
-        return e;
+        loginButton ??= e;
     }
-    return null;
+    return loginButton;
   }
 
   function Ln() {
@@ -1421,7 +1459,7 @@ export function createCheckinAutoContent(__contentScope, sessionEvidence) {
   function describeLoginControl(control) {
     if (!(0, __contentScope.O)(control) || isLoginHelpControl(control)) return null;
     const matchText = (0, __contentScope.Rn)(control).replace(/\s+/g, ` `).trim().slice(0, 120);
-    if (directLoginLabel.test(matchText)) return null;
+    if (directLoginLabel.test(matchText) || isPasswordLoginControl(control)) return null;
     let hrefPath = ``,
       url = null;
     try {
@@ -1525,7 +1563,11 @@ export function createCheckinAutoContent(__contentScope, sessionEvidence) {
       /^(?:第三方(?:账号)?登录|授权(?:登录|并登录)?|(?:使用|通过|用).+(?:登录|登陆|登入|继续)|(?:sign[\s-]?in|log[\s-]?in)\s+with\s+.+|continue\s+with\s+.+|(?:oauth|openid|oidc|sso)(?:\s+(?:login|sign[\s-]?in))?)[.!。！›»>→]*$/i.test(
         matchText,
       );
-    if (!authPath && !authorizationAction) return null;
+    if (
+      !authorizationAction &&
+      (!authPath || (url.origin === location.origin && /^\/(?:login|sign-?in)\/?$/i.test(hrefPath)))
+    )
+      return null;
     let hash = 2166136261;
     for (const char of `${matchText}|${hrefPath}`)
       hash = Math.imul(hash ^ char.charCodeAt(0), 16777619);
@@ -1744,7 +1786,7 @@ export function createCheckinAutoContent(__contentScope, sessionEvidence) {
   function nr() {
     return (0, __contentScope.D)(__contentScope.$t) ||
       (typeof __contentScope.zp === `function` && (0, __contentScope.zp)())
-      ? `二次验证验证码`
+      ? `一次性验证码`
       : null;
   }
 
@@ -3634,36 +3676,6 @@ export function createCheckinAutoContent(__contentScope, sessionEvidence) {
     }
   }
 
-  function Wa(e, t) {
-    if (
-      !e ||
-      !t ||
-      (e.fromVisibleText &&
-        t.fromVisibleText &&
-        e.visiblePath &&
-        t.visiblePath &&
-        e.visiblePath !== t.visiblePath)
-    )
-      return { verdict: `unknown` };
-    let n = e.quota + e.usedQuota,
-      r = t.quota + t.usedQuota - n,
-      i = t.usedQuota - e.usedQuota,
-      a = t.quota - e.quota,
-      o;
-    return (
-      (o =
-        r > __contentScope.Ua ? `rewarded` : i > __contentScope.Ua ? `already-used` : `unchanged`),
-      {
-        reward: r,
-        usageDelta: i,
-        balanceDelta: a,
-        verdict: o,
-        quotaAfter: t.quota,
-        ...(t.symbol ? { balanceSymbol: t.symbol } : {}),
-      }
-    );
-  }
-
   function Ga(e, t, n) {
     if (!e.verdict || e.verdict === `unknown`) return null;
     let r = t && t > 0 ? t : n === __contentScope.s.NEW_API ? 5e5 : 1,
@@ -4107,6 +4119,28 @@ export function createCheckinAutoContent(__contentScope, sessionEvidence) {
     return n.length > 0 ? { kind: `already`, words: n.slice(0, 4) } : { kind: `unknown` };
   }
 
+  function isExcludedCheckinResult(element, text) {
+    return (
+      element.closest(
+        `table, [role="grid"], [class*="calendar" i], [class*="legend" i], [data-slot*="calendar" i]`,
+      ) || excludesCheckinMessage(text)
+    );
+  }
+
+  function currentResultControl(selector) {
+    for (const part of (0, __contentScope.we)(selector)) {
+      const expected = /(?:^|>>)\s*text=(.+)$/i.exec(part)?.[1].trim();
+      for (const element of (0, __contentScope.xe)(part)) {
+        const label = (0, __contentScope.L)(element);
+        const current = checkinMessageWithoutTotals(label);
+        if (isExcludedCheckinResult(element, current)) continue;
+        if (expected && label !== current && !(0, __contentScope.I)(current, [expected])) continue;
+        return element;
+      }
+    }
+    return null;
+  }
+
   function readCheckinResultWords(root, words) {
     const page = root === document ? document.body : root;
     const elements = [page, ...page.querySelectorAll(`*`)];
@@ -4127,21 +4161,21 @@ export function createCheckinAutoContent(__contentScope, sessionEvidence) {
       if (alreadyWord && pendingCheckin) return !1;
       return elements.some((element) => {
         if (!(0, __contentScope.O)(element)) return !1;
-        const text = (element.innerText ?? element.textContent ?? ``).replace(/\s+/g, ` `).trim();
+        const text = checkinMessageWithoutTotals(
+          (element.innerText ?? element.textContent ?? ``).replace(/\s+/g, ` `).trim(),
+        );
         if (
           text.length > 240 ||
           (0, __contentScope.et)(text, [word]).length === 0 ||
           [...element.children].some(
             (child) =>
               (0, __contentScope.O)(child) &&
-              (0, __contentScope.et)(child.innerText ?? child.textContent ?? ``, [word]).length > 0,
+              (0, __contentScope.et)(
+                checkinMessageWithoutTotals(child.innerText ?? child.textContent ?? ``),
+                [word],
+              ).length > 0,
           ) ||
-          element.closest(
-            `table, [role="grid"], [class*="calendar" i], [class*="legend" i], [data-slot*="calendar" i]`,
-          ) ||
-          /累计|累計|连续|連續|总计|總計|历史|歷史|记录|記錄|日历|日曆|说明|說明|规则|規則|例如|示例|尚未|未签到|未簽到|签到失败|簽到失敗|未成功|(?:已签到|已簽到)\s*\d+\s*(?:天|日|次)|\bhistory\b|\brecords?\b|\blegend\b|\bexample\b/i.test(
-            text,
-          )
+          isExcludedCheckinResult(element, text)
         )
           return !1;
         if (!alreadyWord) return !0;
@@ -4157,7 +4191,23 @@ export function createCheckinAutoContent(__contentScope, sessionEvidence) {
     });
   }
 
-  function Uu() {
+  function Uu(checkin, submittedReward = false) {
+    if (checkin) {
+      for (const [kind, selector] of [
+        [`already`, checkin.alreadySelector],
+        [`success`, checkin.successSelector],
+      ]) {
+        if (selector && currentResultControl(selector)) return { kind };
+      }
+      const alreadyWords = checkin.alreadyText?.length ? checkin.alreadyText : __contentScope.F;
+      const successWords = checkin.successText?.length ? checkin.successText : __contentScope.tt;
+      if (readCheckinResultWords(document.body, alreadyWords).length) return { kind: `already` };
+      const receiptWords = submittedReward
+        ? [...new Set([...successWords, ...__contentScope.ep])]
+        : successWords;
+      if (readCheckinResultWords(document.body, receiptWords).length) return { kind: `success` };
+      return { kind: `unknown` };
+    }
     return (0, __contentScope.Wu)(document.body);
   }
 
@@ -4243,7 +4293,11 @@ export function createCheckinAutoContent(__contentScope, sessionEvidence) {
           (0, __contentScope.Zu)(e) &&
           (!t || (0, __contentScope.Md)({ ...t, text: void 0 }, e) === null),
       ),
-      r = (e) => (0, __contentScope.et)((0, __contentScope.L)(e), __contentScope.F),
+      r = (e) =>
+        (0, __contentScope.et)(
+          checkinMessageWithoutTotals((0, __contentScope.L)(e)),
+          __contentScope.F,
+        ),
       i = n.filter(
         (e) =>
           !(0, __contentScope.R)(e) &&
@@ -4260,7 +4314,12 @@ export function createCheckinAutoContent(__contentScope, sessionEvidence) {
       };
     }
     if (i.length > 1) return { kind: `ambiguous`, count: i.length };
-    let a = n.filter((e) => (0, __contentScope.R)(e) && r(e).length > 0);
+    let a = n.filter(
+      (e) =>
+        (0, __contentScope.R)(e) &&
+        r(e).length > 0 &&
+        !isExcludedCheckinResult(e, checkinMessageWithoutTotals((0, __contentScope.L)(e))),
+    );
     return a.length === 1
       ? { kind: `already`, words: r(a[0]) }
       : a.length > 1
@@ -4498,6 +4557,10 @@ export function createCheckinAutoContent(__contentScope, sessionEvidence) {
     return document.body?.innerText ?? document.body?.textContent ?? ``;
   }
 
+  function learnedResultWords(words) {
+    return words.filter((word) => word !== '今日已' && word !== '已生效');
+  }
+
   function Dd(e, t = `any`) {
     if (!e?.length) return !1;
     let words = e.filter((word) => word.trim()).map((word) => word.trim()),
@@ -4509,7 +4572,7 @@ export function createCheckinAutoContent(__contentScope, sessionEvidence) {
       ],
       resultCondition = words.some((word) => (0, __contentScope.et)(word, resultWords).length > 0),
       n = resultCondition
-        ? (0, __contentScope.readCheckinResultWords)(document, words)
+        ? (0, __contentScope.readCheckinResultWords)(document, learnedResultWords(words))
         : (0, __contentScope.et)((0, __contentScope.Ed)(), words),
       r = words.map((word) => n.includes(word));
     return t === `all` ? r.length > 0 && r.every(Boolean) : r.some(Boolean);
@@ -4732,7 +4795,10 @@ export function createCheckinAutoContent(__contentScope, sessionEvidence) {
       const resultWords = selectorText && !a ? [...words, selectorText[1].trim()] : words;
       const matched = resultWords.length
         ? e.result
-          ? (0, __contentScope.readCheckinResultWords)(selected ?? document, resultWords)
+          ? (0, __contentScope.readCheckinResultWords)(
+              selected ?? document,
+              learnedResultWords(resultWords),
+            )
           : selected
             ? (0, __contentScope.et)((0, __contentScope.Vu)(selected), resultWords)
             : resultWords.filter((word) => (0, __contentScope.Dd)([word]))
@@ -5140,17 +5206,19 @@ export function createCheckinAutoContent(__contentScope, sessionEvidence) {
           (_.scrollIntoView({ block: `center`, inline: `center` }),
           n.push(`工作流将已定位的 ${t.selector} 滚入视口`),
           await (0, __contentScope.w)(150));
+        i.routeNext && (n.push(`工作流回放中间页点击 ${t.selector}`), await r.beforeNavigate?.());
+        const interrupted = await r.checkpoint?.({ phase: `action`, step: t });
+        if (interrupted) return interrupted;
+        if (v && !_.isConnected)
+          return {
+            status: `failed`,
+            message: `会话核验期间工作流控件已变化，已停止点击`,
+          };
+        const checkinAction = !i.routeNext && (u || (0, __contentScope.Zu)(_));
+        if (checkinAction) await r.beforeCheckinSubmit?.();
         try {
-          i.routeNext && (n.push(`工作流回放中间页点击 ${t.selector}`), await r.beforeNavigate?.());
-          let e = await r.checkpoint?.({ phase: `action`, step: t });
-          if (e) return e;
-          if (v && !_.isConnected)
-            return {
-              status: `failed`,
-              message: `会话核验期间工作流控件已变化，已停止点击`,
-            };
           let a = await (0, __contentScope.M)(_, {
-              mayNavigate: !!i.routeNext,
+              mayNavigate: !!i.routeNext || checkinAction,
               ...(t.anchor ? { anchor: t.anchor } : {}),
               ...(t.gesture ? { gesture: t.gesture } : {}),
               ...(t.key ? { key: t.key } : {}),
@@ -5184,7 +5252,7 @@ export function createCheckinAutoContent(__contentScope, sessionEvidence) {
               }
             : { status: `navigate`, url: e.href };
         }
-        return r.afterAction && !(await r.afterAction({ checkinAction: u }))
+        return r.afterAction && !(await r.afterAction({ checkinAction }))
           ? {
               status: `failed`,
               message: i.routeNext
@@ -5421,9 +5489,9 @@ export function createCheckinAutoContent(__contentScope, sessionEvidence) {
             status: `failed`,
             message: `工作流拖拽原语 realDrag 尚未在 dom-utils 落地，无法回放拖拽 ${t.selector} → ${t.toSelector}`,
           };
+        const interrupted = await r.checkpoint?.({ phase: `action`, step: t });
+        if (interrupted) return interrupted;
         try {
-          let e = await r.checkpoint?.({ phase: `action`, step: t });
-          if (e) return e;
           await o(i, a, {
             fromAnchor: t.anchor,
             toAnchor: t.toAnchor,
@@ -5571,76 +5639,8 @@ export function createCheckinAutoContent(__contentScope, sessionEvidence) {
     };
   }
 
-  function hf(e) {
-    return typeof e == `object` && e && !Array.isArray(e) ? e : null;
-  }
-
-  function gf(e) {
-    let t = (0, __contentScope.hf)(e.data),
-      n = e.message ?? e.msg ?? t?.message ?? t?.msg;
-    return typeof n == `string` ? n : ``;
-  }
-
-  function _f(e, t) {
-    let n = e.toLowerCase(),
-      r = t.trimStart().slice(0, 512).toLowerCase();
-    return (
-      n.includes(`text/html`) ||
-      n.includes(`application/xhtml+xml`) ||
-      /^<!doctype\s+html\b/.test(r) ||
-      /^<html\b/.test(r) ||
-      /<(?:head|body|form)\b/.test(r)
-    );
-  }
-
-  function vf(e, t, n, r) {
-    if (e === 401 || e === 403)
-      return { verdict: `auth-expired`, message: `登录态无效（HTTP ${e}）` };
-    if (e === 404 || e === 405)
-      return {
-        verdict: `unsupported`,
-        message: `站点没有这个签到接口（HTTP ${e}）`,
-      };
-    if ((0, __contentScope._f)(t, n))
-      return { verdict: `unsupported`, message: `接口返回 HTML 页面而非 JSON` };
-    let i = null;
-    try {
-      i = (0, __contentScope.hf)(JSON.parse(n));
-    } catch {
-      i = null;
-    }
-    if (!i)
-      return e >= 400
-        ? { verdict: `unsupported`, message: `接口返回 HTTP ${e}` }
-        : (0, __contentScope.yf)(n, r.already)
-          ? { verdict: `claims-already`, message: `接口提示今日已签到` }
-          : (0, __contentScope.yf)(n, r.success)
-            ? { verdict: `claims-success`, message: `接口返回签到成功` }
-            : {
-                verdict: `unreadable`,
-                message: `响应不是 JSON 且无可识别文案`,
-              };
-    let a = (0, __contentScope.hf)(i.data),
-      o = (0, __contentScope.gf)(i);
-    return e >= 400 || i.success === !1 || a?.success === !1
-      ? (0, __contentScope.yf)(o, r.already)
-        ? { verdict: `claims-already`, message: o || `接口提示今日已签到` }
-        : {
-            verdict: `claims-failure`,
-            message: o || `接口返回失败（HTTP ${e}）`,
-          }
-      : i.already === !0 || a?.already === !0
-        ? { verdict: `claims-already`, message: o || `接口提示今日已签到` }
-        : (0, __contentScope.yf)(o, r.already)
-          ? { verdict: `claims-already`, message: o }
-          : i.success === !0 || a?.success === !0 || i.code === 0 || i.ret === 1
-            ? { verdict: `claims-success`, message: o || `接口返回成功标志` }
-            : (0, __contentScope.yf)(o, r.success)
-              ? { verdict: `claims-success`, message: o }
-              : {
-                  verdict: `unreadable`,
-                  message: o || `响应缺少可识别的成功或已签到标志`,
-                };
+  function vf(status, contentType, body, words) {
+    return readCheckinResponse(status, contentType, body, words, __contentScope.yf);
   }
 
   function yf(e, t) {
@@ -5689,6 +5689,18 @@ export function createCheckinAutoContent(__contentScope, sessionEvidence) {
     }
   }
 
+  function readLoginCheckinReceipt(checkin, options) {
+    const result = (0, __contentScope.Uu)(checkin);
+    if (!loginCheckinConfirmed(result.kind, options.loginHappenedThisRun, false))
+      return {
+        status: `unverified`,
+        message: `页面没有显示今天的签到结果，无法确认「登录即签到」已完成`,
+      };
+    return result.kind === `already`
+      ? { status: `already`, message: `页面显示今日已签到` }
+      : { status: `success`, message: `本轮登录后页面显示签到成功` };
+  }
+
   async function Nf(e, t, n = {}) {
     let r = e.checkin,
       i = r?.method ?? `auto`;
@@ -5732,13 +5744,20 @@ export function createCheckinAutoContent(__contentScope, sessionEvidence) {
         g =
           e.adapter?.quotaPerUnit ??
           ((0, __contentScope.$r)(e).family === __contentScope.s.NEW_API ? 5e5 : 1);
-      for (let t = 0; t < o; t += 1) {
-        await (0, __contentScope.w)(t === 0 ? 800 : 1e3);
-        let n = await (0, __contentScope.za)(e);
-        n && (c = n);
+      for (let attempt = 0; attempt < o; attempt += 1) {
+        await (0, __contentScope.w)(attempt === 0 ? 800 : 1e3);
+        const snapshot = await (0, __contentScope.za)(e);
+        if (snapshot) c = snapshot;
+        if (a === `none` && h.status === `unverified`) {
+          h = readLoginCheckinReceipt(e.checkin, n);
+          if (h.status !== `unverified`) {
+            i = h.status === `already` && !u;
+            t.push(h.message);
+          }
+        }
         let r = (0, __contentScope.Oa)(p, document.body?.innerText ?? ``, g);
         if ((r != null && (m = r), !f)) {
-          if (c) break;
+          if (c && (a !== `none` || h.status !== `unverified`)) break;
         } else if (((d = (0, __contentScope.Wa)(f, c ?? void 0)), d.verdict === `rewarded`)) break;
       }
       if (i) {
@@ -5805,9 +5824,7 @@ export function createCheckinAutoContent(__contentScope, sessionEvidence) {
       }
       return h.status === `unverified` &&
         a === `none` &&
-        n.loginHappenedThisRun &&
-        l &&
-        d.verdict === `rewarded`
+        loginCheckinConfirmed(h.status, n.loginHappenedThisRun, !!l && d.verdict === `rewarded`)
         ? (t.push(`页面没有签到控件也没有完成文案，但登录前余额差分确认奖励已到账`),
           {
             status: `success`,
@@ -5835,6 +5852,7 @@ export function createCheckinAutoContent(__contentScope, sessionEvidence) {
     let i = await (0, __contentScope.mf)(e, t?.workflow, n, {
       checkpoint: r.workflowCheckpoint,
       beforeAction: r.beforeCheckinClick,
+      beforeCheckinSubmit: r.beforeCheckinSubmit,
       afterAction: r.afterCheckinClick,
       beforeNavigate: r.beforeWorkflowNavigate,
       whileWaitingForResult: r.whileWaitingForCheckinResult,
@@ -5882,17 +5900,21 @@ export function createCheckinAutoContent(__contentScope, sessionEvidence) {
     return [...new Set([...i, ...r])];
   }
 
-  function Hf(e) {
+  function Hf(alreadyWords) {
     return (
-      (0, __contentScope.z)().find(
-        (t) => (0, __contentScope.R)(t) && (0, __contentScope.I)((0, __contentScope.L)(t), e),
-      ) ?? null
+      (0, __contentScope.z)().find((control) => {
+        if (!(0, __contentScope.R)(control)) return false;
+        const label = checkinMessageWithoutTotals((0, __contentScope.L)(control));
+        return (
+          (0, __contentScope.I)(label, alreadyWords) && !isExcludedCheckinResult(control, label)
+        );
+      }) ?? null
     );
   }
 
   function Uf(e, t) {
     return (
-      (e?.alreadySelector ? (0, __contentScope.D)(e.alreadySelector) : null) ??
+      (e?.alreadySelector ? currentResultControl(e.alreadySelector) : null) ??
       (0, __contentScope.Hf)(t)
     );
   }
@@ -6120,29 +6142,23 @@ export function createCheckinAutoContent(__contentScope, sessionEvidence) {
     return null;
   }
 
-  function cp(e, t, n) {
-    return (0, __contentScope.I)(e, n) && !(0, __contentScope.I)(t, n);
-  }
-
   async function lp(e, t, n, r, i, a = !1) {
     let o = n?.alreadyText?.length ? n.alreadyText : __contentScope.F,
-      s = n?.successText?.length ? n.successText : __contentScope.tt,
-      c = document.body?.innerText ?? ``,
-      l = (0, __contentScope.I)(c, s),
-      u = (0, __contentScope.I)(c, o),
-      d = !!(n?.successSelector && (0, __contentScope.D)(n.successSelector)),
-      f = !!(n?.alreadySelector && (0, __contentScope.D)(n.alreadySelector)),
+      previousResult = (0, __contentScope.Uu)(n ?? {}).kind,
+      needsReward = !!n?.claimConfirmSelector?.trim(),
       p = !a && e ? { text: (0, __contentScope.L)(e), modal: (0, __contentScope.vt)(e) } : void 0;
-    if (a) r.push(`检测到上次主签到后尚待领取奖励，恢复二次确认流程`);
+    if (a) r.push(`主签到已提交，继续查找领取奖励按钮`);
     else {
       if (!e) return { status: `failed`, message: `未找到可点击的主签到按钮` };
-      let n = await (0, __contentScope.B)(e, t, r);
-      if (n)
+      const obstruction = await (0, __contentScope.B)(e, t, r);
+      if (obstruction)
         return {
           status: `blocked`,
-          message: `签到按钮被${(0, __contentScope.N)(n)}遮挡，可能有未关闭的公告弹窗`,
+          message: `签到按钮被${(0, __contentScope.N)(obstruction)}遮挡，可能有未关闭的公告弹窗`,
         };
       let a = (0, __contentScope.L)(e).slice(0, 30);
+      if (needsReward) await i.beforeRewardPage?.();
+      else await i.beforeCheckinSubmit?.();
       if (
         (await (0, __contentScope.M)(e, { mayNavigate: !0 }),
         r.push(`已点击自动识别的签到按钮「${a}」`),
@@ -6154,12 +6170,11 @@ export function createCheckinAutoContent(__contentScope, sessionEvidence) {
       h = Date.now(),
       g = h + 22e3,
       _ = h + __contentScope.rp,
-      v = !!n?.claimConfirmSelector?.trim(),
       y = new WeakSet(),
-      b = a,
+      rewardButtonSeen = false,
       x = !1,
       S = null,
-      C = c,
+      rewardAlreadyVisible = false,
       ee = !1,
       te = !1,
       ne = null;
@@ -6171,7 +6186,8 @@ export function createCheckinAutoContent(__contentScope, sessionEvidence) {
       let c = document.body?.innerText ?? ``;
       S = (0, __contentScope.ot)(c) ?? S;
       let h = (0, __contentScope.sp)(n, p);
-      if (h && ((b = !0), !y.has(h.control) && m < 5 && (!v || m === 0))) {
+      if (h) rewardButtonSeen = true;
+      if (h && !y.has(h.control) && m < 5 && (!needsReward || m === 0)) {
         if (h.pending) {
           x ||= (r.push(`已出现二次确认按钮，等待「领取奖励」解锁`), !0);
           continue;
@@ -6179,16 +6195,18 @@ export function createCheckinAutoContent(__contentScope, sessionEvidence) {
         if (!(await (0, __contentScope.zf)(i, r)))
           return { status: `failed`, message: __contentScope.Rf };
         let e = (0, __contentScope.sp)(n, p);
-        if (!e || e.pending || y.has(e.control) || (v && m > 0)) continue;
+        if (!e || e.pending || y.has(e.control) || (needsReward && m > 0)) continue;
         let a = (0, __contentScope.L)(e.control).slice(0, 20);
-        ((C = document.body?.innerText ?? ``),
+        ((rewardAlreadyVisible =
+          readCheckinResultWords(document.body, __contentScope.ep).length > 0),
           (ee = !!(0, __contentScope.Hf)(o)),
-          (te = !!(n?.alreadySelector && (0, __contentScope.D)(n.alreadySelector))));
+          (te = !!(n?.alreadySelector && currentResultControl(n.alreadySelector))));
         let s = await (0, __contentScope.B)(e.control, t, r, `二次确认按钮`);
         if (s) {
           r.push(`二次确认按钮被${(0, __contentScope.N)(s)}遮挡，稍后重新定位`);
           continue;
         }
+        await i.beforeCheckinSubmit?.();
         try {
           await (0, __contentScope.M)(e.control);
         } catch (e) {
@@ -6208,59 +6226,42 @@ export function createCheckinAutoContent(__contentScope, sessionEvidence) {
         ((g += l), (_ += l), await (0, __contentScope.w)(3200));
         continue;
       }
-      let re = (0, __contentScope.Hf)(o),
-        ie = n?.alreadySelector ? (0, __contentScope.D)(n.alreadySelector) : null;
       if (m > 0) {
-        if ((0, __contentScope.cp)(c, C, __contentScope.ep))
+        if (
+          !rewardAlreadyVisible &&
+          readCheckinResultWords(document.body, __contentScope.ep).length
+        )
           return { status: `success`, message: `页面出现领取奖励成功提示` };
-        if ((!ee && re) || (!te && ie))
+        if (
+          (!ee && (0, __contentScope.Hf)(o)) ||
+          (!te && n?.alreadySelector && currentResultControl(n.alreadySelector))
+        )
           return {
             status: `success`,
             message: `领取后页面新出现今日已签到状态`,
           };
         continue;
       }
-      if (b) continue;
-      let T = null;
-      if (
-        (!l && (0, __contentScope.I)(c, s)
-          ? (T = { status: `success`, message: `页面出现签到成功提示` })
-          : !u && (0, __contentScope.I)(c, o)
-            ? (T = { status: `success`, message: `点击后页面显示今日已签到` })
-            : e &&
-                document.contains(e) &&
-                (0, __contentScope.R)(e) &&
-                (0, __contentScope.I)((0, __contentScope.L)(e), o)
-              ? (T = { status: `success`, message: `签到按钮已变为今日已签到` })
-              : re
-                ? (T = {
-                    status: `success`,
-                    message: `签到按钮已替换为今日已签到状态`,
-                  })
-                : !d && n?.successSelector && (0, __contentScope.D)(n.successSelector)
-                  ? (T = { status: `success`, message: `命中签到成功标志` })
-                  : !f &&
-                    ie &&
-                    (T = {
-                      status: `success`,
-                      message: `点击后命中今日已签到标志`,
-                    }),
-        T)
-      ) {
-        if (((ne = T), !v && Date.now() >= _)) return T;
-      } else if (!v && ne && Date.now() >= _) return ne;
+      if (rewardButtonSeen || needsReward) continue;
+      const result = (0, __contentScope.Uu)(n ?? {}).kind;
+      if (result !== previousResult && result !== `unknown`)
+        ne = {
+          status: `success`,
+          message: result === `already` ? `点击后页面显示今日已签到` : `页面出现签到成功提示`,
+        };
+      if (ne && Date.now() >= _) return ne;
     }
     return m > 0
       ? {
           status: `failed`,
           message: `已点击 ${m} 次「领取奖励」，待余额差分确认结果`,
         }
-      : b
+      : rewardButtonSeen
         ? {
             status: `failed`,
             message: `已发现「领取奖励」，但等待期内始终未完成有效点击`,
           }
-        : v
+        : needsReward
           ? {
               status: `failed`,
               message: `未等到站点必需的「领取奖励」二次确认`,
@@ -6274,9 +6275,9 @@ export function createCheckinAutoContent(__contentScope, sessionEvidence) {
                 });
   }
 
-  async function up(e, t, n, r, i, a) {
+  async function up(e, t, n, a) {
+    if (a.rewardPending) return (0, __contentScope.lp)(null, e, t, n, a, true);
     let o = t?.alreadyText?.length ? t.alreadyText : __contentScope.F,
-      s = t?.successText?.length ? t.successText : __contentScope.tt,
       c = (0, __contentScope.Uf)(t, o);
     if (c) {
       if (t?.claimConfirmSelector) {
@@ -6310,25 +6311,11 @@ export function createCheckinAutoContent(__contentScope, sessionEvidence) {
       );
     if (f && `claim` in f) return (0, __contentScope.lp)(null, e, t, n, a, !0);
     if (f) return (0, __contentScope.Qf)(e, t, n, a);
-    if (d && (0, __contentScope.I)(document.body?.innerText ?? ``, o))
+    if (d && (0, __contentScope.Uu)(t ?? {}).kind === `already`)
       return (
         n.push(`未找到可点签到控件，页面正文显示今日已签到`),
         { status: `already`, message: `页面显示今日已签到` }
       );
-    if (r) {
-      if (!i) {
-        let e = `当前页没有签到控件，且本轮没有发生登录动作：无法确认「登录即签到」已完成`;
-        return (n.push(e), { status: `unverified`, message: e });
-      }
-      let e = document.body?.innerText ?? ``;
-      if ((0, __contentScope.I)(e, s) || (0, __contentScope.I)(e, o))
-        return (
-          n.push(`当前页没有签到控件，但页面正文明确显示签到完成，按「登录即签到」确认成功`),
-          { status: `success`, message: `登录即签到` }
-        );
-      let t = `当前页没有签到控件，且没有余额入账或页面证据可确认「登录即签到」，无法确认本次签到`;
-      return (n.push(t), { status: `unverified`, message: t });
-    }
     let p = (0, __contentScope.Zf)(e);
     if (p) {
       let e = new URL(p.href, location.href).href;
@@ -6372,6 +6359,8 @@ export function createCheckinAutoContent(__contentScope, sessionEvidence) {
 
   async function dp(e, t, n, r) {
     let i = await (0, __contentScope.za)(e, n);
+    if (!(await (0, __contentScope.zf)(r, n)))
+      return { status: `failed`, message: __contentScope.Rf };
     if (
       (i
         ? (r.saveReloginBalanceBefore
@@ -6508,30 +6497,33 @@ export function createCheckinAutoContent(__contentScope, sessionEvidence) {
     }
   }
 
-  async function mp(e, t, n) {
+  async function mp(e, t, n, options) {
     if (!t.apiUrl) return { status: `failed`, message: `签到方式为 api 但未填接口地址` };
     if (!(0, __contentScope.W)(e, t.apiUrl))
       return { status: `failed`, message: `签到接口不是本站地址，已拒绝请求` };
+    if (!(await (0, __contentScope.zf)(options, n)))
+      return { status: `failed`, message: __contentScope.Rf };
     let r = new URL(t.apiUrl, location.href).href,
       i = t.apiMethod ?? `POST`;
     n.push(`请求签到接口 ${i} ${r}`);
-    let a = t.apiBody ? { 'Content-Type': `application/json` } : {};
+    const requestBody = i === `GET` ? undefined : (t.apiBody ?? undefined);
+    const headers = t.localStorageToken ? (0, __contentScope.pp)(t.localStorageToken) : {};
     if (t.localStorageToken) {
-      let e = (0, __contentScope.pp)(t.localStorageToken);
-      Object.assign(a, e);
-      let r = Object.keys(e);
+      let r = Object.keys(headers);
       n.push(
         r.length
           ? `已附加请求头 ${r.join(`, `)}`
           : `未能从 localStorage 读到 token（${t.localStorageToken}）`,
       );
     }
+    const requestHeaders = checkinRequestHeaders(i, requestBody, headers);
+    await options.beforeCheckinSubmit?.();
     try {
       let e = await fetch(r, {
           method: i,
           credentials: `include`,
-          headers: a,
-          body: i === `GET` ? void 0 : (t.apiBody ?? void 0),
+          headers: requestHeaders,
+          body: requestBody,
           redirect: `error`,
         }),
         o = (await e.text()).slice(0, 2e3);
@@ -6544,11 +6536,11 @@ export function createCheckinAutoContent(__contentScope, sessionEvidence) {
         ? { status: `success`, message: s.message }
         : s.verdict === `claims-already`
           ? { status: `already`, message: s.message }
-          : { status: `failed`, message: s.message };
+          : { status: `failed`, message: `${s.message}。扩展未重复提交` };
     } catch (e) {
       return {
         status: `failed`,
-        message: `签到请求失败: ${e instanceof Error ? e.message : String(e)}`,
+        message: `签到请求未收到可核对的结果，扩展未重复提交。${e instanceof Error ? e.message : String(e)}`,
       };
     }
   }
@@ -6593,18 +6585,17 @@ export function createCheckinAutoContent(__contentScope, sessionEvidence) {
         return (n.push(`签到页在 ${r}，准备跳转`), { status: `navigate`, url: r });
     }
     let a = t.alreadySelector;
-    if (a && (0, __contentScope.D)(a))
+    if (a && currentResultControl(a))
       return (
         n.push(`命中「已签到」标志，本次不重复点击`),
         { status: `already`, message: `页面显示今日已签到` }
       );
-    let o = t.alreadyText?.length ? t.alreadyText : __contentScope.F,
-      s = t.successText?.length ? t.successText : __contentScope.tt;
+    let o = t.alreadyText?.length ? t.alreadyText : __contentScope.F;
     if (!(await (0, __contentScope.zf)(r, n)))
       return { status: `failed`, message: __contentScope.Rf };
     let c = await (0, __contentScope.hp)(t.buttonSelector, o, n);
     if (!c.button)
-      return (0, __contentScope.I)(document.body?.innerText ?? ``, o)
+      return (0, __contentScope.Uu)(t).kind === `already`
         ? (n.push(`未找到签到按钮，但页面文本显示已签到`),
           { status: `already`, message: `页面文本显示今日已签到` })
         : { status: `failed`, message: `找不到签到按钮: ${t.buttonSelector}` };
@@ -6612,28 +6603,23 @@ export function createCheckinAutoContent(__contentScope, sessionEvidence) {
       return { status: `failed`, message: __contentScope.Rf };
     let l = r.beforeCheckinClick ? await (0, __contentScope.hp)(t.buttonSelector, o, n) : c;
     if (!l.button)
-      return (a && (0, __contentScope.D)(a)) ||
-        (0, __contentScope.I)(document.body?.innerText ?? ``, o)
+      return (0, __contentScope.Uu)(t).kind === `already`
         ? { status: `already`, message: `完成人机验证后页面显示今日已签到` }
         : {
             status: `failed`,
             message: `完成人机验证后找不到签到按钮: ${t.buttonSelector}`,
           };
-    let u = l.button,
-      d = document.body?.innerText ?? ``;
+    const u = l.button,
+      previousResult = (0, __contentScope.Uu)(t).kind;
     if ((0, __contentScope.R)(u))
-      return (0, __contentScope.I)((u.innerText || u.textContent || ``).trim(), o) ||
-        (0, __contentScope.I)(d, o)
+      return previousResult === `already`
         ? (n.push(`签到按钮处于禁用态，且页面有明确已签到文案`),
           { status: `already`, message: `页面显示今日已签到` })
         : {
             status: `failed`,
             message: `签到按钮已禁用，但没有明确的已签到标志`,
           };
-    let f = (0, __contentScope.I)(d, s),
-      p = (0, __contentScope.I)(d, o),
-      m = t.successSelector ? !!(0, __contentScope.D)(t.successSelector) : !1,
-      h = await (0, __contentScope.B)(u, e, n);
+    const h = await (0, __contentScope.B)(u, e, n);
     if (h)
       return {
         status: `failed`,
@@ -6643,6 +6629,7 @@ export function createCheckinAutoContent(__contentScope, sessionEvidence) {
       (i &&
         r.saveButtonBalanceBefore &&
         (await r.saveButtonBalanceBefore(i), n.push(`已保存签到按钮点击前的余额基线`)),
+      await r.beforeCheckinSubmit?.(),
       await (0, __contentScope.M)(u, {
         mayNavigate: !0,
         reconcileAfterLostResponse: !0,
@@ -6651,7 +6638,7 @@ export function createCheckinAutoContent(__contentScope, sessionEvidence) {
       r.afterCheckinClick && !(await r.afterCheckinClick()))
     )
       return { status: `failed`, message: `签到点击后的安全验证未完成` };
-    let g = !!t.successSelector && !m,
+    let g = !!t.successSelector && previousResult !== `success`,
       _ = Date.now() + (g ? 18e3 : 8e3),
       v = null;
     for (; Date.now() < _;) {
@@ -6659,22 +6646,17 @@ export function createCheckinAutoContent(__contentScope, sessionEvidence) {
       let e = await (0, __contentScope.Bf)(r);
       if (!e.resolved) return { status: `failed`, message: `签到点击后的安全验证未完成` };
       _ += e.pauseMs;
-      let n = document.body?.innerText ?? ``;
-      if (
-        ((v = (0, __contentScope.ot)(n) ?? v),
-        g && t.successSelector && (0, __contentScope.D)(t.successSelector))
-      )
-        return { status: `success`, message: `命中签到成功标志` };
-      if (!f && (0, __contentScope.I)(n, s))
-        return { status: `success`, message: `页面出现签到成功提示` };
-      if (!p && (0, __contentScope.I)(n, o))
-        return { status: `success`, message: `点击后页面提示今日已签到` };
-      if (a && (0, __contentScope.D)(a))
-        return { status: `success`, message: `点击后出现已签到状态` };
+      v = (0, __contentScope.ot)(document.body?.innerText ?? ``) ?? v;
+      const result = (0, __contentScope.Uu)(t).kind;
+      if (result !== previousResult && result !== `unknown`)
+        return {
+          status: `success`,
+          message: result === `already` ? `点击后页面显示今日已签到` : `页面出现签到成功提示`,
+        };
     }
     return v
       ? { status: `failed`, message: `站点确认签到失败：${v}` }
-      : { status: `failed`, message: `点击签到后未检测到明确结果，请手动确认` };
+      : { status: `failed`, message: `提交后未能确认今日签到结果，未重复提交` };
   }
 
   async function vp(e, t, n, r) {
@@ -6713,7 +6695,7 @@ export function createCheckinAutoContent(__contentScope, sessionEvidence) {
         return (n.push(`领取入口在 ${r}，准备跳转`), { status: `navigate`, url: r });
     }
     let i = t.alreadyText?.length ? t.alreadyText : __contentScope.F,
-      a = t.successText?.length ? t.successText : __contentScope.tt,
+      a = t.successText?.length ? t.successText : [...__contentScope.tt, `已生效`],
       o = (e) => /已过期|expired/i.test(e);
     if (t.alreadySelector && (0, __contentScope.D)(t.alreadySelector))
       return (n.push(`命中「已领取」标志`), { status: `already`, message: `页面显示权益已领取` });
@@ -6816,6 +6798,7 @@ export function createCheckinAutoContent(__contentScope, sessionEvidence) {
         status: `failed`,
         message: `领取按钮被${(0, __contentScope.N)(_)}遮挡，可能有未关闭的公告弹窗`,
       };
+    await r.beforeCheckinSubmit?.();
     (await (0, __contentScope.M)(f, { mayNavigate: !0 }), n.push(`已点击领取按钮`));
     let v = t.claimUniqueText && !t.claimText?.trim() ? u : void 0,
       y = Date.now() + (t.successSelector && !g ? 2e4 : 1e4),
@@ -6853,7 +6836,7 @@ export function createCheckinAutoContent(__contentScope, sessionEvidence) {
     }
     return {
       status: `failed`,
-      message: b ? `站点确认领取失败：${b}` : `提交领取后未检测到明确结果，请手动确认`,
+      message: b ? `站点确认领取失败：${b}` : `提交后未能确认领取结果，未重复提交`,
     };
   }
 
@@ -7296,20 +7279,7 @@ export function createCheckinAutoContent(__contentScope, sessionEvidence) {
           (0, __contentScope.O)(control) &&
           !isLoginHelpControl(control) &&
           !registrationStep(control) &&
-          /密码登录|账号密码|账密登录|(?:sign|log)\s*in\s*(?:with|using)?\s*(?:email|password)|(?:use|continue\s*with)\s*password|^password(?:\s*login)?$/i.test(
-            control.innerText ||
-              control.textContent ||
-              control.getAttribute(`aria-label`) ||
-              control.value ||
-              ``,
-          ) &&
-          !/忘记|重置|找回|修改|forgot|reset|recover|change|sign\s*up|register/i.test(
-            control.innerText ||
-              control.textContent ||
-              control.getAttribute(`aria-label`) ||
-              control.value ||
-              ``,
-          ),
+          isPasswordLoginControl(control),
       ),
       passwordEntry = !!entry,
       usernameStep =
@@ -7410,9 +7380,11 @@ export function createCheckinAutoContent(__contentScope, sessionEvidence) {
       return {
         ...result,
         evidence: [
-          loginState.status === `blocked` || loginState.status === `failed`
-            ? loginState.detail
-            : `当前页面尚未展示可识别的登录入口；可重新检测或手动选择账号类型`,
+          loginState.reason === `challenge_pending`
+            ? `网站验证尚未完成，暂时无法读取登录入口`
+            : loginState.status === `blocked` || loginState.status === `failed`
+              ? loginState.detail
+              : `当前页面尚未展示可识别的登录入口`,
         ],
       };
     } catch {
@@ -7558,6 +7530,12 @@ export function createCheckinAutoContent(__contentScope, sessionEvidence) {
       S.push(
         `身份绑定冲突: 站点用户 ID ${l} 同时绑定给当前账号和 ${u}；本轮已忽略这个旧绑定，必须重新核对页面身份后才能签到`,
       );
+    let submittedStage = [`checkin-reward`, `checkin-result`].includes(e.stage) ? e.stage : null;
+    async function saveSubmission(stage) {
+      if (submittedStage === stage) return;
+      await t.markStage(stage, n);
+      submittedStage = stage;
+    }
     let C = (t, r) => ({
       accountId: e.accountId,
       ok: !1,
@@ -7566,6 +7544,7 @@ export function createCheckinAutoContent(__contentScope, sessionEvidence) {
       ...(r ? { metrics: r } : {}),
     });
     async function ee(r, i) {
+      if (submittedStage) return C(r, i);
       let a = (0, __contentScope.Jp)(r, n),
         o = n.filter((e) => e.startsWith(__contentScope.Um)).length;
       if (n.length > __contentScope.Ym) {
@@ -7600,7 +7579,10 @@ export function createCheckinAutoContent(__contentScope, sessionEvidence) {
             (_ === void 0 || e > _) && ((_ = e), S.push(`${__contentScope.Zm}${e}`)));
         },
         beforeCheckinClick: () => D(`checkin`),
-        beforeWorkflowNavigate: () => t.markStage(`checkin`, n),
+        rewardPending: e.stage === `checkin-reward`,
+        beforeRewardPage: () => saveSubmission(`checkin-reward`),
+        beforeCheckinSubmit: () => saveSubmission(`checkin-result`),
+        beforeWorkflowNavigate: () => t.markStage(submittedStage ?? `checkin`, n),
         afterCheckinClick: async (e) =>
           (await Ce(2500, e?.checkinAction === !1 ? `页面点击` : void 0)).resolved,
         whileWaitingForCheckinResult: () => Ce(),
@@ -7697,42 +7679,50 @@ export function createCheckinAutoContent(__contentScope, sessionEvidence) {
           break;
         }
       }
+      if (e.unattended && !tokenIdentity) await confirmCurrentAccount(`记录重登结果`);
       r ? await t.saveBalance?.(r) : S.push(`第二次登录成功，但未能读取登录后的余额`);
-      let i = e.context?.balanceBefore;
-      if (!i || !r) return te(`${loginDescription}成功；余额差额暂无法核对`);
-      let a = { ...(0, __contentScope.Wa)(i, r), source: `balance-diff` },
-        o = (0, __contentScope.Ga)(a, v().adapter?.quotaPerUnit, v().adapter?.family);
-      return (
-        o && S.push(`重登前后差额：${o}`),
-        a.verdict === `rewarded`
-          ? te(`${loginDescription}成功，余额差额确认签到奖励已到账`, a)
-          : a.verdict === `already-used`
-            ? te(`${loginDescription}成功，今日总额度未增加（期间有消耗，可能已领取）`, a)
-            : te(`${loginDescription}成功，余额未增加（今日可能已领取）`, a)
-      );
+      const metrics = { ...compareBalances(e.context?.balanceBefore, r), source: `balance-diff` };
+      const pageResult = (0, __contentScope.Uu)(y().checkin).kind;
+      const evidence =
+        metrics.verdict === `rewarded`
+          ? `重登后总额度增加`
+          : [`already`, `success`].includes(pageResult)
+            ? `页面显示今日签到已完成`
+            : metrics.verdict === `unknown`
+              ? `未读到可比较的余额，奖励金额未知`
+              : `今日总额度未增加`;
+      return te(`${loginDescription}成功，${evidence}`, metrics);
     }
-    function oe(t) {
-      let n = (0, __contentScope.Gi)(e.username);
-      return n && !n.masked
-        ? (S.push(
-            `${t}读不到身份接口，但页面上印着本账号 ${n.matched}${n.masked ? `（打码显示）` : ``}，按用户名核对`,
-          ),
-          { username: e.username, source: `visible` })
-        : null;
+    function checkinInterruption() {
+      if (!e.unattended) return null;
+      const state = classifyLoginState((0, __contentScope.readLoginSnapshot)(v()));
+      if (
+        state.status === `blocked` ||
+        state.status === `failed` ||
+        state.reason === `oauth_pending` ||
+        state.reason === `login_form_visible`
+      )
+        return state;
+      return null;
     }
-    async function se(t) {
-      let n = await (0, __contentScope.qi)(v(), void 0, { diagnostics: S }),
-        r = (0, __contentScope.Gi)(e.username);
-      return n
-        ? r && n.source === `visible`
-          ? (S.push(`${t}同时显示站点账号 ${r.matched}，作为当前账号的页面旁证`),
-            { identity: n, pageAccountMatch: r.matched })
-          : { identity: n }
-        : { identity: oe(t) };
+    function requireCheckinPage(phase) {
+      const interruption = checkinInterruption();
+      if (interruption) throw Error(`${phase}时${interruption.detail}，已停止本次签到`);
+    }
+    async function se(t, options) {
+      const n = await (0, __contentScope.qi)(v(), void 0, { diagnostics: S, ...options });
+      requireCheckinPage(t);
+      const r = (0, __contentScope.Gi)(e.username);
+      return r && n?.source === `visible`
+        ? (S.push(`${t}同时显示站点账号 ${r.matched}，作为当前账号的页面旁证`),
+          { identity: n, pageAccountMatch: r.matched })
+        : { identity: n };
     }
     function ce(t) {
-      if (t.identity?.identityPending)
-        throw Error(`${t.identity.identityPending}；本轮未确认账号，已停止签到并保留当前登录状态`);
+      if (t.identity?.identityPending || t.identity?.sessionRejected)
+        throw Error(
+          `${t.identity.identityPending || '网站未接受当前登录状态'}；本轮未确认账号，已停止签到并保留当前登录状态`,
+        );
       let n = m || h ? { ...(m ? { username: m } : {}), ...(h ? { email: h } : {}) } : void 0;
       return (0, __contentScope.Zi)(t.identity, e.username, g(), {
         ...s,
@@ -8070,7 +8060,7 @@ export function createCheckinAutoContent(__contentScope, sessionEvidence) {
         stopWhenReady,
       });
       return o.resolved
-        ? (o.detected && (await t.markStage(e, n)), o)
+        ? (o.detected && (await t.markStage(submittedStage ?? e, n)), o)
         : (S.push(`${o.kind ?? `安全验证`}未在等待时间内完成`), o);
     }
     async function waitingLoginChallenge(message) {
@@ -8087,11 +8077,17 @@ export function createCheckinAutoContent(__contentScope, sessionEvidence) {
       return be(e, t, !1);
     }
     const loginVerificationNavigation = {};
+    const unattendedEnded = {};
     let checkinResultBeforeClick, lastLoginState;
     let identityConfirmedThisRun = e.identityConfirmed === !0;
     const savedConfirmIdentity = t.confirmIdentity;
+    const reportNeedsUser = t.needsUser;
     t = {
       ...t,
+      needsUser: async (message, steps) => {
+        await reportNeedsUser(message, steps);
+        if (e.unattended) throw unattendedEnded;
+      },
       confirmIdentity: async () => {
         await savedConfirmIdentity?.();
         identityConfirmedThisRun = !0;
@@ -8129,6 +8125,8 @@ export function createCheckinAutoContent(__contentScope, sessionEvidence) {
         return (await je(observation, ce(observation))).result;
       }
       if (state.status === `failed`) return C(`登录状态核验未通过：${state.detail}`);
+      if (e.unattended && state.status === `blocked`)
+        return C(`登录未完成。${state.detail}，已停止本次签到`);
       await t.needsUser(
         state.status === `blocked`
           ? `登录步骤尚未完成：${state.detail}。请在本站完成这一项后重新执行。`
@@ -8137,12 +8135,21 @@ export function createCheckinAutoContent(__contentScope, sessionEvidence) {
       );
       return null;
     }
-    async function D(e) {
-      if (e === `checkin`) {
+    async function confirmCurrentAccount(phase) {
+      const observation = await se(phase);
+      const verdict = ce(observation);
+      if (verdict.match === `confirmed`) return;
+      const reason = verdict.match === `mismatch` ? `账号发生变化` : `无法确认当前账号`;
+      throw Error(`${phase}时${reason}，已停止本次签到。${verdict.detail}`);
+    }
+    async function D(stage) {
+      if (!(await be(stage, __contentScope.$))) return false;
+      if (stage === `checkin`) {
+        if (e.unattended && !(0, __contentScope.p)(y())) await confirmCurrentAccount(`提交签到前`);
         const result = (0, __contentScope.Uu)();
         checkinResultBeforeClick = JSON.stringify(result);
       }
-      return be(e, __contentScope.$);
+      return true;
     }
     function loginResultReady() {
       return (
@@ -8171,7 +8178,7 @@ export function createCheckinAutoContent(__contentScope, sessionEvidence) {
       });
       return i.resolved
         ? (i.detected &&
-            (await t.markStage(`checkin`, n),
+            (await t.markStage(submittedStage ?? `checkin`, n),
             S.push(`本次签到的安全验证处理已结束，继续等待明确的签到结果`)),
           i)
         : (S.push(
@@ -8215,6 +8222,7 @@ export function createCheckinAutoContent(__contentScope, sessionEvidence) {
         throw loginVerificationNavigation;
       let s = (0, __contentScope.nr)();
       if (!s) return !1;
+      if (e.unattended) throw Error(`${s}需要本人操作，已停止本次登录`);
       (S.push(`检测到${s}，等待你在当前标签页完成`),
         await t.needsUser(`${s}需要你在当前标签页完成`, n));
       let c = Date.now() + 3e5;
@@ -8375,9 +8383,11 @@ export function createCheckinAutoContent(__contentScope, sessionEvidence) {
               `started`);
     }
     async function reloginTargetAccount(reason, source) {
-      S.push(`${source}${reason}，清除当前会话并使用账号 ${e.username} 重新登录`);
+      if (requiresPersonalLogin())
+        return C(`${source}${reason}。切换账号需要本人操作，已保留当前登录状态`);
       if (r === `token`)
         return C(`本账号 Token 身份尚未确认（${reason}），请检查并重新抓取该账号的 Token`);
+      S.push(`${source}${reason}，清除当前会话并使用账号 ${e.username} 重新登录`);
       if (r === `github` && o) {
         const result = await A();
         if (result === `started`) return null;
@@ -8444,6 +8454,46 @@ export function createCheckinAutoContent(__contentScope, sessionEvidence) {
           await (0, __contentScope.U)(e.site, S, { waitForAppear: !0 }),
           M(!0));
     }
+    async function runSiteCheckin(site, options) {
+      let balance;
+      const result = await (0, __contentScope.Nf)(site, S, {
+        ...options,
+        saveBalance(snapshot) {
+          balance = snapshot;
+        },
+      });
+      if (e.unattended && (balance || [`success`, `already`].includes(result.status)))
+        await confirmCurrentAccount(`记录签到结果`);
+      if (balance) await re.saveBalance(balance);
+      return result;
+    }
+    async function readSubmittedCheckin() {
+      const site = y();
+      S.push(`签到已提交，跳转后只读取本次结果`);
+      const deadline = Date.now() + __contentScope.ad;
+      let kind;
+      do {
+        requireCheckinPage(`读取签到结果`);
+        kind = (0, __contentScope.Uu)(site.checkin, !!site.checkin?.claimConfirmSelector).kind;
+        if (kind !== `unknown` || Date.now() >= deadline) break;
+        await (0, __contentScope.w)(__contentScope.od);
+      } while (true);
+      const balance = re.buttonBalanceBefore ? await (0, __contentScope.za)(site, S) : null;
+      await confirmCurrentAccount(`记录跳转后的签到结果`);
+      if (balance) await re.saveBalance(balance);
+      const metrics = balance
+        ? { ...compareBalances(re.buttonBalanceBefore, balance), source: `balance-diff` }
+        : undefined;
+      if (metrics?.verdict === `rewarded`)
+        return Ee({ status: `success`, message: `签到提交后总额度增加`, metrics });
+      if (kind === `already` || kind === `success`)
+        return Ee({
+          status: kind,
+          message: kind === `already` ? `跳转后页面显示今日已签到` : `跳转后页面显示签到成功`,
+          metrics,
+        });
+      return C(`提交后未能确认今日签到结果，未重复提交`, metrics);
+    }
     async function Ee(r, i = !1) {
       if (r.status === `interrupted`) return r.terminal ? C(r.message) : null;
       if (r.status === `navigate`) {
@@ -8484,7 +8534,7 @@ export function createCheckinAutoContent(__contentScope, sessionEvidence) {
               null
             );
           S.push(`${u}，改为在当前页直接寻找签到入口`);
-          let s = await (0, __contentScope.Nf)(b(), S, re);
+          let s = await runSiteCheckin(b(), re);
           if (s.status === `success` || s.status === `already`) return Ee(s);
           let c = new Set(o);
           c.add(ve(location.href));
@@ -8512,14 +8562,15 @@ export function createCheckinAutoContent(__contentScope, sessionEvidence) {
         return ee(r.message, r.metrics);
       if (r.status === `skipped`) return C(r.message, r.metrics);
       if (r.status === `unverified`) {
-        let e = i
+        if (e.unattended) return C(r.message, r.metrics);
+        const explanation = i
             ? `本轮已登录，但没有签到动作可确认，未执行签到。`
             : `打开时已登录，本轮没有重新登录，无法把「登录即签到」归因到本轮，未执行签到。`,
           a = i
             ? `请打开该站点标签页确认余额是否已经增加。`
             : `若确认今天的额度已经到账，可在账号行手动标记完成；想每轮都强制退出再登录，请把本站签到方式改成「退出再登录」。`,
           o = /[。！？]$/.test(r.message) ? `` : `。`,
-          s = `${e}${r.message}${o}${a}`;
+          s = `${explanation}${r.message}${o}${a}`;
         return (S.push(s), await t.needsUser(s, n), null);
       }
       return te(r.message, r.metrics);
@@ -8547,12 +8598,7 @@ export function createCheckinAutoContent(__contentScope, sessionEvidence) {
     function j() {
       let t = (0, __contentScope.Bi)(),
         n = (0, __contentScope.Gi)(e.username);
-      return t
-        ? { identity: t, ...(n ? { pageAccountMatch: n.matched } : {}) }
-        : {
-            identity: n ? { username: e.username, source: `visible` } : null,
-            ...(n ? { pageAccountMatch: n.matched } : {}),
-          };
+      return { identity: t, ...(n ? { pageAccountMatch: n.matched } : {}) };
     }
     async function ke() {
       let e = await se(`个人资料页`),
@@ -8609,13 +8655,15 @@ export function createCheckinAutoContent(__contentScope, sessionEvidence) {
         if ((t.match === `confirmed` && i >= 2) || (t.match === `mismatch` && i >= 2 && fe(e, t)))
           return { evidence: e, verdict: t };
       }
-      return (
-        i < 2 && S.push(`个人资料页身份在等待期内仍未形成连续稳定样本`),
-        t.match === `mismatch` && !fe(e, t)
-          ? (S.push(`个人资料页只读到第三方句柄，不能据此判定 GitHub 凭据错误或自动切换账号`),
-            { evidence: e, verdict: he(e) })
-          : { evidence: e, verdict: t }
-      );
+      if (i < 2)
+        return {
+          evidence: e,
+          verdict: { match: `unknown`, detail: `个人资料页身份仍在变化，无法确认当前账号` },
+        };
+      return t.match === `mismatch` && !fe(e, t)
+        ? (S.push(`个人资料页只读到第三方句柄，不能据此判定 GitHub 凭据错误或自动切换账号`),
+          { evidence: e, verdict: he(e) })
+        : { evidence: e, verdict: t };
     }
     async function Ae() {
       let { evidence: e, verdict: t } = await ke();
@@ -8744,31 +8792,50 @@ export function createCheckinAutoContent(__contentScope, sessionEvidence) {
           r.phase === `action` ||
           (r.phase === `after` && r.step?.type === `assert`)
             ? await (0, __contentScope.qi)(v(), void 0, { serverOnly: !0 })
-            : null,
-        c = s?.source === `api` ? { identity: s } : j(),
+            : null;
+      const c =
+          s?.source === `api` || s?.sessionRejected || s?.identityPending || s?.identityConflict
+            ? { identity: s }
+            : j(),
         l = ce(c);
-      if (c.identity?.identityConflict) {
-        await je(c, l);
+      if (e.unattended || submittedStage) {
+        if (c.identity?.identityConflict)
+          return {
+            status: `interrupted`,
+            terminal: true,
+            message: `身份证据冲突：${c.identity.identityConflict}，已停止签到`,
+          };
+        if (fe(c, l))
+          return {
+            status: `interrupted`,
+            terminal: true,
+            message: `学习流程中的账号发生变化，已停止签到。${l.detail}`,
+          };
+      }
+      const interruption = checkinInterruption();
+      const recoveringLogin = interruption?.reason === `login_form_visible`;
+      if (
+        interruption &&
+        (!recoveringLogin ||
+          submittedStage ||
+          r.phase === `result` ||
+          r.phase === `after` ||
+          r.phase === `waiting`)
+      )
         return {
           status: `interrupted`,
-          message: `身份证据冲突：${c.identity.identityConflict}，已停止签到`,
-          terminal: !0,
+          terminal: true,
+          message: `学习流程已停止。${interruption.detail}`,
         };
-      }
-      if (fe(c, l)) {
-        S.push(`学习流程中检测到账号变化：${l.detail}`);
-        let e = await je(c, de(c, l));
-        if (!e.proceed)
-          return e.result
-            ? { status: `interrupted`, message: e.result.message, terminal: !0 }
-            : {
-                status: `interrupted`,
-                message: `账号已变化，正在切换到目标账号后重新执行`,
-              };
-      }
-      if ((a || o) && s?.source !== `api`) {
-        const loginState = await readCurrentLoginState();
+      if (recoveringLogin || ((a || o) && s?.source !== `api`)) {
+        const loginState = interruption ?? (await readCurrentLoginState());
         if (loginState.status === `authenticated`) return null;
+        if (submittedStage)
+          return {
+            status: `interrupted`,
+            terminal: true,
+            message: `签到已提交，未重复提交。${loginState.detail}`,
+          };
         if (!canStartLogin(loginState)) {
           await stopForUnconfirmedLogin(loginState);
           return {
@@ -8790,10 +8857,53 @@ export function createCheckinAutoContent(__contentScope, sessionEvidence) {
             await t.navigate(e.site.loginUrl, n, `login`),
             { status: `interrupted`, message: r });
       }
+      if (c.identity?.identityConflict) {
+        await je(c, l);
+        return {
+          status: `interrupted`,
+          message: `身份证据冲突：${c.identity.identityConflict}，已停止签到`,
+          terminal: !0,
+        };
+      }
+      if (fe(c, l)) {
+        S.push(`学习流程中检测到账号变化：${l.detail}`);
+        let e = await je(c, de(c, l));
+        if (!e.proceed)
+          return e.result
+            ? { status: `interrupted`, message: e.result.message, terminal: !0 }
+            : {
+                status: `interrupted`,
+                message: `账号已变化，正在切换到目标账号后重新执行`,
+              };
+      }
+      if (e.unattended && (r.phase === `action` || r.phase === `result`) && l.match !== `confirmed`)
+        return {
+          status: `interrupted`,
+          message: `无法核对学习流程中的当前账号。${l.detail}`,
+          terminal: true,
+        };
       return null;
     }
     async function M(r = !1) {
       let i = y();
+      if (!(0, __contentScope.p)(i)) requireCheckinPage(`进入签到页面`);
+      if (requiresPersonalLogin() && i.checkin?.method === `relogin`)
+        return C(`重新登录需要本人操作，已保留当前登录状态`);
+      if (identityConfirmedThisRun && !(0, __contentScope.p)(i) && e.identityConfirmed) {
+        const current = lastLoginState?.identity
+          ? { identity: lastLoginState.identity }
+          : await se(`恢复签到`);
+        const verdict = ce(current);
+        if (e.unattended && verdict.match === `unknown`)
+          return C(`恢复签到时无法确认当前账号，已停止本次签到。${verdict.detail}`);
+        if (current.identity?.identityConflict || verdict.match === `mismatch`) {
+          await t.needsUser(
+            `当前账号发生变化，已停止签到。${verdict.detail}。请核对账号后重试。`,
+            n,
+          );
+          return null;
+        }
+      }
       if (
         !identityConfirmedThisRun &&
         hasBoundIdentity() &&
@@ -8839,12 +8949,12 @@ export function createCheckinAutoContent(__contentScope, sessionEvidence) {
         if (!gate.proceed) return gate.result;
       }
       if (l && !f && !d && (g() || formLoginSubmitted || e.githubCredentialsSubmitted)) {
-        const first = await (0, __contentScope.qi)(v(), void 0, { serverOnly: !0 });
-        if (first?.identityPending) ce({ identity: first });
+        const { identity: first } = await se(`首次读取账号资料`, { serverOnly: true });
+        if (first?.identityPending || first?.sessionRejected) ce({ identity: first });
         if (first?.source === `api` && first.userId && !first.identityConflict) {
           await (0, __contentScope.w)(350);
-          const next = await (0, __contentScope.qi)(v(), void 0, { serverOnly: !0 });
-          if (next?.identityPending) ce({ identity: next });
+          const { identity: next } = await se(`再次读取账号资料`, { serverOnly: true });
+          if (next?.identityPending || next?.sessionRejected) ce({ identity: next });
           if (next?.source === `api` && next.userId === first.userId && !next.identityConflict) {
             const observation = { identity: next, managedLoginStable: !0 },
               verdict = de(observation, ce(observation));
@@ -8904,13 +9014,21 @@ export function createCheckinAutoContent(__contentScope, sessionEvidence) {
                 ...(baseline ? { loginCheckinBalanceBefore: baseline } : {}),
               }
             : re;
-      return Ee(await (0, __contentScope.Nf)(workflowSite, S, actionOptions), loginHappened);
+      const result = await runSiteCheckin(workflowSite, actionOptions);
+      return Ee(result, loginHappened);
+    }
+    function requiresPersonalLogin() {
+      return e.unattended && (r === `manual` || r === `passkey`);
+    }
+    function personalLoginUnavailable() {
+      const method = e.loginEntry?.label ?? (r === `passkey` ? `通行密钥` : `页面验证`);
+      return C(`${method}需要本人操作，已停止本次登录`);
     }
     async function executeStage() {
       let a = (0, __contentScope.Wp)();
       if (a) {
         let r = n.filter((e) => e.startsWith(__contentScope.Hm)).length;
-        if (a.retryable && r < __contentScope.Vm.length) {
+        if (!submittedStage && a.retryable && r < __contentScope.Vm.length) {
           let i = r + 1;
           return (
             S.push(`${__contentScope.Hm} ${i}/${__contentScope.Vm.length}: ${a.message}`),
@@ -8921,7 +9039,7 @@ export function createCheckinAutoContent(__contentScope, sessionEvidence) {
         }
         return C(`${a.message}，已停止本次签到；这不是表单选择器问题`);
       }
-      if (r === `manual` && [`login`, `relogin`].includes(e.stage)) {
+      if (!e.unattended && r === `manual` && [`login`, `relogin`].includes(e.stage)) {
         if (!t.waitForManualLogin)
           throw Error(`当前运行环境无法保留页面登录任务，请重新加载扩展后重试`);
         manualWaitingStage = e.stage === `relogin` ? `relogin-verify-manual` : `verify-manual`;
@@ -8932,6 +9050,7 @@ export function createCheckinAutoContent(__contentScope, sessionEvidence) {
       switch ((s.detected && (await t.markStage(e.stage, n)), e.stage)) {
         case `verify-manual`:
         case `relogin-verify-manual`: {
+          if (e.unattended) return personalLoginUnavailable();
           const verification = await waitManualLogin(e.stage);
           return verification.confirmed
             ? e.stage === `relogin-verify-manual`
@@ -8943,6 +9062,12 @@ export function createCheckinAutoContent(__contentScope, sessionEvidence) {
         }
         case `checkin`:
           return M((0, __contentScope.uh)(n));
+        case `checkin-reward`:
+          await (0, __contentScope.U)(e.site, S, { waitForAppear: true });
+          await confirmCurrentAccount(`进入领奖页`);
+          return Ee(await runSiteCheckin(y(), re));
+        case `checkin-result`:
+          return readSubmittedCheckin();
         case `verify`:
           if (
             (await (0, __contentScope.w)(800), location.origin !== (0, __contentScope.Dr)(e.site))
@@ -9018,6 +9143,7 @@ export function createCheckinAutoContent(__contentScope, sessionEvidence) {
             S.push(`第二次 Token 认证成功：${r.email ?? r.username ?? r.userId}`);
             return ae(`退出后重新登录（Token）`, r);
           }
+          if (requiresPersonalLogin()) return personalLoginUnavailable();
           if (r === `manual`) return beginManualLogin(!0);
           return i
             ? (await (0, __contentScope.U)(e.site, S, { waitForAppear: !0 }),
@@ -9201,6 +9327,7 @@ export function createCheckinAutoContent(__contentScope, sessionEvidence) {
             return M((0, __contentScope.uh)(n));
           }
           if (!canStartLogin(beforeLoginState)) return stopForUnconfirmedLogin(beforeLoginState);
+          if (requiresPersonalLogin()) return personalLoginUnavailable();
           if (r === `manual`) return beginManualLogin();
           if (r === `oauth` || r === `github` || r === `passkey`)
             return (
@@ -9301,7 +9428,7 @@ export function createCheckinAutoContent(__contentScope, sessionEvidence) {
     try {
       return await executeStage();
     } catch (e) {
-      if (e === loginVerificationNavigation) return null;
+      if (e === loginVerificationNavigation || e === unattendedEnded) return null;
       let t = e instanceof Error ? e.message : String(e);
       return (S.push(`异常: ${t}`), C(t));
     }
@@ -9331,7 +9458,7 @@ export function createCheckinAutoContent(__contentScope, sessionEvidence) {
   __contentState.qt = qt;
   __contentState.Jt = Jt;
   __contentState.Yt = Yt;
-  __contentState.Xt = Xt;
+  __contentState.Xt = isOrdinaryNotice;
   __contentState.Zt = Zt;
   __contentState.Qt = Qt;
   __contentState.B = B;
@@ -9470,7 +9597,7 @@ export function createCheckinAutoContent(__contentScope, sessionEvidence) {
   __contentState.za = za;
   __contentState.Ba = Ba;
   __contentState.Ha = Ha;
-  __contentState.Wa = Wa;
+  __contentState.Wa = compareBalances;
   __contentState.Ga = Ga;
   __contentState.to = to;
   __contentState.no = no;
@@ -9552,9 +9679,9 @@ export function createCheckinAutoContent(__contentScope, sessionEvidence) {
   __contentState.ff = ff;
   __contentState.pf = pf;
   __contentState.mf = mf;
-  __contentState.hf = hf;
-  __contentState.gf = gf;
-  __contentState._f = _f;
+  __contentState.hf = responseObject;
+  __contentState.gf = responseMessage;
+  __contentState._f = isHtmlResponse;
   __contentState.vf = vf;
   __contentState.yf = yf;
   __contentState.Df = Df;
@@ -9584,7 +9711,6 @@ export function createCheckinAutoContent(__contentScope, sessionEvidence) {
   __contentState.ap = ap;
   __contentState.op = op;
   __contentState.sp = sp;
-  __contentState.cp = cp;
   __contentState.lp = lp;
   __contentState.up = up;
   __contentState.dp = dp;
@@ -10081,30 +10207,13 @@ export function createCheckinAutoContent(__contentScope, sessionEvidence) {
       {
         order: 33,
         run() {
-          __contentState.tt = [
-            `签到成功`,
-            `打卡成功`,
-            `领取成功`,
-            `奖励到账`,
-            `已生效`,
-            `check-in success`,
-            `checked in successfully`,
-          ];
+          __contentState.tt = checkinSuccessWords;
         },
       },
       {
         order: 34,
         run() {
-          __contentState.F = [
-            `已签到`,
-            `已经签到`,
-            `今日已`,
-            `重复签到`,
-            `already checked`,
-            `already signed`,
-            `已打卡`,
-            `已领取`,
-          ];
+          __contentState.F = checkinAlreadyWords;
         },
       },
       {
@@ -10201,7 +10310,7 @@ export function createCheckinAutoContent(__contentScope, sessionEvidence) {
         order: 45,
         run() {
           __contentState.mt =
-            /(?:关闭公告|今日关闭|关闭通知|标记已读|不再提示|不再显示|我已知悉|已知悉|我已了解|已了解|我已阅读|已阅读并同意|我知道了|知道了|稍后再说|以后再说|mark(?:ed)?\s+(?:as\s+)?read|don'?t show|got it|dismiss)/i;
+            /^(?:关闭公告|今日关闭|关闭通知|标记已读|不再提示|不再显示|我已知悉|已知悉|我已了解|已了解|我已阅读|我知道了|知道了|稍后再说|以后再说|mark(?:ed)?\s+(?:as\s+)?read|don'?t show again|got it|dismiss)[。！!]?$/i;
         },
       },
       {
@@ -11324,12 +11433,13 @@ export function createCheckinAutoContent(__contentScope, sessionEvidence) {
                   ? `当前为自动识别签到：按本站适配与当前页面寻找签到入口`
                   : `当前为自动识别签到：不回放旧学习记录，按本站适配与当前页面寻找签到入口`,
               ),
-              (0, __contentScope.up)(e, t, n, !1, r.loginHappenedThisRun ?? !1, r)
+              (0, __contentScope.up)(e, t, n, r)
             ),
-            none: (e, t, n, r) =>
-              (0, __contentScope.up)(e, t, n, !0, r.loginHappenedThisRun ?? !1, r),
-            api: (e, t, n) =>
-              t ? (0, __contentScope.mp)(e, t, n) : Promise.resolve((0, __contentScope.Ff)(`api`)),
+            none: (site, checkin, steps, options) => readLoginCheckinReceipt(checkin, options),
+            api: (e, t, n, options) =>
+              t
+                ? (0, __contentScope.mp)(e, t, n, options)
+                : Promise.resolve((0, __contentScope.Ff)(`api`)),
             button: (e, t, n, r, i) =>
               t
                 ? (0, __contentScope.gp)(e, t, n, r, i)

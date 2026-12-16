@@ -32,8 +32,24 @@
       ],
       "format": "esm"
     },
+    "output/rust/checkin-rules.js": {
+      "bytes": 1990,
+      "imports": [],
+      "format": "esm"
+    },
+    "src/shared/checkin-results.js": {
+      "bytes": 5904,
+      "imports": [
+        {
+          "path": "output/rust/checkin-rules.js",
+          "kind": "import-statement",
+          "original": "../../output/rust/checkin-rules.js"
+        }
+      ],
+      "format": "esm"
+    },
     "src/modules/records/service.js": {
-      "bytes": 31870,
+      "bytes": 30818,
       "imports": [
         {
           "path": "src/modules/accounts/service.js",
@@ -64,6 +80,11 @@
           "path": "src/entries/background.js",
           "kind": "import-statement",
           "original": "../../entries/background.js"
+        },
+        {
+          "path": "src/shared/checkin-results.js",
+          "kind": "import-statement",
+          "original": "../../shared/checkin-results.js"
         }
       ],
       "format": "esm"
@@ -110,8 +131,14 @@
       "format": "esm"
     },
     "src/shared/account-identity.js": {
-      "bytes": 59159,
-      "imports": [],
+      "bytes": 60358,
+      "imports": [
+        {
+          "path": "output/rust/checkin-rules.js",
+          "kind": "import-statement",
+          "original": "../../output/rust/checkin-rules.js"
+        }
+      ],
       "format": "esm"
     },
     "src/modules/learning/lottery-learning.js": {
@@ -120,7 +147,7 @@
       "format": "esm"
     },
     "src/modules/learning/service.js": {
-      "bytes": 103067,
+      "bytes": 103831,
       "imports": [
         {
           "path": "src/modules/accounts/service.js",
@@ -193,7 +220,7 @@
       "format": "esm"
     },
     "src/modules/checkin/service.js": {
-      "bytes": 128997,
+      "bytes": 133175,
       "imports": [
         {
           "path": "src/modules/accounts/service.js",
@@ -249,12 +276,22 @@
           "path": "src/shared/site-login-recipes.js",
           "kind": "import-statement",
           "original": "../../shared/site-login-recipes.js"
+        },
+        {
+          "path": "src/shared/checkin-results.js",
+          "kind": "import-statement",
+          "original": "../../shared/checkin-results.js"
         }
       ],
       "format": "esm"
     },
+    "src/modules/sites/checkin-presets.js": {
+      "bytes": 8370,
+      "imports": [],
+      "format": "esm"
+    },
     "src/modules/sites/service.js": {
-      "bytes": 90651,
+      "bytes": 85433,
       "imports": [
         {
           "path": "src/modules/accounts/service.js",
@@ -280,6 +317,11 @@
           "path": "src/entries/background.js",
           "kind": "import-statement",
           "original": "../../entries/background.js"
+        },
+        {
+          "path": "src/modules/sites/checkin-presets.js",
+          "kind": "import-statement",
+          "original": "./checkin-presets.js"
         }
       ],
       "format": "esm"
@@ -326,7 +368,7 @@
       "format": "esm"
     },
     "src/entries/background.js": {
-      "bytes": 26709,
+      "bytes": 26765,
       "imports": [
         {
           "path": "src/modules/accounts/service.js",
@@ -404,7 +446,7 @@
       "format": "esm"
     },
     "src/modules/learning/content.js": {
-      "bytes": 75689,
+      "bytes": 75692,
       "imports": [
         {
           "path": "src/shared/content-runtime.js",
@@ -430,23 +472,33 @@
       "format": "esm"
     },
     "src/shared/login-state.js": {
-      "bytes": 9994,
+      "bytes": 10546,
       "imports": [
         {
           "path": "src/shared/account-identity.js",
           "kind": "import-statement",
           "original": "./account-identity.js"
+        },
+        {
+          "path": "output/rust/checkin-rules.js",
+          "kind": "import-statement",
+          "original": "../../output/rust/checkin-rules.js"
         }
       ],
       "format": "esm"
     },
     "src/modules/checkin/content.js": {
-      "bytes": 429535,
+      "bytes": 435960,
       "imports": [
         {
           "path": "src/shared/content-runtime.js",
           "kind": "import-statement",
           "original": "../../shared/content-runtime.js"
+        },
+        {
+          "path": "src/shared/checkin-results.js",
+          "kind": "import-statement",
+          "original": "../../shared/checkin-results.js"
         },
         {
           "path": "src/shared/account-identity.js",
@@ -589,7 +641,7 @@
       "format": "esm"
     },
     "src/modules/sites/view.js": {
-      "bytes": 226170,
+      "bytes": 219127,
       "imports": [
         {
           "path": "src/shared/ui-scope.js",
@@ -600,17 +652,27 @@
           "path": "src/shared/account-identity.js",
           "kind": "import-statement",
           "original": "../../shared/account-identity.js"
+        },
+        {
+          "path": "src/modules/sites/checkin-presets.js",
+          "kind": "import-statement",
+          "original": "./checkin-presets.js"
         }
       ],
       "format": "esm"
     },
     "src/modules/records/view.js": {
-      "bytes": 79308,
+      "bytes": 78727,
       "imports": [
         {
           "path": "src/shared/ui-scope.js",
           "kind": "import-statement",
           "original": "../../shared/ui-scope.js"
+        },
+        {
+          "path": "src/shared/checkin-results.js",
+          "kind": "import-statement",
+          "original": "../../shared/checkin-results.js"
         }
       ],
       "format": "esm"
@@ -632,7 +694,7 @@
       "format": "esm"
     },
     "src/modules/accounts/view.js": {
-      "bytes": 194321,
+      "bytes": 193800,
       "imports": [
         {
           "path": "src/shared/ui-scope.js",
@@ -726,7 +788,7 @@
       "format": "esm"
     },
     "src/modules/learning/view.js": {
-      "bytes": 56507,
+      "bytes": 57260,
       "imports": [
         {
           "path": "src/shared/ui-scope.js",
@@ -737,7 +799,7 @@
       "format": "esm"
     },
     "src/modules/checkin/view.js": {
-      "bytes": 54831,
+      "bytes": 54983,
       "imports": [
         {
           "path": "src/shared/ui-scope.js",
@@ -952,7 +1014,7 @@
       "imports": [],
       "exports": [],
       "inputs": {},
-      "bytes": 1188825
+      "bytes": 1213569
     },
     "output/chrome-mv3/background/checkin-service.js": {
       "imports": [],
@@ -965,20 +1027,26 @@
         "src/modules/slider/service.js": {
           "bytesInOutput": 73437
         },
+        "output/rust/checkin-rules.js": {
+          "bytesInOutput": 2479
+        },
+        "src/shared/checkin-results.js": {
+          "bytesInOutput": 5569
+        },
         "src/modules/records/service.js": {
-          "bytesInOutput": 31590
+          "bytesInOutput": 30488
         },
         "src/modules/proxies/service.js": {
           "bytesInOutput": 72234
         },
         "src/shared/account-identity.js": {
-          "bytesInOutput": 13161
+          "bytesInOutput": 14871
         },
         "src/modules/learning/lottery-learning.js": {
           "bytesInOutput": 2651
         },
         "src/modules/learning/service.js": {
-          "bytesInOutput": 101961
+          "bytesInOutput": 102725
         },
         "src/modules/settings/service.js": {
           "bytesInOutput": 6554
@@ -987,25 +1055,28 @@
           "bytesInOutput": 713
         },
         "src/modules/checkin/service.js": {
-          "bytesInOutput": 125850
+          "bytesInOutput": 130413
+        },
+        "src/modules/sites/checkin-presets.js": {
+          "bytesInOutput": 8509
         },
         "src/modules/sites/service.js": {
-          "bytesInOutput": 91873
+          "bytesInOutput": 86344
         },
         "src/modules/accounts/service.js": {
           "bytesInOutput": 39607
         },
         "src/entries/background.js": {
-          "bytesInOutput": 25531
+          "bytesInOutput": 25572
         }
       },
-      "bytes": 624352
+      "bytes": 641470
     },
     "output/chrome-mv3/content-scripts/auto-login.js.map": {
       "imports": [],
       "exports": [],
       "inputs": {},
-      "bytes": 1398971
+      "bytes": 1424280
     },
     "output/chrome-mv3/content-scripts/auto-login.js": {
       "imports": [],
@@ -1018,8 +1089,11 @@
         "src/shared/content-support.js": {
           "bytesInOutput": 45029
         },
+        "output/rust/checkin-rules.js": {
+          "bytesInOutput": 2479
+        },
         "src/shared/account-identity.js": {
-          "bytesInOutput": 59408
+          "bytesInOutput": 60507
         },
         "src/modules/learning/identity-learning.js": {
           "bytesInOutput": 10520
@@ -1028,16 +1102,19 @@
           "bytesInOutput": 7089
         },
         "src/modules/learning/content.js": {
-          "bytesInOutput": 72527
+          "bytesInOutput": 72530
+        },
+        "src/shared/checkin-results.js": {
+          "bytesInOutput": 5331
         },
         "src/shared/login-state.js": {
-          "bytesInOutput": 9839
+          "bytesInOutput": 10335
         },
         "src/shared/site-login-recipes.js": {
           "bytesInOutput": 3386
         },
         "src/modules/checkin/content.js": {
-          "bytesInOutput": 418896
+          "bytesInOutput": 425860
         },
         "src/modules/slider/content.js": {
           "bytesInOutput": 126160
@@ -1049,13 +1126,13 @@
           "bytesInOutput": 1127
         }
       },
-      "bytes": 759166
+      "bytes": 775609
     },
     "output/chrome-mv3/content-scripts/session-observer.js.map": {
       "imports": [],
       "exports": [],
       "inputs": {},
-      "bytes": 93217
+      "bytes": 94444
     },
     "output/chrome-mv3/content-scripts/session-observer.js": {
       "imports": [],
@@ -1109,7 +1186,7 @@
     "output/chrome-mv3/chunks/management-page.js": {
       "imports": [
         {
-          "path": "output/chrome-mv3/chunks/shared-LZ2SSWWN.js",
+          "path": "output/chrome-mv3/chunks/shared-I3UO7ADU.js",
           "kind": "import-statement"
         },
         {
@@ -1117,7 +1194,7 @@
           "kind": "import-statement"
         },
         {
-          "path": "output/chrome-mv3/chunks/shared-ZJBQWTJT.js",
+          "path": "output/chrome-mv3/chunks/shared-FEZN3O26.js",
           "kind": "import-statement"
         },
         {
@@ -1143,7 +1220,7 @@
     "output/chrome-mv3/chunks/sidepanel-page.js": {
       "imports": [
         {
-          "path": "output/chrome-mv3/chunks/shared-LZ2SSWWN.js",
+          "path": "output/chrome-mv3/chunks/shared-I3UO7ADU.js",
           "kind": "import-statement"
         },
         {
@@ -1151,7 +1228,7 @@
           "kind": "import-statement"
         },
         {
-          "path": "output/chrome-mv3/chunks/shared-ZJBQWTJT.js",
+          "path": "output/chrome-mv3/chunks/shared-FEZN3O26.js",
           "kind": "import-statement"
         },
         {
@@ -1168,20 +1245,20 @@
       },
       "bytes": 361
     },
-    "output/chrome-mv3/chunks/shared-LZ2SSWWN.js.map": {
+    "output/chrome-mv3/chunks/shared-I3UO7ADU.js.map": {
       "imports": [],
       "exports": [],
       "inputs": {},
-      "bytes": 1158859
+      "bytes": 1159820
     },
-    "output/chrome-mv3/chunks/shared-LZ2SSWWN.js": {
+    "output/chrome-mv3/chunks/shared-I3UO7ADU.js": {
       "imports": [
         {
           "path": "output/chrome-mv3/chunks/shared-CR5LZACA.js",
           "kind": "import-statement"
         },
         {
-          "path": "output/chrome-mv3/chunks/shared-ZJBQWTJT.js",
+          "path": "output/chrome-mv3/chunks/shared-FEZN3O26.js",
           "kind": "import-statement"
         },
         {
@@ -1197,10 +1274,10 @@
           "bytesInOutput": 45592
         },
         "src/modules/learning/view.js": {
-          "bytesInOutput": 49968
+          "bytesInOutput": 50721
         },
         "src/modules/checkin/view.js": {
-          "bytesInOutput": 51005
+          "bytesInOutput": 51157
         },
         "src/vendor/ui-search-runtime.js": {
           "bytesInOutput": 478151
@@ -1209,7 +1286,7 @@
           "bytesInOutput": 75979
         }
       },
-      "bytes": 701839
+      "bytes": 702744
     },
     "output/chrome-mv3/chunks/design-preview-page.js.map": {
       "imports": [],
@@ -1285,7 +1362,7 @@
     "output/chrome-mv3/chunks/layout-preview-page.js": {
       "imports": [
         {
-          "path": "output/chrome-mv3/chunks/shared-ZJBQWTJT.js",
+          "path": "output/chrome-mv3/chunks/shared-FEZN3O26.js",
           "kind": "import-statement"
         },
         {
@@ -1305,13 +1382,13 @@
       },
       "bytes": 2653
     },
-    "output/chrome-mv3/chunks/shared-ZJBQWTJT.js.map": {
+    "output/chrome-mv3/chunks/shared-FEZN3O26.js.map": {
       "imports": [],
       "exports": [],
       "inputs": {},
-      "bytes": 1846220
+      "bytes": 1860871
     },
-    "output/chrome-mv3/chunks/shared-ZJBQWTJT.js": {
+    "output/chrome-mv3/chunks/shared-FEZN3O26.js": {
       "imports": [
         {
           "path": "output/chrome-mv3/chunks/shared-RH4UF5PN.js",
@@ -1372,14 +1449,23 @@
         "src/vendor/ui-motion-runtime.js": {
           "bytesInOutput": 316331
         },
+        "output/rust/checkin-rules.js": {
+          "bytesInOutput": 2469
+        },
         "src/shared/account-identity.js": {
           "bytesInOutput": 2786
         },
+        "src/modules/sites/checkin-presets.js": {
+          "bytesInOutput": 8181
+        },
         "src/modules/sites/view.js": {
-          "bytesInOutput": 206384
+          "bytesInOutput": 199866
+        },
+        "src/shared/checkin-results.js": {
+          "bytesInOutput": 1072
         },
         "src/modules/records/view.js": {
-          "bytesInOutput": 73718
+          "bytesInOutput": 73507
         },
         "src/modules/proxies/view.js": {
           "bytesInOutput": 190817
@@ -1388,13 +1474,13 @@
           "bytesInOutput": 4598
         },
         "src/modules/accounts/view.js": {
-          "bytesInOutput": 173838
+          "bytesInOutput": 173398
         },
         "src/shared/ui-components.js": {
           "bytesInOutput": 12226
         }
       },
-      "bytes": 1007607
+      "bytes": 1012268
     },
     "output/chrome-mv3/chunks/shared-RH4UF5PN.js.map": {
       "imports": [],
