@@ -76,29 +76,18 @@ JavaScript 负责读写浏览器数据、操作页面、解析网站内容和调
 
 ## 构建与加载
 
-安装 Node.js 后，在项目目录运行：
+安装 Node.js 和支持 Rust 2024 的 Rust 工具链。使用 rustup 时，在项目目录运行以下命令。
 
 ```sh
+rustup target add wasm32-unknown-unknown
 npm ci
 npm run build
 ```
 
-仓库随附由 Rust 编译的 `output/rust/checkin-rules.js`，摘要写在文件第一行。
-普通构建会核对入口 `src/shared/checkin-rules.rs` 和它引用的各个 Rust 模块的路径及内容摘要。一致时直接使用现有产物。
-该产物随源码一起提交，没有安装 Rust 也能构建和运行 `npm test`。
-
-修改入口或业务模块中的 Rust 文件后，需要重新编译规则。
-编译器要支持 Rust 2024 和 `wasm32-unknown-unknown` 目标。使用 rustup 时运行以下命令。
-
-```sh
-rustup target add wasm32-unknown-unknown
-npm run build:rules
-npm run build
-```
-
-`build:rules` 强制重新编译，并更新产物和摘要。
-提交时一起提交改动的 Rust 源文件和 `output/rust/checkin-rules.js`。
-产物缺失时，构建同样需要 Rust 环境。
+首次构建会编译 Rust 规则，生成 `output/rust/checkin-rules.js`，再将扩展写入 `output/chrome-mv3/`。
+后续构建会核对 `src/shared/checkin-rules.rs` 和它引用的模块。源码未变时复用本地编译结果。
+如需强制重新编译规则，运行 `npm run build:rules`。
+`npm test` 会先构建扩展，再运行测试。Git 忽略整个 `output/` 目录。
 扩展把 WebAssembly 字节打入本地脚本，运行扩展的电脑无需安装 Rust，也无需启动本机服务。
 
 在 Chrome 扩展管理页面启用“开发者模式”，选择“加载已解压的扩展程序”，

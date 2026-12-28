@@ -1,6 +1,6 @@
 node_modules/
 .legacy-root-build.json
-output/*.zip
+/output/
 .workbuddy/rust-channel.toml
 .workbuddy/rustc.tar.xz
 .workbuddy/wasm-std.tar.xz

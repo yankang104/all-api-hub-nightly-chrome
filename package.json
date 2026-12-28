@@ -10,8 +10,9 @@
     "preview:login": "node scripts/preview-login-ui.cjs",
     "build:legacy-root": "node scripts/build-extension.cjs --legacy-root",
     "clean:legacy-root": "node scripts/build-extension.cjs --clean-legacy-root",
+    "pretest": "npm run build",
     "test": "node --test tests/*.test.cjs",
-    "verify": "npm run build && npm test && npm run check && npm run format:check",
+    "verify": "npm test && npm run check && npm run format:check",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "check": "node scripts/check-extension.cjs"
