@@ -34,9 +34,16 @@ async function learningNavigationFixture() {
   };
   const session = {};
   const pageUrls = new Map([[1, site.loginUrl]]);
-  const tabUpdateListeners = [];
   const messages = [];
-  const event = () => ({ addListener() {}, removeListener() {} });
+  const warnings = [];
+  function event() {
+    const listeners = new Set();
+    return {
+      addListener: (listener) => listeners.add(listener),
+      removeListener: (listener) => listeners.delete(listener),
+      emit: (...args) => Promise.all([...listeners].map((listener) => listener(...args))),
+    };
+  }
   function storageArea(data) {
     return {
       async get(keys) {
@@ -86,7 +93,7 @@ async function learningNavigationFixture() {
         return { ok: true };
       },
       onCreated: event(),
-      onUpdated: { addListener: (listener) => tabUpdateListeners.push(listener) },
+      onUpdated: event(),
       onRemoved: event(),
     },
     action: {
@@ -96,6 +103,7 @@ async function learningNavigationFixture() {
     },
     sidePanel: { setPanelBehavior: async () => {} },
     webNavigation: {
+      onCreatedNavigationTarget: event(),
       onErrorOccurred: event(),
       getAllFrames: async ({ tabId }) => [{ frameId: 0, url: pageUrls.get(tabId) }],
     },
@@ -107,7 +115,7 @@ async function learningNavigationFixture() {
     module,
     exports: module.exports,
     chrome,
-    console,
+    console: { ...console, warn: (...details) => warnings.push(details) },
     URL,
     Blob,
     TextEncoder,
@@ -140,11 +148,26 @@ async function learningNavigationFixture() {
   };
   async function updateTab(tabId, changeInfo, url) {
     pageUrls.set(tabId, url);
-    await Promise.all(
-      tabUpdateListeners.map((listener) => listener(tabId, changeInfo, { id: tabId, url })),
-    );
+    await chrome.tabs.onUpdated.emit(tabId, changeInfo, { id: tabId, url });
   }
-  return { session, messages, updateTab };
+  function openTarget(sourceTabId, tabId) {
+    pageUrls.set(tabId, 'about:blank');
+    return chrome.webNavigation.onCreatedNavigationTarget.emit({
+      sourceTabId,
+      tabId,
+      sourceFrameId: 0,
+    });
+  }
+  function closeTab(tabId) {
+    pageUrls.delete(tabId);
+    return chrome.tabs.onRemoved.emit(tabId);
+  }
+  function send(tabId, request) {
+    const url = pageUrls.get(tabId);
+    const sender = { id: chrome.runtime.id, frameId: 0, url, tab: { id: tabId, url } };
+    return new Promise((resolve) => chrome.runtime.onMessage.emit(request, sender, resolve));
+  }
+  return { session, messages, warnings, updateTab, openTarget, closeTab, send, chrome };
 }
 
 test('learning navigation: completing the login redirect reconnects the same learning session', async () => {
@@ -173,4 +196,119 @@ test('learning navigation: leaving the site does not start recording another sit
   await fixture.updateTab(1, { status: 'complete' }, 'https://another.test/profile');
   assert.equal(fixture.messages.length, 0);
   assert.deepEqual(fixture.session['learn:1'], beforeNavigation);
+});
+
+test('learning navigation: the new page keeps the last login action and records the next click', async () => {
+  const fixture = await learningNavigationFixture();
+  const source = fixture.session['learn:1'];
+  source.recordedProfilePath = '/account';
+  fixture.session.proxyHolderTabId = 1;
+  const sendMessage = fixture.chrome.tabs.sendMessage;
+  fixture.chrome.tabs.sendMessage = async (tabId, request, options) => {
+    await sendMessage(tabId, request, options);
+    if (request.type !== 'FLUSH_LEARNING') return { ok: true };
+    const saved = await fixture.send(tabId, {
+      type: 'LEARN_EVENT',
+      runId: source.runId,
+      event: { type: 'login-state', status: 'authenticated', path: '/login', at: 2 },
+    });
+    assert.equal(saved.ok, true);
+    return { ok: true, challengeSeen: true, unlearnedNotes: ['手动验证'] };
+  };
+  await fixture.openTarget(1, 2);
+  await fixture.updateTab(2, { status: 'loading' }, 'https://navigation.test/profile');
+  const reply = await fixture.send(2, { type: 'GET_TASK' });
+  const moved = fixture.session['learn:2'];
+  assert.deepEqual(structuredClone(reply.feature.learningSession), moved);
+  assert.equal(moved.tabId, 2);
+  assert.equal(moved.runId, source.runId);
+  assert.equal(moved.recordedProfilePath, '/account');
+  assert.equal(moved.challengeSeen, true);
+  assert.deepEqual(moved.unlearnedNotes, ['手动验证']);
+  assert.equal(fixture.session['learn:1'], undefined);
+  assert.equal(fixture.session.proxyHolderTabId, 2);
+  assert.equal(fixture.messages[1].tabId, 1);
+  assert.deepEqual(fixture.messages[1].request, { type: 'LEARN_MODE', learning: null });
+  await fixture.updateTab(2, { status: 'complete' }, 'https://navigation.test/profile');
+  assert.deepEqual(fixture.messages.at(-1).request.learning, moved);
+  const click = {
+    type: 'LEARN_EVENT',
+    runId: source.runId,
+    event: { type: 'click', selector: '#checkin', label: '签到', path: '/profile', at: 3 },
+  };
+  assert.equal((await fixture.send(1, click)).ok, false);
+  await fixture.closeTab(1);
+  assert.equal((await fixture.send(2, click)).ok, true);
+  assert.deepEqual(
+    fixture.session['learn:2'].events.map((event) => event.at),
+    [1, 2, 3],
+  );
+  await fixture.closeTab(2);
+  assert.equal(fixture.session['learn:2'], undefined);
+  assert.equal(fixture.session.proxyHolderTabId, undefined);
+});
+
+test('learning navigation: an authorization popup resumes only after returning to the site', async () => {
+  const fixture = await learningNavigationFixture();
+  await fixture.openTarget(1, 2);
+  await fixture.updateTab(2, { status: 'complete' }, 'about:blank');
+  await fixture.updateTab(2, { status: 'complete' }, 'https://auth.test/login');
+  assert.equal((await fixture.send(2, { type: 'GET_TASK' })).feature, undefined);
+  assert.equal(fixture.messages.length, 0);
+  assert.equal(fixture.session['learn:2'], undefined);
+  await fixture.updateTab(2, { status: 'complete' }, 'https://navigation.test/profile');
+  assert.equal(fixture.messages.at(-1).tabId, 2);
+  assert.equal(fixture.messages.at(-1).request.learning.runId, 'learn-navigation');
+  assert.equal(fixture.session['learn:1'], undefined);
+});
+
+test('learning navigation: closing the original tab during loading keeps the pending recording', async () => {
+  const fixture = await learningNavigationFixture();
+  await fixture.openTarget(1, 2);
+  await fixture.closeTab(1);
+  await fixture.updateTab(2, { status: 'complete' }, 'https://navigation.test/profile');
+  assert.equal(fixture.messages.at(-1).request.learning.runId, 'learn-navigation');
+  assert.equal(fixture.session['learn:2'].events[0].selector, '#login');
+});
+
+test('learning navigation: a failed flush keeps the recorder on the original page', async () => {
+  const fixture = await learningNavigationFixture();
+  const source = structuredClone(fixture.session['learn:1']);
+  const sendMessage = fixture.chrome.tabs.sendMessage;
+  fixture.chrome.tabs.sendMessage = async (tabId, request, options) => {
+    if (request.type === 'FLUSH_LEARNING') return { ok: false, error: '登录动作写入失败' };
+    return sendMessage(tabId, request, options);
+  };
+  await fixture.openTarget(1, 2);
+  await fixture.updateTab(2, { status: 'complete' }, 'https://navigation.test/profile');
+  assert.deepEqual(fixture.warnings, [['学习未切换到新标签页', '登录动作写入失败']]);
+  assert.deepEqual(fixture.session['learn:1'], source);
+  assert.equal(fixture.session['learn:2'], undefined);
+  assert.equal(fixture.messages.length, 1);
+  assert.equal(fixture.messages[0].tabId, 1);
+  assert.deepEqual(fixture.messages[0].request, { type: 'LEARN_MODE', learning: source });
+});
+
+test('learning navigation: closing a popup or canceling learning disconnects pending tabs', async () => {
+  const fixture = await learningNavigationFixture();
+  await fixture.openTarget(1, 2);
+  await fixture.closeTab(2);
+  assert.equal(fixture.session['learn:1'].runId, 'learn-navigation');
+  await fixture.openTarget(1, 3);
+  const sender = {
+    id: fixture.chrome.runtime.id,
+    url: fixture.chrome.runtime.getURL('options.html'),
+  };
+  const canceled = await new Promise((resolve) =>
+    fixture.chrome.runtime.onMessage.emit(
+      { type: 'CANCEL_LEARNING', accountId: 'alice' },
+      sender,
+      resolve,
+    ),
+  );
+  assert.equal(canceled.ok, true);
+  await fixture.updateTab(3, { status: 'complete' }, 'https://navigation.test/profile');
+  assert.equal(fixture.session['learn:3'], undefined);
+  assert.equal(fixture.messages.length, 1);
+  assert.equal(fixture.messages[0].request.learning, null);
 });

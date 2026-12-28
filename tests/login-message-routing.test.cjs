@@ -103,6 +103,7 @@ function fixture(script) {
     sidePanel: { setPanelBehavior: async () => {} },
     webNavigation: {
       onErrorOccurred: event(),
+      onCreatedNavigationTarget: event(),
       getAllFrames: async () => [{ frameId: 0, url: site.loginUrl }],
     },
     webRequest: { onAuthRequired: event() },

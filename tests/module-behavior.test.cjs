@@ -176,6 +176,7 @@ function browserFixture(
     sidePanel: { setPanelBehavior: async () => {} },
     webNavigation: {
       onErrorOccurred: event(),
+      onCreatedNavigationTarget: event(),
       getAllFrames: async ({ tabId }) => [
         { frameId: 0, url: tabUrls.get(tabId) ?? 'https://example.test/login' },
       ],

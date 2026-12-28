@@ -173,7 +173,7 @@ async function backgroundFixture({ sitePatch = {}, accountPatch = {} } = {}) {
       setBadgeBackgroundColor: async () => {},
     },
     sidePanel: { setPanelBehavior: async () => {} },
-    webNavigation: { onErrorOccurred: chromeEvent() },
+    webNavigation: { onErrorOccurred: chromeEvent(), onCreatedNavigationTarget: chromeEvent() },
     webRequest: { onAuthRequired: chromeEvent() },
     cookies: { getAll: async () => [], getAllCookieStores: async () => [] },
   };
@@ -477,6 +477,126 @@ test('record service saves button and relogin baselines through the current task
     }
     await fixture.services.checkinService.cancel(['alice']);
   }
+});
+
+async function submitFormLogin(fixture, task) {
+  const sender = fixture.pageSender(task.tabId, task.site.loginUrl);
+  const submitted = await fixture.send(
+    { type: 'FORM_CREDENTIALS_SUBMITTED', runId: task.runId },
+    sender,
+  );
+  assert.equal(submitted.ok, true, submitted.error);
+  const verifying = await fixture.send(
+    { type: 'SET_STAGE', runId: task.runId, stage: 'verify', steps: ['已点击登录按钮'] },
+    sender,
+  );
+  assert.equal(verifying.ok, true, verifying.error);
+  return sender;
+}
+
+async function openLoginTarget(fixture, sourceTabId, tabId) {
+  const tab = { id: tabId, windowId: 2, url: 'about:blank' };
+  fixture.tabs.set(tabId, tab);
+  await fixture.chrome.tabs.onCreated.emit(tab);
+  await fixture.chrome.webNavigation.onCreatedNavigationTarget.emit({
+    sourceTabId,
+    sourceFrameId: 0,
+    tabId,
+    url: tab.url,
+  });
+  return async (url) => {
+    tab.url = url;
+    await fixture.chrome.tabs.onUpdated.emit(tabId, { status: 'loading', url }, tab);
+    const reply = await fixture.send({ type: 'GET_TASK' }, fixture.pageSender(tabId, url));
+    assert.equal(reply.ok, true, reply.error);
+    return reply.task;
+  };
+}
+
+test('form login moves the learned workflow and proxy to the returning tab and finishes once', async (context) => {
+  const fixture = await backgroundFixture({
+    accountPatch: {
+      proxyMode: 'custom',
+      customProxy: { name: 'Fixture proxy', scheme: 'http', host: '127.0.0.1', port: 7890 },
+    },
+  });
+  const task = await startBatch(fixture, context);
+  const source = await submitFormLogin(fixture, task);
+  const loadTarget = await openLoginTarget(fixture, task.tabId, 20);
+  assert.equal(await loadTarget('https://auth.test/authorize'), null);
+  assert.equal(fixture.session.proxyHolderTabId, task.tabId);
+  const moved = await loadTarget('https://service.test/profile');
+  assert.equal(moved.runId, task.runId);
+  assert.equal(moved.tabId, 20);
+  assert.equal(moved.stage, 'verify');
+  assert.equal(moved.formCredentialsSubmitted, true);
+  assert.equal(moved.identityConfirmed, false);
+  assert.deepEqual(plain(moved.site.checkin), fixture.site.checkin);
+  assert.equal(fixture.session.proxyHolderTabId, 20);
+  assert.equal(fixture.tabs.has(task.tabId), false);
+  assert.equal(fixture.session['task:10'], undefined);
+  await fixture.chrome.tabs.onRemoved.emit(task.tabId);
+  assert.equal(fixture.session.checkinQueue.active.tabId, 20);
+  const result = { accountId: task.accountId, ok: true, message: '签到成功', steps: ['签到成功'] };
+  const report = { type: 'TASK_RESULT', runId: task.runId, result };
+  assert.equal((await fixture.send(report, source)).ok, false);
+  const profile = fixture.pageSender(20);
+  assert.equal(
+    (await fixture.send({ type: 'CONFIRM_IDENTITY', runId: task.runId }, profile)).ok,
+    true,
+  );
+  const saved = await fixture.send(
+    { type: 'SAVE_WORKFLOW_ROUTE', runId: task.runId, index: 1 },
+    profile,
+  );
+  assert.equal(saved.ok, true);
+  const rewards = await loadTarget('https://service.test/rewards');
+  assert.equal(rewards.workflowRouteIndex, 1);
+  const rewardsPage = fixture.pageSender(20, 'https://service.test/rewards');
+  const completed = await fixture.send(report, rewardsPage);
+  assert.equal(completed.task.stage, 'logout');
+  assert.equal((await fixture.send({ ...report, type: 'LOGOUT_RESULT' }, rewardsPage)).ok, true);
+  await context.waitFor(() => assert.ok(fixture.session['task:11']));
+  assert.equal(fixture.local.results.alice.ok, true);
+  assert.equal(fixture.session.proxyHolderTabId, undefined);
+  assert.equal(fixture.session['task:11'].accountId, 'bob');
+  await fixture.services.checkinService.cancel(['bob']);
+});
+
+test('closing the form tab during navigation keeps the login task and cancellation stops the new tab', async (context) => {
+  const fixture = await backgroundFixture();
+  const task = await startBatch(fixture, context, ['alice']);
+  await submitFormLogin(fixture, task);
+  const loadTarget = await openLoginTarget(fixture, task.tabId, 20);
+  fixture.tabs.delete(task.tabId);
+  await fixture.chrome.tabs.onRemoved.emit(task.tabId);
+  assert.equal((await loadTarget('https://service.test/profile')).runId, task.runId);
+  const canceled = await fixture.send({ type: 'CANCEL_CHECKIN', accountIds: ['alice'] });
+  assert.equal(canceled.ok, true);
+  assert.equal(fixture.session['task:20'], undefined);
+  assert.equal(fixture.session.checkinQueue.active, undefined);
+  assert.equal(fixture.local.results?.alice, undefined);
+});
+
+test('a page opened before login, an unrelated tab and a canceled login cannot claim the task', async (context) => {
+  const fixture = await backgroundFixture();
+  const task = await startBatch(fixture, context, ['alice']);
+  const loadHelp = await openLoginTarget(fixture, task.tabId, 20);
+  await submitFormLogin(fixture, task);
+  assert.equal(await loadHelp('https://service.test/help'), null);
+  const unrelated = {
+    id: 21,
+    windowId: 1,
+    openerTabId: task.tabId,
+    url: 'https://service.test/profile',
+  };
+  fixture.tabs.set(unrelated.id, unrelated);
+  await fixture.chrome.tabs.onCreated.emit(unrelated);
+  assert.equal((await fixture.send({ type: 'GET_TASK' }, fixture.pageSender(21))).task, null);
+  assert.equal(fixture.session.checkinQueue.active.tabId, task.tabId);
+  const loadTarget = await openLoginTarget(fixture, task.tabId, 22);
+  await fixture.send({ type: 'CANCEL_CHECKIN', accountIds: ['alice'] });
+  assert.equal(await loadTarget('https://service.test/profile'), null);
 });
 
 test('tab creation and updates transfer an authorization task, and closing it advances the queue', async (testContext) => {

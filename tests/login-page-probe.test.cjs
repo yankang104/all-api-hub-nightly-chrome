@@ -150,7 +150,11 @@ async function fixture({
       setBadgeBackgroundColor: async () => {},
     },
     sidePanel: { setPanelBehavior: async () => {} },
-    webNavigation: { onErrorOccurred: event(), getAllFrames: async () => [] },
+    webNavigation: {
+      onErrorOccurred: event(),
+      onCreatedNavigationTarget: event(),
+      getAllFrames: async () => [],
+    },
     webRequest: { onAuthRequired: event() },
     cookies: {
       getAll: async () => [],

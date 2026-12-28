@@ -1,6 +1,6 @@
 {
   "name": "all-api-hub-chrome-maintenance",
-  "version": "0.2.4",
+  "version": "0.2.5",
   "private": true,
   "type": "module",
   "description": "Chrome 扩展打包代码的排版和资源引用检查工具",

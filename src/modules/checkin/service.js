@@ -638,6 +638,19 @@ async function updatePopupOpeners(e) {
   (e(t), await savePopupOpeners(t));
 }
 
+function isWaitingForLoginResult(task) {
+  if (task.effectiveLoginMethod === 'form')
+    return task.formCredentialsSubmitted && ['verify', 'relogin-verify'].includes(task.stage);
+  return ['verify-oauth', 'relogin-verify'].includes(task.stage);
+}
+
+async function rememberLoginTarget({ sourceTabId, sourceFrameId, tabId }) {
+  if (sourceFrameId !== 0) return;
+  const task = await bgCheckinState.V.get(sourceTabId);
+  if (task && isWaitingForLoginResult(task))
+    await bgCheckinState.H.remember(tabId, sourceTabId, task.runId);
+}
+
 function canUseLoginPopup(e) {
   let t = e.effectiveLoginMethod ?? `auto`;
   return (
@@ -1157,28 +1170,37 @@ async function transferLoginPopup(e, t, n) {
   }
 }
 
-async function handleRemovedTaskTab(e) {
-  let t = await bgCheckinState.H.get(e);
-  t &&
-    (await bgCheckinState.H.forget(e),
-    t.proxyTransferred &&
-      ((await bgCheckinState.V.get(t.openerTabId))?.runId
-        ? await checkinProxies.transfer(e, t.openerTabId).catch(() => {})
-        : await checkinProxies.release(e).catch(() => {})));
-  let r = await checkinLearning.getSessionForTab(e);
-  r && (await checkinLearning.endSession(r).catch(() => {}), bgPlatformState.notifyStatusChanged());
-  let i = await bgCheckinState.V.get(e),
-    o = await bgCheckinState.H.entriesOf(e);
-  if (i?.runId && canUseLoginPopup(i)) {
-    let t = await bgCheckinState.queue.active();
-    if (t?.tabId === e && t.accountId === i.accountId && (await resumeInLoginPopup(t, i))) return;
+async function handleRemovedTaskTab(tabId) {
+  const popup = await bgCheckinState.H.get(tabId);
+  if (popup) {
+    await bgCheckinState.H.forget(tabId);
+    if (popup.proxyTransferred) {
+      const source = await bgCheckinState.V.get(popup.openerTabId);
+      if (source) await checkinProxies.transfer(tabId, popup.openerTabId);
+      else await checkinProxies.release(tabId);
+    }
   }
-  (await releaseTaskPopups(e, i, o),
-    await finishCheckin({ tabId: e, failure: `标签页被关闭，签到中断`, keepAttention: !0 }));
+  const task = await bgCheckinState.V.get(tabId);
+  if (task) {
+    const active = await bgCheckinState.queue.active();
+    if (
+      active?.tabId === tabId &&
+      active.accountId === task.accountId &&
+      (await resumeInLoginPopup(task))
+    )
+      return;
+  }
+  await releaseTaskPopups(tabId, task);
+  if (task)
+    await finishCheckinWhileLocked({
+      tabId,
+      failure: '标签页被关闭，签到中断',
+      keepAttention: true,
+    });
 }
 
-async function releaseTaskPopups(e, t, n) {
-  let r = n ?? (await bgCheckinState.H.entriesOf(e)),
+async function releaseTaskPopups(e, t) {
+  let r = await bgCheckinState.H.entriesOf(e),
     i = !!(t?.usesExtensionProxy && canUseLoginPopup(t));
   for (let [n, a] of r) {
     let r = await chrome.tabs.get(n).catch(() => null);
@@ -1193,30 +1215,65 @@ async function releaseTaskPopups(e, t, n) {
   }
 }
 
-async function resumeInLoginPopup(e, t) {
-  if (!t.runId || !canUseLoginPopup(t)) return !1;
-  let n = await bgCheckinState.H.entriesOf(e.tabId);
-  for (let [r, i] of n) {
-    let a = await chrome.tabs.get(r).catch(() => null);
-    if (!a) await bgCheckinState.H.forget(r);
-    else if (!i.proxyTransferred && !isLoginPopupTab(t, a)) await bgCheckinState.H.forget(r);
-    else if (
-      (!t.usesExtensionProxy ||
-        (await transferPopupProxy(r, e.tabId, i.provider ?? identifyLoginProvider(t)))) &&
-      (await bgCheckinState.V.rebind(e.tabId, r, t.runId))
-    ) {
-      if (!(await bgCheckinState.queue.rebindActiveTab(e.tabId, r)))
-        await bgCheckinState.V.rebind(r, e.tabId, t.runId).catch(() => null);
-      else {
-        for (let [e, t] of n)
-          e !== r &&
-            (t.proxyTransferred && (await bgCheckinState.H.clearProxyTransferred(e)),
-            await bgCheckinState.H.forget(e));
-        return (await bgCheckinState.H.forget(r), bgPlatformState.notifyStatusChanged(), !0);
-      }
-    }
+async function moveLoginTask(task, tabId, popup) {
+  const sourceTabId = task.tabId;
+  if (
+    task.usesExtensionProxy &&
+    !(await transferPopupProxy(tabId, sourceTabId, popup.provider ?? identifyLoginProvider(task)))
+  ) {
+    console.warn('代理转移失败，签到任务未转到新页面');
+    return null;
   }
-  return !1;
+  const moved = await bgCheckinState.V.rebind(sourceTabId, tabId, task.runId);
+  if (!moved || !(await bgCheckinState.queue.rebindActiveTab(sourceTabId, tabId))) {
+    if (moved) await bgCheckinState.V.rebind(tabId, sourceTabId, task.runId);
+    if (task.usesExtensionProxy) {
+      await checkinProxies.transfer(tabId, sourceTabId);
+      await bgCheckinState.H.clearProxyTransferred(tabId);
+    }
+    console.warn('签到任务已变更，未转到新页面');
+    return null;
+  }
+  for (const [popupId] of await bgCheckinState.H.entriesOf(sourceTabId))
+    await bgCheckinState.H.forget(popupId);
+  bgPlatformState.notifyStatusChanged();
+  return moved;
+}
+
+async function getTaskForLoginTarget(tabId, url) {
+  const task = await bgCheckinState.V.get(tabId);
+  if (task) return task;
+  const popup = await bgCheckinState.H.get(tabId);
+  if (!popup?.loginRunId) return null;
+  const source = await bgCheckinState.V.get(popup.openerTabId);
+  if (
+    source?.runId !== popup.loginRunId ||
+    !isWaitingForLoginResult(source) ||
+    !ownsTaskPage(source, url)
+  )
+    return null;
+  const moved = await moveLoginTask(source, tabId, popup);
+  if (moved) await closeFinishedTab(source.tabId);
+  return moved;
+}
+
+async function resumeInLoginPopup(task) {
+  const waitingForLogin = isWaitingForLoginResult(task);
+  const usesProviderPopup = canUseLoginPopup(task);
+  if (!waitingForLogin && !usesProviderPopup) return false;
+  const popups = await bgCheckinState.H.entriesOf(task.tabId);
+  for (const [tabId, popup] of popups) {
+    const tab = await bgPlatformState.Np.get(tabId);
+    if (!tab) {
+      await bgCheckinState.H.forget(tabId);
+      continue;
+    }
+    const loginTarget = waitingForLogin && popup.loginRunId === task.runId;
+    const providerPopup =
+      usesProviderPopup && (popup.proxyTransferred || isLoginPopupTab(task, tab));
+    if ((loginTarget || providerPopup) && (await moveLoginTask(task, tabId, popup))) return true;
+  }
+  return false;
 }
 
 async function transferPopupProxy(e, t, n) {
@@ -2204,13 +2261,13 @@ export async function handleCheckinMessage(e, i) {
     case `GET_TASK`: {
       let e = i.tab?.id;
       if (e == null) return { ok: !0, task: null };
-      const learningSession = await checkinLearning.getSessionForTab(e);
+      const learningSession = await checkinLearning.getSessionForPage(i);
       if (learningSession)
         return (await checkinLearning.ownsSessionPage(learningSession, i))
           ? { ok: !0, task: null, feature: { learningSession } }
           : { ok: !0, task: null };
       if (!checkinProxies.isTopFrame(i.frameId)) return { ok: !0, task: null };
-      let t = await bgCheckinState.V.get(e);
+      let t = await bgPlatformState.rm(() => getTaskForLoginTarget(e, i.url ?? i.tab.url));
       if (!t?.runId)
         return { ok: !0, task: await readGithubTask(e, i.url ?? i.tab?.url, i.tab?.openerTabId) };
       if (!(await manualWaitLeaseActive(t))) {
@@ -2946,11 +3003,12 @@ export const checkinStartup = {
         .then(() => !0)
         .catch(() => !1);
     bgCheckinState.H = {
-      remember(e, t) {
+      remember(tabId, openerTabId, loginRunId) {
         return serializePopupChange(() =>
-          updatePopupOpeners((n) => {
-            let r = n[String(e)];
-            n[String(e)] = { ...r, openerTabId: t };
+          updatePopupOpeners((popups) => {
+            const popup = popups[tabId];
+            if (loginRunId) popups[tabId] = { ...popup, openerTabId, loginRunId };
+            else if (!popup?.loginRunId) popups[tabId] = { ...popup, openerTabId };
           }),
         );
       },
@@ -3192,7 +3250,7 @@ export const checkinStartup = {
       async abandon(e) {
         if (e.tabId <= 0) return;
         let t = await bgCheckinState.V.get(e.tabId);
-        (t && (await resumeInLoginPopup(e, t))) ||
+        (t && (await resumeInLoginPopup(t))) ||
           (await releaseTaskPopups(e.tabId, t),
           await bgCheckinState.V.remove(e.tabId),
           await closeTaskTab(e.tabId).catch(() => {}),
@@ -3437,7 +3495,8 @@ export const checkinService = Object.freeze({
     event.frameId === 0 && handleTaskNavigationError(event.tabId, event.error),
   handleCreatedTab: handleCreatedTaskTab,
   handleUpdatedTab: handleTaskTabUpdate,
-  handleRemovedTab: handleRemovedTaskTab,
+  rememberLoginTarget: (target) => bgPlatformState.rm(() => rememberLoginTarget(target)),
+  handleRemovedTab: (tabId) => bgPlatformState.rm(() => handleRemovedTaskTab(tabId)),
   recover: recoverCheckinTasks,
   waitForRecovery: () => bgCheckinState.recoveryPromise,
   startBatch: (...args) => startCheckinBatch(...args),

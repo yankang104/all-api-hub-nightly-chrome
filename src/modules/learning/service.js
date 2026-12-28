@@ -2438,7 +2438,7 @@ async function toggleLearning(e, i, o = {}) {
       return { ok: !1, error: `学习账号已移到其他站点，本次录制不能写入其他站点的流程` };
     let m = await flushLearningEvents(s.tabId, s.runId);
     if (!m.ok) return { ok: !1, error: m.error ?? `学习动作尚未保存，请返回学习标签页后重试` };
-    let h = m.challengeSeen === !0,
+    let h = s.challengeSeen || m.challengeSeen === !0,
       _ = s.tabId,
       v = s.runId,
       y = await bgLearningState.qp.run(async () => {
@@ -2512,7 +2512,7 @@ async function toggleLearning(e, i, o = {}) {
         return t !== void 0 && (te.push(t), !0);
       },
       re = p;
-    for (let e of (m.unlearnedNotes ?? []).slice(0, 4)) ee.push(e);
+    for (const note of mergeLearningNotes(s, m).slice(0, 4)) ee.push(note);
     if (w.login) {
       let e = w.login,
         n = buildLearnedLoginPatch(e, p);
@@ -2830,8 +2830,100 @@ async function navigateLearningTab(e, t, n) {
   return i;
 }
 
+function getSessionForTab(tabId) {
+  return bgPlatformState.n.get(bgLearningState.a(tabId), null);
+}
+
+function getLearningTargets() {
+  return bgPlatformState.n.get('learningTargets', {});
+}
+
+async function rememberNavigationTarget({ sourceTabId, tabId, sourceFrameId }) {
+  const session = await getSessionForTab(sourceTabId);
+  if (!session || isLearningExpired(session)) return;
+  if (sourceFrameId !== 0) {
+    const frames = await findSameOriginFrames(
+      sourceTabId,
+      await getLearningAccountSession(session),
+    );
+    if (!frames?.includes(sourceFrameId)) return;
+  }
+  const targets = await getLearningTargets();
+  targets[tabId] = { sourceTabId, runId: session.runId };
+  await bgPlatformState.n.set('learningTargets', targets);
+}
+
+async function forgetLearningTargets(runId) {
+  const targets = await getLearningTargets();
+  const remaining = Object.entries(targets).filter(([, target]) => target.runId !== runId);
+  if (remaining.length !== Object.keys(targets).length)
+    await bgPlatformState.n.set('learningTargets', Object.fromEntries(remaining));
+}
+
+function mergeLearningNotes(session, flushed) {
+  return [...new Set([...(session.unlearnedNotes ?? []), ...flushed.unlearnedNotes])].slice(0, 8);
+}
+
+async function moveLearningSession(source, tabId, flushed) {
+  return bgLearningState.qp.run(async () => {
+    const session = await getSessionForTab(source.tabId);
+    if (session?.runId !== source.runId) return null;
+    if (
+      (await learningProxies.getLeaseHolder()) === source.tabId &&
+      !(await learningProxies.transfer(source.tabId, tabId))
+    ) {
+      console.warn('未能将学习使用的代理转到新标签页');
+      return null;
+    }
+    const moved = { ...session, tabId };
+    if (flushed?.challengeSeen) moved.challengeSeen = true;
+    if (flushed?.unlearnedNotes.length) moved.unlearnedNotes = mergeLearningNotes(session, flushed);
+    await bgPlatformState.n.set(bgLearningState.a(tabId), moved);
+    await bgPlatformState.n.remove(bgLearningState.a(source.tabId));
+    await forgetLearningTargets(source.runId);
+    return moved;
+  });
+}
+
+async function resolveLearningNavigation(tabId, url) {
+  const session = await getSessionForTab(tabId);
+  if (session) return session;
+  const target = (await getLearningTargets())[tabId];
+  if (!target) return null;
+  const source = await getSessionForTab(target.sourceTabId);
+  if (source?.runId !== target.runId || isLearningExpired(source)) return null;
+  const origin = await getLearningAccountSession(source);
+  if (!isUrlOrigin(url, origin)) return null;
+  const flushed = await flushLearningEvents(source.tabId, source.runId);
+  if (!flushed.ok) console.warn('学习未切换到新标签页', flushed.error);
+  const moved = flushed.ok ? await moveLearningSession(source, tabId, flushed) : null;
+  if (!moved) {
+    const sourceTab = await chrome.tabs.get(source.tabId);
+    if (isUrlOrigin(sourceTab.url, origin))
+      await navigateLearningTab(source.tabId, await getSessionForTab(source.tabId), origin);
+    return null;
+  }
+  await stopLearningNavigation(source.tabId);
+  bgPlatformState.notifyStatusChanged();
+  return moved;
+}
+
+async function handleRemovedLearningTab(tabId) {
+  const targets = await getLearningTargets();
+  if (targets[tabId]) {
+    delete targets[tabId];
+    await bgPlatformState.n.set('learningTargets', targets);
+  }
+  const session = await getSessionForTab(tabId);
+  if (!session) return;
+  const pending = Object.keys(targets).find((id) => targets[id].runId === session.runId);
+  if (!pending || !(await moveLearningSession(session, Number(pending))))
+    await endLearningSession(session);
+  bgPlatformState.notifyStatusChanged();
+}
+
 async function resumeLearningNavigation(tabId, url) {
-  const learningSession = await bgPlatformState.n.get(bgLearningState.a(tabId), null);
+  const learningSession = await resolveLearningNavigation(tabId, url);
   if (!learningSession) return !1;
   const siteOrigin = await getLearningAccountSession(learningSession);
   if (!isUrlOrigin(url, siteOrigin)) return !1;
@@ -2904,8 +2996,9 @@ async function stopLearningNavigation(e) {
 async function endLearningSession(e) {
   (await stopLearningNavigation(e.tabId),
     await bgLearningState.qp.run(async () => {
-      (await bgPlatformState.n.get(bgLearningState.a(e.tabId), null))?.runId === e.runId &&
-        (await bgPlatformState.n.remove(bgLearningState.a(e.tabId)));
+      if ((await getSessionForTab(e.tabId))?.runId !== e.runId) return;
+      await bgPlatformState.n.remove(bgLearningState.a(e.tabId));
+      await forgetLearningTargets(e.runId);
     }),
     await learningProxies.release(e.tabId).catch(() => {}));
 }
@@ -3166,7 +3259,15 @@ export const learningStartup = {
 
 export const learningService = Object.freeze({
   clearSiteCookies: clearSiteCookies,
-  getSessionForTab: (tabId) => bgPlatformState.n.get(bgLearningState.a(tabId), null),
+  getSessionForTab,
+  getSessionForPage: (sender) =>
+    learningProxies.isTopFrame(sender.frameId)
+      ? bgPlatformState.X(() =>
+          resolveLearningNavigation(sender.tab.id, sender.url ?? sender.tab.url),
+        )
+      : getSessionForTab(sender.tab.id),
+  rememberNavigationTarget: (target) => bgPlatformState.X(() => rememberNavigationTarget(target)),
+  handleRemovedTab: (tabId) => bgPlatformState.X(() => handleRemovedLearningTab(tabId)),
   endSession: endLearningSession,
   classifySessions: classifySessions,
   ownsSessionPage: ownsSessionPage,

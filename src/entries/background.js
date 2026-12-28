@@ -281,8 +281,7 @@ function configureBackgroundServices() {
       getBuiltinSites: siteService.getBuiltinSites,
     },
     learning: {
-      getSessionForTab: learningService.getSessionForTab,
-      endSession: learningService.endSession,
+      getSessionForPage: learningService.getSessionForPage,
       classifySessions: learningService.classifySessions,
       ownsSessionPage: learningService.ownsSessionPage,
     },
@@ -346,6 +345,8 @@ function configureBackgroundServices() {
     proxies: {
       isTopFrame: proxyService.isTopFrame,
       findLearningSession: proxyService.findLearningSession,
+      getLeaseHolder: proxyService.getLeaseHolder,
+      transfer: proxyService.transfer,
       matchesControlledProxy: proxyService.matchesControlledProxy,
       getControlledProxy: proxyService.getControlledProxy,
       acquire: proxyService.acquire,
@@ -484,6 +485,10 @@ function registerBackgroundListeners() {
     proxyService.handleAlarm(alarm);
   });
   chrome.webNavigation.onErrorOccurred.addListener(checkinService.handleNavigationError);
+  chrome.webNavigation.onCreatedNavigationTarget.addListener(
+    learningService.rememberNavigationTarget,
+  );
+  chrome.webNavigation.onCreatedNavigationTarget.addListener(checkinService.rememberLoginTarget);
   chrome.tabs.onCreated.addListener(checkinService.handleCreatedTab);
   chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
     checkinService.handleUpdatedTab(tabId, changeInfo, tab);
@@ -506,7 +511,10 @@ function registerBackgroundListeners() {
   });
   chrome.tabs.onRemoved.addListener((tabId) => {
     bgPlatformState.Yc(tabId);
-    checkinService.handleRemovedTab(tabId);
+    return Promise.all([
+      checkinService.handleRemovedTab(tabId),
+      learningService.handleRemovedTab(tabId),
+    ]);
   });
 }
 
