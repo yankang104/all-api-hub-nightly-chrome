@@ -2,6 +2,7 @@ import {
   discoverIdentityEndpoints,
   discoverIdentityResponse,
   isIdentitySessionRejected,
+  parseIdentityResponse,
   readIdentitySource,
 } from './account-identity.js';
 
@@ -21,6 +22,32 @@ function bearerAuthorization(headers) {
   return /^Bearer\s+\S+$/i.test(authorization) ? authorization : null;
 }
 
+function authenticationBundle(body, rejected) {
+  if (rejected || !body || typeof body !== 'object' || Array.isArray(body)) return null;
+  if (body.success === true)
+    return body.data && typeof body.data === 'object' && !Array.isArray(body.data)
+      ? body.data
+      : null;
+  if (/^(?:0|200)$/.test(String(body.code ?? '').trim()))
+    return body.data && typeof body.data === 'object' && !Array.isArray(body.data)
+      ? body.data
+      : null;
+  return null;
+}
+
+function bearerSessionToken(bundle) {
+  if (!bundle || typeof bundle.access_token !== 'string' || !/^\S+$/.test(bundle.access_token))
+    return null;
+  const tokenType = bundle.token_type;
+  if (tokenType != null && !/^Bearer$/i.test(String(tokenType).trim())) return null;
+  return bundle.access_token;
+}
+
+function loginIdentityEndpoint(url) {
+  const match = url.pathname.match(/^(.*\/auth)\/login(?:\/2fa)?\/?$/i);
+  return match ? `${match[1]}/me` : null;
+}
+
 export class SessionObservationStore {
   constructor(origin, now = () => Date.now(), getBaseUrl = () => origin) {
     this.origin = origin;
@@ -28,20 +55,20 @@ export class SessionObservationStore {
     this.getBaseUrl = getBaseUrl;
     this.generation = 0;
     this.sequence = 0;
-    this.invalidatedThrough = 0;
     this.entries = new Map();
     this.inFlight = new Map();
     this.authorization = null;
+    this.loginIdentity = null;
     this.authenticationRejected = false;
     this.waiters = new Set();
   }
 
   reset() {
     this.generation += 1;
-    this.invalidatedThrough = 0;
     this.entries.clear();
     this.inFlight.clear();
     this.authorization = null;
+    this.loginIdentity = null;
     this.authenticationRejected = false;
     this.notify();
   }
@@ -67,7 +94,7 @@ export class SessionObservationStore {
   candidates() {
     const entries = new Map(this.snapshot().map((entry) => [entry.endpoint, entry]));
     for (const request of this.inFlight.values())
-      if (this.shouldObserve(request) && request.sequence >= this.invalidatedThrough)
+      if (this.shouldObserve(request))
         entries.set(`${request.url.origin}${request.url.pathname}`, {
           endpoint: `${request.url.origin}${request.url.pathname}`,
           method: request.method,
@@ -85,9 +112,9 @@ export class SessionObservationStore {
     }));
   }
 
-  waitingForSession() {
+  waitingForSession(statusOnly) {
     if (!this.inFlight.size) return false;
-    if (!this.candidates().some((entry) => entry.authorization)) return true;
+    if (statusOnly || !this.candidates().some((entry) => entry.authorization)) return true;
     return [...this.inFlight.values()].some(
       (request) =>
         this.authenticationRequest(request) &&
@@ -99,8 +126,8 @@ export class SessionObservationStore {
     for (const waiter of this.waiters) waiter();
   }
 
-  waitForSession(timeoutMs) {
-    if (!this.waitingForSession() || timeoutMs <= 0) return Promise.resolve();
+  waitForSession(timeoutMs, statusOnly) {
+    if (timeoutMs <= 0) return Promise.resolve();
     const generation = this.generation;
     return new Promise((resolve) => {
       const finish = () => {
@@ -109,7 +136,7 @@ export class SessionObservationStore {
         resolve();
       };
       const changed = () => {
-        if (generation !== this.generation || !this.waitingForSession()) finish();
+        if (generation !== this.generation || !this.waitingForSession(statusOnly)) finish();
       };
       const timer = setTimeout(finish, timeoutMs);
       this.waiters.add(changed);
@@ -128,7 +155,6 @@ export class SessionObservationStore {
       url,
       method,
       authorization,
-      generation: this.generation,
       sequence: ++this.sequence,
     };
     if (this.shouldReadResponse(request)) this.inFlight.set(request.sequence, request);
@@ -138,38 +164,49 @@ export class SessionObservationStore {
     return request;
   }
 
-  receive(request, status, body, responseUrl = request.url.href) {
-    this.inFlight.delete(request.sequence);
-    if (
-      request.generation !== this.generation ||
-      request.sequence < this.invalidatedThrough ||
-      !this.shouldReadResponse(request)
-    ) {
-      this.notify();
-      return;
-    }
+  discardOlderRequests(sequence) {
+    for (const pendingSequence of this.inFlight.keys())
+      if (pendingSequence < sequence) this.inFlight.delete(pendingSequence);
+  }
+
+  receive(request, status, body, responseUrl = request.url.href, jsonResponse = body !== null) {
+    if (!this.inFlight.delete(request.sequence)) return;
+    const rejected =
+      status === 401 || (status === 403 && jsonResponse) || isIdentitySessionRejected(body);
     if (this.authenticationRequest(request)) {
-      const rejected = status === 401 || isIdentitySessionRejected(body);
-      const bundle = body?.success === true && !rejected ? body.data : null;
-      if (
+      const bundle = authenticationBundle(body, rejected);
+      const accessToken = bearerSessionToken(bundle);
+      const acknowledged =
         status >= 200 &&
         status < 300 &&
         responseUrl === request.url.href &&
-        bundle?.token_type === 'Bearer' &&
-        typeof bundle.access_token === 'string' &&
-        /^\S+$/.test(bundle.access_token) &&
-        request.sequence >= (this.authorization?.sequence ?? 0)
-      ) {
+        request.sequence >= (this.authorization?.sequence ?? 0);
+      if (acknowledged && accessToken) {
         this.authorization = {
-          value: `Bearer ${bundle.access_token}`,
+          value: `Bearer ${accessToken}`,
           sequence: request.sequence,
         };
         this.authenticationRejected = false;
+        const endpoint = loginIdentityEndpoint(request.url);
+        const identity = endpoint ? parseIdentityResponse(body) : null;
+        if (endpoint && identity && !identity.identityConflict)
+          this.loginIdentity = {
+            endpoint,
+            authorization: `Bearer ${accessToken}`,
+            identity: {
+              ...(identity.userId ? { userId: identity.userId } : {}),
+              ...(identity.username ? { username: identity.username } : {}),
+              ...(identity.email ? { email: identity.email } : {}),
+            },
+            sequence: request.sequence,
+            observedAt: this.now(),
+          };
       }
       if (rejected && request.sequence >= (this.authorization?.sequence ?? 0)) {
         this.authorization = null;
+        this.loginIdentity = null;
         this.authenticationRejected = true;
-        this.invalidatedThrough = request.sequence;
+        this.discardOlderRequests(request.sequence);
         for (const [endpoint, entry] of this.entries)
           this.entries.set(endpoint, {
             endpoint,
@@ -184,21 +221,19 @@ export class SessionObservationStore {
     }
     const { url, method } = request;
     const key = `${url.origin}${url.pathname}`;
-    const previous = this.entries.get(key);
-
-    if (previous && previous.sequence > request.sequence) {
-      this.notify();
-      return;
-    }
+    this.discardOlderRequests(request.sequence);
     const identity =
       status >= 200 && status < 300 && responseUrl === url.href
         ? discoverIdentityResponse(body).identity
         : null;
     if (identity) this.authenticationRejected = false;
-    if (!identity) {
-      this.invalidatedThrough = request.sequence;
+    else {
+      if (rejected && request.sequence >= (this.authorization?.sequence ?? 0))
+        this.authenticationRejected = true;
       for (const [endpoint, entry] of this.entries)
         if (entry.sequence <= request.sequence) this.entries.delete(endpoint);
+      if (this.loginIdentity && this.loginIdentity.sequence <= request.sequence)
+        this.loginIdentity = null;
       if (
         request.authorization === this.authorization?.value &&
         request.sequence >= this.authorization.sequence
@@ -231,6 +266,19 @@ export class SessionObservationStore {
         this.authorization ||
         this.now() - entry.observedAt <= lifetimeMs,
     );
+  }
+
+  loginIdentityHint() {
+    if (!this.loginIdentity) return null;
+    if (this.now() - this.loginIdentity.observedAt > lifetimeMs) {
+      this.loginIdentity = null;
+      return null;
+    }
+    return {
+      endpoint: this.loginIdentity.endpoint,
+      authorization: this.loginIdentity.authorization,
+      identity: { ...this.loginIdentity.identity },
+    };
   }
 }
 
@@ -284,9 +332,11 @@ export function installSessionObserver(window) {
     void operation
       .then((response) => {
         if (!store.shouldReadResponse(request)) return;
-        const type = (response.headers.get('content-type') ?? '').toLowerCase();
-        if (!response.ok || !type.includes('json') || !response.body) {
-          store.receive(request, response.status, null, response.url);
+        const jsonResponse = (response.headers.get('content-type') ?? '')
+          .toLowerCase()
+          .includes('json');
+        if (!response.ok || !jsonResponse || !response.body) {
+          store.receive(request, response.status, null, response.url, jsonResponse);
           return;
         }
         void readJsonCopy(response.clone())
@@ -330,9 +380,11 @@ export function installSessionObserver(window) {
       'loadend',
       () => {
         if (!store.shouldReadResponse(request)) return;
-        const type = (this.getResponseHeader('content-type') ?? '').toLowerCase();
-        if (this.status < 200 || this.status >= 300 || !type.includes('json')) {
-          store.receive(request, this.status, null, this.responseURL);
+        const jsonResponse = (this.getResponseHeader('content-type') ?? '')
+          .toLowerCase()
+          .includes('json');
+        if (this.status < 200 || this.status >= 300 || !jsonResponse) {
+          store.receive(request, this.status, null, this.responseURL, jsonResponse);
           return;
         }
         try {
@@ -363,24 +415,28 @@ export function installSessionObserver(window) {
       return;
     if (event.data.action === 'reset') store.reset();
     if (event.data.action === 'read') {
-      const reply = (pending) =>
-        window.postMessage(
-          {
-            channel,
-            action: 'snapshot',
-            requestId: event.data.requestId,
-            entries: store.candidates(),
-            ...(store.authorization ? { authorization: store.authorization.value } : {}),
-            sessionRejected: store.authenticationRejected,
-            pendingSession: store.waitingForSession(),
-            ...(pending ? { pending: true } : {}),
-          },
-          window.location.origin,
-        );
-      if (store.waitingForSession()) {
+      const { requestId, statusOnly, timeoutMs } = event.data;
+      const reply = (pending) => {
+        const snapshot = {
+          channel,
+          action: 'snapshot',
+          requestId,
+          sessionRejected: store.authenticationRejected,
+          pendingSession: store.waitingForSession(statusOnly),
+          ...(pending ? { pending: true } : {}),
+        };
+        if (!statusOnly) {
+          snapshot.entries = store.candidates();
+          if (store.authorization) snapshot.authorization = store.authorization.value;
+          const loginIdentity = store.loginIdentityHint();
+          if (loginIdentity) snapshot.loginIdentity = loginIdentity;
+        }
+        window.postMessage(snapshot, window.location.origin);
+      };
+      if (store.waitingForSession(statusOnly)) {
         reply(true);
         void store
-          .waitForSession(Math.min(event.data.timeoutMs ?? 1500, 1500))
+          .waitForSession(Math.min(timeoutMs ?? 1500, 1500), statusOnly)
           .then(() => reply(false));
       } else reply(false);
     }
@@ -404,12 +460,17 @@ export function createSessionEvidenceClient(window) {
     const request = pending.get(event.data.requestId);
     if (!request) return;
     if (event.data.pending === true) {
+      request.snapshot = event.data;
       if (!request.waiting) {
         request.waiting = true;
         clearTimeout(request.timer);
         request.timer = setTimeout(() => {
           pending.delete(event.data.requestId);
-          request.resolve({ entries: [] });
+          request.resolve({
+            ...request.snapshot,
+            pendingSession: true,
+            observerTimeout: 'session',
+          });
         }, request.timeoutMs + 150);
       }
       return;
@@ -428,14 +489,22 @@ export function createSessionEvidenceClient(window) {
       const snapshot = await new Promise((resolve) => {
         const timer = setTimeout(() => {
           pending.delete(requestId);
-          resolve({ entries: [] });
+          resolve({ entries: [], observerTimeout: 'response' });
         }, 150);
         pending.set(requestId, { resolve, timer, timeoutMs });
         window.postMessage(
-          { channel, action: 'read', requestId, timeoutMs },
+          { channel, action: 'read', requestId, timeoutMs, statusOnly: options.statusOnly },
           window.location.origin,
         );
       });
+      if (options.statusOnly)
+        return { sessionRejected: snapshot.sessionRejected, pending: snapshot.pendingSession };
+      if (snapshot.observerTimeout)
+        options.diagnostics?.push(
+          snapshot.observerTimeout === 'response'
+            ? '网页请求观察器未在 150 毫秒内回应；暂时无法判断是否捕获了当前用户请求'
+            : '等待网页当前用户或登录刷新请求完成超时；保留已收到的读取线索，仍需独立读取当前用户资料',
+        );
       const entries = snapshot.entries;
       const siteOrigin = new URL(site.loginUrl).origin;
       const candidates = (Array.isArray(entries) ? entries.slice(0, 8) : [])
@@ -461,7 +530,58 @@ export function createSessionEvidenceClient(window) {
           }
         })
         .sort((left, right) => right.sequence - left.sequence);
+      const loginHint = snapshot.loginIdentity;
+      let loginCandidate = null;
+      if (
+        loginHint &&
+        typeof loginHint === 'object' &&
+        typeof loginHint.authorization === 'string' &&
+        /^Bearer\s+\S+$/i.test(loginHint.authorization)
+      ) {
+        try {
+          const url = new URL(loginHint.endpoint, siteOrigin);
+          if (
+            url.origin === window.location.origin &&
+            url.origin === siteOrigin &&
+            !url.username &&
+            !url.password &&
+            !url.search &&
+            !url.hash &&
+            discoverIdentityEndpoints([url.href], siteOrigin).includes(url.pathname)
+          ) {
+            const hintIdentity =
+              loginHint.identity &&
+              typeof loginHint.identity === 'object' &&
+              !Array.isArray(loginHint.identity)
+                ? Object.fromEntries(
+                    ['userId', 'username', 'email'].flatMap((field) => {
+                      const value = loginHint.identity[field];
+                      return typeof value === 'string' && value.trim()
+                        ? [[field, value.trim()]]
+                        : [];
+                    }),
+                  )
+                : {};
+            loginCandidate = {
+              endpoint: url.href,
+              authorization: loginHint.authorization,
+              ...(Object.keys(hintIdentity).length ? { loginIdentity: hintIdentity } : {}),
+            };
+          }
+        } catch {}
+      }
       let latest = candidates[0];
+      if (
+        latest &&
+        loginCandidate &&
+        new URL(latest.endpoint, siteOrigin).pathname ===
+          new URL(loginCandidate.endpoint, siteOrigin).pathname
+      )
+        latest = {
+          ...latest,
+          ...(!latest.authorization ? { authorization: loginCandidate.authorization } : {}),
+          ...(loginCandidate.loginIdentity ? { loginIdentity: loginCandidate.loginIdentity } : {}),
+        };
       const configuredEndpoint =
         site.tokenConfig?.identityEndpoint || readIdentitySource(site)?.endpoint;
       if (
@@ -486,7 +606,10 @@ export function createSessionEvidenceClient(window) {
             };
         } catch {}
       }
-      if (!latest)
+      if (!latest) latest = loginCandidate;
+      if (!latest) {
+        if (!snapshot.observerTimeout && !snapshot.sessionRejected && !snapshot.pendingSession)
+          options.diagnostics?.push('网页请求观察器已回应，但尚未捕获可供独立读取的当前用户请求');
         return snapshot.sessionRejected || snapshot.pendingSession
           ? {
               source: 'observed-candidate',
@@ -494,14 +617,16 @@ export function createSessionEvidenceClient(window) {
               ...(snapshot.pendingSession ? { pending: true } : {}),
             }
           : null;
+      }
       return {
         source: 'observed-candidate',
-        identitySource: { endpoint: new URL(latest.endpoint).pathname },
+        identitySource: { endpoint: new URL(latest.endpoint, siteOrigin).pathname },
         ...(latest.pending || snapshot.pendingSession ? { pending: true } : {}),
         ...(snapshot.sessionRejected ? { sessionRejected: true } : {}),
         ...(typeof latest.authorization === 'string' && /^Bearer\s+\S+$/i.test(latest.authorization)
           ? { authorization: latest.authorization }
           : {}),
+        ...(latest.loginIdentity ? { loginIdentity: latest.loginIdentity } : {}),
       };
     },
   };

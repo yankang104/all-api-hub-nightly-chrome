@@ -1,55 +1,52 @@
-import { bgAccountsState } from '../accounts/service.js';
-import { bgCheckinState } from '../checkin/service.js';
-import { bgProxiesState } from '../proxies/service.js';
-import { bgPlatformState } from '../../shared/background-platform.js';
-import { bgEntryState } from '../../entries/background.js';
+import { checkinRules } from '../../../output/rust/checkin-rules.js';
+import { bgPlatformState, isExtensionPage } from '../../shared/background-platform.js';
 import {
+  clearSiteAdapterCheckin,
   createRouterTemplates,
   importLoginUrls,
   migrateLegacyCheckin,
   newSiteWithDefaults,
   siteLoginPatch,
   siteTemplateForAddress,
-  usesLegacyBuiltinCheckin,
-  withTaBiAiButtons,
 } from './checkin-presets.js';
 
 export const bgSitesState = { store: {} };
+
+let siteAccounts;
+let siteCheckinRules;
+let siteProxies;
 
 const loginPageProbePending = new Map();
 const loginPageProbeTimeout = 6000;
 const loginPageLoadTimeout = 30000;
 
-function ae(e, t, n, r) {
-  return {
-    id: e,
-    name: t,
-    loginUrl: n,
-    favicon: new URL(`/favicon.ico`, n).href,
-    builtin: !0,
-    ...r,
-    selectors: { ...r.selectors },
-    closeModalSelectors: [...r.closeModalSelectors],
-    checkin: r.checkin ? { ...r.checkin } : void 0,
-    adapter: r.adapter ? { ...r.adapter } : void 0,
-  };
-}
-
-function oe(e) {
+function hasWorkflow(e) {
   return e.checkin?.method === `workflow`;
 }
 
-function se(e) {
-  return e.checkin?.method === `none` && e.checkin.learnedLoginAsCheckin === !0;
+function isLearnedLoginCheckin(e) {
+  return (
+    checkinRules().site_checkin_flow(
+      false,
+      e.checkin?.method === `none`,
+      e.checkin?.learnedLoginAsCheckin === true,
+    ) === 2
+  );
 }
 
-function ce(e) {
-  return oe(e) || se(e);
+function hasLearnedCheckin(e) {
+  return (
+    checkinRules().site_checkin_flow(
+      hasWorkflow(e),
+      e.checkin?.method === `none`,
+      e.checkin?.learnedLoginAsCheckin === true,
+    ) !== 0
+  );
 }
 
-function ue(e) {
+function hasBuiltinWorkflowStep(e) {
   let t = e.checkin?.workflow?.steps;
-  if (!oe(e) || !Array.isArray(t)) return !1;
+  if (!hasWorkflow(e) || !Array.isArray(t)) return !1;
   let n = (e) =>
     e.some((e) => {
       if (!e || typeof e != `object`) return !1;
@@ -61,43 +58,32 @@ function ue(e) {
   return n(t);
 }
 
-function pe(e, t) {
-  if (!t) return { ...e, builtin: !0 };
-  let i = usesLegacyBuiltinCheckin(e.id, t.checkin),
-    a = !!t.checkin && se(t);
-  return {
-    ...e,
-    ...t,
-    selectors: { ...e.selectors, ...t.selectors },
-    closeModalSelectors: t.closeModalSelectors?.length
-      ? t.closeModalSelectors
-      : e.closeModalSelectors,
-    ...(e.checkin || t.checkin
-      ? {
-          checkin: a
-            ? { ...t.checkin, method: `none` }
-            : i
-              ? { ...e.checkin, method: e.checkin?.method ?? `auto` }
-              : {
-                  ...e.checkin,
-                  ...t.checkin,
-                  method: t.checkin?.method ?? e.checkin?.method ?? `auto`,
-                },
-        }
+function mergeBuiltinSite(builtinSite, savedSite) {
+  if (!savedSite) return { ...builtinSite, builtin: !0 };
+  const mergedSite = {
+    ...builtinSite,
+    ...savedSite,
+    selectors: { ...builtinSite.selectors, ...savedSite.selectors },
+    closeModalSelectors: savedSite.closeModalSelectors?.length
+      ? savedSite.closeModalSelectors
+      : builtinSite.closeModalSelectors,
+    checkin: savedSite.checkin ?? builtinSite.checkin,
+    ...(builtinSite.adapter || savedSite.adapter
+      ? { adapter: { ...builtinSite.adapter, ...savedSite.adapter } }
       : {}),
-    ...(e.adapter || t.adapter ? { adapter: { ...e.adapter, ...t.adapter } } : {}),
-    ...(e.tokenConfig || t.tokenConfig
-      ? { tokenConfig: { ...e.tokenConfig, ...t.tokenConfig } }
+    ...(builtinSite.tokenConfig || savedSite.tokenConfig
+      ? { tokenConfig: { ...builtinSite.tokenConfig, ...savedSite.tokenConfig } }
       : {}),
     builtin: !0,
   };
+  return mergedSite.checkinConfigured === true ? clearSiteAdapterCheckin(mergedSite) : mergedSite;
 }
 
-function me(e) {
+function isNameOnlyProxy(e) {
   return e.nameOnly === !0;
 }
 
-function Vt(e, t) {
+function buildTemplateMatch(e, t) {
   return {
     siteType: e.siteType,
     evidence: t,
@@ -107,7 +93,7 @@ function Vt(e, t) {
   };
 }
 
-async function Ht(e) {
+async function fetchSiteProbe(e) {
   let t = new AbortController(),
     n = setTimeout(() => t.abort(), bgSitesState.zt);
   try {
@@ -125,14 +111,17 @@ async function Ht(e) {
   }
 }
 
-function Ut(address) {
+function matchTemplateByAddress(address) {
   const match = siteTemplateForAddress(address, bgSitesState.ie);
   return match?.template
-    ? Vt(match.template, `域名 ${match.hostname} 是已知的${match.template.label}站点`)
+    ? buildTemplateMatch(
+        match.template,
+        `域名 ${match.hostname} 是已知的${match.template.label}站点`,
+      )
     : null;
 }
 
-async function Wt(e) {
+async function matchTemplateByEndpoint(e) {
   for (let t of bgSitesState.ie) {
     let n = t.fingerprints.endpoint;
     if (!n) continue;
@@ -142,27 +131,27 @@ async function Wt(e) {
     } catch {
       continue;
     }
-    let i = await Ht(r);
+    let i = await fetchSiteProbe(r);
     if (!i || !(i.headers.get(`content-type`)?.toLowerCase() ?? ``).includes(`json`)) continue;
     let a = await i.json().catch(() => null);
     if (a !== null && n.match(a)) {
       if (t.id === `new-api`) {
-        let t = await Kt(e);
+        let t = await matchNewApiNext(e);
         if (t) return t;
       }
-      return Vt(t, `${n.path} 的响应形状符合${t.label}`);
+      return buildTemplateMatch(t, `${n.path} 的响应形状符合${t.label}`);
     }
   }
   return null;
 }
 
-function Gt(e) {
+function hasPasswordLoginForm(e) {
   return (
     /<input[^>]+type=["']?password/i.test(e) || /<input[^>]+name=["']?(?:username|email)\b/i.test(e)
   );
 }
 
-async function Kt(e) {
+async function matchNewApiNext(e) {
   let t = bgSitesState.ie.find((e) => e.id === `new-api-next`);
   if (!t) return null;
   let n, r;
@@ -171,47 +160,61 @@ async function Kt(e) {
   } catch {
     return null;
   }
-  let [i, a] = await Promise.all([Ht(n), Ht(r)]);
+  let [i, a] = await Promise.all([fetchSiteProbe(n), fetchSiteProbe(r)]);
   if (!i?.ok) return null;
   let o = await i.text().catch(() => ``),
     s = (e) => /\b404\b|not\s*found|页面不存在|找不到页面/i.test(e.slice(0, 2e4));
-  return s(o) || !(!a || a.status === 404 || (a.ok && s(await a.text().catch(() => ``)) && !Gt(o)))
+  return s(o) ||
+    !(
+      !a ||
+      a.status === 404 ||
+      (a.ok && s(await a.text().catch(() => ``)) && !hasPasswordLoginForm(o))
+    )
     ? null
-    : Vt(
+    : buildTemplateMatch(
         t,
         `/api/user/self 符合 new-api 系，且站点使用 /sign-in 登录、没有 /login 路由（新版界面）`,
       );
 }
 
-async function qt(e) {
+async function matchTemplateByTitle(e) {
   let t;
   try {
     t = new URL(`/`, e).href;
   } catch {
     return null;
   }
-  let n = await Ht(t);
+  let n = await fetchSiteProbe(t);
   if (!n || !n.ok) return null;
   let r = await n.text().catch(() => ``),
     i = /<title[^>]*>([\s\S]*?)<\/title>/i.exec(r)?.[1]?.trim().toLowerCase();
   if (!i) return null;
   for (let e of bgSitesState.ie)
     for (let t of e.fingerprints.titleWords ?? [])
-      if (i.includes(t.toLowerCase())) return Vt(e, `首页标题「${i.slice(0, 40)}」含「${t}」`);
+      if (i.includes(t.toLowerCase()))
+        return buildTemplateMatch(e, `首页标题「${i.slice(0, 40)}」含「${t}」`);
   return null;
 }
 
-async function Jt(e) {
+async function detectSiteType(e) {
   if (!e.trim()) return bgSitesState.Bt;
   try {
     let t = new URL(e.trim());
-    if ((t.protocol === `http:` || t.protocol === `https:`) && bgAccountsState.Rt(t.hostname))
+    if (
+      (t.protocol === `http:` || t.protocol === `https:`) &&
+      siteAccounts.isPrivateHost(t.hostname)
+    )
       return { siteType: bgSitesState.u.UNKNOWN, evidence: `目标地址指向本机或内网，已拒绝` };
   } catch {}
-  return Ut(e) || (await Wt(e)) || (await qt(e)) || bgSitesState.Bt;
+  return (
+    matchTemplateByAddress(e) ||
+    (await matchTemplateByEndpoint(e)) ||
+    (await matchTemplateByTitle(e)) ||
+    bgSitesState.Bt
+  );
 }
 
-function or(e) {
+function identityHeaders(e) {
   if (e == null || e === ``) return {};
   let t = String(e),
     n = {};
@@ -219,33 +222,43 @@ function or(e) {
   return n;
 }
 
-function lr(e) {
+function isKnownSiteFamily(e) {
   return typeof e == `string` && Object.values(bgSitesState.d).includes(e);
 }
 
-function ur(e) {
-  return e === bgSitesState.u.SUB2API
-    ? bgSitesState.d.SUB2API
-    : e === bgSitesState.u.VO_API_V2
-      ? bgSitesState.d.VO_API_V2
-      : e && bgSitesState.cr.has(e)
-        ? bgSitesState.d.NEW_API
-        : bgSitesState.d.UNSUPPORTED;
+function resolveSiteFamily(e) {
+  const siteTypeCode =
+    e === bgSitesState.u.SUB2API
+      ? 1
+      : e === bgSitesState.u.VO_API_V2
+        ? 2
+        : bgSitesState.cr.has(e)
+          ? 3
+          : 0;
+  const familyIndex = checkinRules().site_family_for_type(siteTypeCode);
+  return [
+    bgSitesState.d.UNSUPPORTED,
+    bgSitesState.d.SUB2API,
+    bgSitesState.d.VO_API_V2,
+    bgSitesState.d.NEW_API,
+  ][familyIndex];
 }
 
-function dr(e) {
+function normalizeSitePath(e) {
   let t = e?.trim();
   if (t) return t.startsWith(`/`) ? t : `/${t}`;
 }
 
-function fr(e) {
+function getAdapter(e) {
   let t = e.adapter,
-    n = lr(t?.family) ? t.family : ur(t?.siteType),
+    n = isKnownSiteFamily(t?.family) ? t.family : resolveSiteFamily(t?.siteType),
     r =
       t && Object.prototype.hasOwnProperty.call(t, `checkinPath`)
-        ? dr(t?.checkinPath)
+        ? normalizeSitePath(t?.checkinPath)
         : bgSitesState.sr[n].checkinPath,
-    i = (t?.checkin?.pathPatterns ?? []).map((e) => dr(e.replace(/\*$/, ``))).filter((e) => !!e),
+    i = (t?.checkin?.pathPatterns ?? [])
+      .map((e) => normalizeSitePath(e.replace(/\*$/, ``)))
+      .filter((e) => !!e),
     a = (t?.checkin?.titleWords ?? []).map((e) => e.trim()).filter(Boolean);
   return {
     family: n,
@@ -256,11 +269,11 @@ function fr(e) {
   };
 }
 
-function pr(e) {
-  return fr(e).checkinPath;
+function getCheckinPath(e) {
+  return getAdapter(e).checkinPath;
 }
 
-function mr(e) {
+function getTokenBootstrap(e) {
   let t = e.authBootstrap,
     n = t?.endpoint?.trim();
   if (!t || !n) return null;
@@ -270,7 +283,7 @@ function mr(e) {
   } catch {
     return null;
   }
-  return bgCheckinState.N(e, r)
+  return siteCheckinRules.isSameOrigin(e, r)
     ? {
         url: r,
         method: `POST`,
@@ -281,7 +294,7 @@ function mr(e) {
     : null;
 }
 
-function ya(e) {
+function isSharedChatSite(e) {
   try {
     return e.id === `real-sharedchat` || new URL(e.loginUrl).hostname === `new.sharedchat.cc`;
   } catch {
@@ -289,32 +302,7 @@ function ya(e) {
   }
 }
 
-function ba(e) {
-  return e.map((e) => {
-    let t = e;
-    if (!Object.prototype.hasOwnProperty.call(t, `checkinMethod`)) return e;
-    let { checkinMethod: n, ...r } = t;
-    return r;
-  });
-}
-
-function xa(e) {
-  let t = new Map();
-  for (let n of e) {
-    let e = n.identity?.userId?.trim();
-    if (!e) continue;
-    let r = `${n.siteId}\u0000${e}`,
-      i = t.get(r) ?? [];
-    (i.push(n.id), t.set(r, i));
-  }
-  return new Set([...t.values()].filter((e) => e.length > 1).flat());
-}
-
-function Sa(e) {
-  return { ...e, identity: e.identity?.session ? { session: e.identity.session } : void 0 };
-}
-
-function F(e) {
+function getLoginHostname(e) {
   try {
     return new URL(e.loginUrl).hostname.toLowerCase();
   } catch {
@@ -322,8 +310,8 @@ function F(e) {
   }
 }
 
-function Da(e) {
-  if (F(e) !== `linux.sb`) return !1;
+function needsLinuxSbUpgrade(e) {
+  if (getLoginHostname(e) !== `linux.sb`) return !1;
   let t = e.checkin;
   return t
     ? t.method !== `auto` && t.method !== `button`
@@ -339,8 +327,8 @@ function Da(e) {
     : !0;
 }
 
-function Oa(e) {
-  if (F(e) !== `linux.sb`) return !1;
+function hasLinuxSbRootLogin(e) {
+  if (getLoginHostname(e) !== `linux.sb`) return !1;
   try {
     return new URL(e.loginUrl).pathname.replace(/\/+$/, ``) === ``;
   } catch {
@@ -348,8 +336,8 @@ function Oa(e) {
   }
 }
 
-function ka(e) {
-  if (!Oa(e)) return e;
+function migrateLinuxSbLogin(e) {
+  if (!hasLinuxSbRootLogin(e)) return e;
   try {
     let t = new URL(e.loginUrl);
     return ((t.pathname = `/login`), (t.search = ``), (t.hash = ``), { ...e, loginUrl: t.href });
@@ -358,10 +346,8 @@ function ka(e) {
   }
 }
 
-function Aa(e) {
-  let t = bgSitesState.w.checkin,
-    n = bgSitesState.w.adapter,
-    r = e.checkin,
+function applyLinuxSbDefaultTemplate(e) {
+  let n = bgSitesState.w.adapter,
     i = (() => {
       try {
         let t = new URL(e.loginUrl);
@@ -380,27 +366,14 @@ function Aa(e) {
       ? [...e.closeModalSelectors]
       : [...bgSitesState.w.closeModalSelectors],
     successIndicator: e.successIndicator ?? bgSitesState.w.successIndicator,
-    checkin: {
-      ...t,
-      ...r,
-      url: t.url,
-      successText: r?.successText ? [...r.successText] : [...(t.successText ?? [])],
-      alreadyText: r?.alreadyText ? [...r.alreadyText] : [...(t.alreadyText ?? [])],
-    },
     adapter: {
       ...e.adapter,
       ...n,
-      checkin: {
-        ...e.adapter?.checkin,
-        ...n.checkin,
-        pathPatterns: [...(n.checkin?.pathPatterns ?? [])],
-        titleWords: [...(n.checkin?.titleWords ?? [])],
-      },
     },
   };
 }
 
-function I(e, t, n) {
+function matchesSitePath(e, t, n) {
   if (!t) return !1;
   try {
     let r = (e) => e.replace(/\/+$/, ``) || `/`;
@@ -410,12 +383,12 @@ function I(e, t, n) {
   }
 }
 
-function L(e, t) {
+function equalStringLists(e, t) {
   return !!e && e.length === t.length && e.every((e, n) => e === t[n]);
 }
 
-function Ma(e) {
-  if (F(e) !== bgSitesState.ja) return !1;
+function isLegacyHvoySite(e) {
+  if (getLoginHostname(e) !== bgSitesState.ja) return !1;
   try {
     let t = new URL(e.loginUrl),
       n = t.pathname.replace(/\/+$/, ``) || `/`;
@@ -434,25 +407,25 @@ function Ma(e) {
     !t ||
     t.method !== `auto` ||
     !Object.keys(t).every((e) => [`method`, `url`, `apiUrl`].includes(e)) ||
-    (t.url && !I(e, t.url, `/`) && !I(e, t.url, `/console/personal`)) ||
-    (t.apiUrl && !I(e, t.apiUrl, `/api/user/checkin`))
+    (t.url && !matchesSitePath(e, t.url, `/`) && !matchesSitePath(e, t.url, `/console/personal`)) ||
+    (t.apiUrl && !matchesSitePath(e, t.apiUrl, `/api/user/checkin`))
   )
     return !1;
   let n = e.adapter;
   return !(
     (n?.family && n.family !== bgSitesState.d.NEW_API) ||
     (n?.siteType && n.siteType !== bgSitesState.u.NEW_API) ||
-    (n?.checkinPath && !I(e, n.checkinPath, `/console/personal`)) ||
+    (n?.checkinPath && !matchesSitePath(e, n.checkinPath, `/console/personal`)) ||
     (n?.quotaPerUnit != null && n.quotaPerUnit !== 5e5) ||
     (n?.checkin?.pathPatterns &&
-      !L(n.checkin.pathPatterns, [`/console/personal*`, `/dashboard*`])) ||
-    (n?.checkin?.titleWords && !L(n.checkin.titleWords, [`每日签到`, `daily check-in`]))
+      !equalStringLists(n.checkin.pathPatterns, [`/console/personal*`, `/dashboard*`])) ||
+    (n?.checkin?.titleWords &&
+      !equalStringLists(n.checkin.titleWords, [`每日签到`, `daily check-in`]))
   );
 }
 
-function Na(e) {
+function applyHvoyTemplate(e) {
   let t = bgSitesState.re,
-    n = t.checkin,
     r = t.adapter,
     i = (() => {
       try {
@@ -485,40 +458,30 @@ function Na(e) {
     closeModalSelectors: e.closeModalSelectors?.length
       ? [...e.closeModalSelectors]
       : [...t.closeModalSelectors],
-    checkin: {
-      ...n,
-      successText: [...(n.successText ?? [])],
-      alreadyText: [...(n.alreadyText ?? [])],
-    },
     adapter: {
       ...e.adapter,
       siteType: r.siteType,
       family: r.family,
-      checkinPath: r.checkinPath,
-      checkin: {
-        pathPatterns: [...(r.checkin?.pathPatterns ?? [])],
-        titleWords: [...(r.checkin?.titleWords ?? [])],
-      },
       quotaPerUnit: r.quotaPerUnit,
     },
   };
 }
 
-function Pa(e) {
-  if (F(e) !== `vsllm.com`) return !1;
+function isVsllmLegacySite(e) {
+  if (getLoginHostname(e) !== `vsllm.com`) return !1;
   let t = e.checkin;
   return (
     !t ||
     !(
       t.method !== `auto` ||
       !Object.keys(t).every((e) => [`method`, `url`, `apiUrl`].includes(e)) ||
-      (t.url && !I(e, t.url, `/console/personal`)) ||
-      (t.apiUrl && !I(e, t.apiUrl, `/api/user/checkin`))
+      (t.url && !matchesSitePath(e, t.url, `/console/personal`)) ||
+      (t.apiUrl && !matchesSitePath(e, t.apiUrl, `/api/user/checkin`))
     )
   );
 }
 
-function Fa(e) {
+function applyVsllmTemplate(e) {
   let t = bgSitesState.te,
     n = t.adapter,
     r = (() => {
@@ -541,63 +504,17 @@ function Fa(e) {
     closeModalSelectors: e.closeModalSelectors?.length
       ? [...e.closeModalSelectors]
       : [...t.closeModalSelectors],
-    checkin: {
-      ...t.checkin,
-      successText: [...(t.checkin?.successText ?? [])],
-      alreadyText: [...(t.checkin?.alreadyText ?? [])],
-    },
     adapter: {
       ...e.adapter,
       siteType: n.siteType,
       family: n.family,
-      checkinPath: n.checkinPath,
-      checkin: {
-        pathPatterns: [...(n.checkin?.pathPatterns ?? [])],
-        titleWords: [...(n.checkin?.titleWords ?? [])],
-      },
       quotaPerUnit: e.adapter?.quotaPerUnit ?? n.quotaPerUnit,
     },
   };
 }
 
-function Ia(e) {
-  if (F(e) !== `vsllm.com`) return e;
-  let t = e.checkin?.workflow?.steps;
-  if (!Array.isArray(t) || !t.some((e) => e?.type === `vsllm-daily`)) return e;
-  let n = bgSitesState.te.checkin;
-  return {
-    ...e,
-    checkin: {
-      ...n,
-      successText: [...(n.successText ?? [])],
-      alreadyText: [...(n.alreadyText ?? [])],
-    },
-  };
-}
-
-function Ra(e) {
-  let t = e.checkin;
-  if (
-    t?.method !== `none` ||
-    !t.learnedLoginAsCheckin ||
-    t.learnedLoginAsCheckinSource === `explicit` ||
-    (t.workflow?.steps.length ?? 0) > 0
-  )
-    return e;
-  try {
-    let t = new URL(e.loginUrl);
-    if (t.protocol !== `https:` || t.hostname !== bgSitesState.La || t.port) return e;
-  } catch {
-    return e;
-  }
-  return {
-    ...e,
-    checkin: { method: `workflow`, workflow: { steps: [{ type: `leilei-daily` }] } },
-  };
-}
-
-function za(e) {
-  if (F(e) !== bgSitesState.La) return !1;
+function isLegacyLeileiSite(e) {
+  if (getLoginHostname(e) !== bgSitesState.La) return !1;
   try {
     let t = new URL(e.loginUrl);
     if (t.protocol !== `https:` || t.hostname.toLowerCase() !== bgSitesState.La || t.port)
@@ -613,11 +530,11 @@ function za(e) {
     t?.method === `workflow` ||
     (t && t.method !== `auto` && t.method !== `button`) ||
     (t?.method === `button` &&
-      (!I(e, t.url, `/profile`) ||
+      (!matchesSitePath(e, t.url, `/profile`) ||
         t.buttonSelector !== `button >> text=立即签到, button >> text=签到` ||
         t.alreadySelector !== `button >> text=已签到` ||
-        (t.successText && !L(t.successText, [`签到成功`, `今天 +`])) ||
-        (t.alreadyText && !L(t.alreadyText, [`已签到`, `今日已签到`])) ||
+        (t.successText && !equalStringLists(t.successText, [`签到成功`, `今天 +`])) ||
+        (t.alreadyText && !equalStringLists(t.alreadyText, [`已签到`, `今日已签到`])) ||
         !Object.keys(t).every((e) =>
           [
             `method`,
@@ -630,8 +547,10 @@ function za(e) {
         ))) ||
     (t?.method === `auto` &&
       (!Object.keys(t).every((e) => [`method`, `url`, `apiUrl`].includes(e)) ||
-        (t.url && !I(e, t.url, `/profile`) && !I(e, t.url, `/console/personal`)) ||
-        (t.apiUrl && !I(e, t.apiUrl, `/api/user/checkin`))))
+        (t.url &&
+          !matchesSitePath(e, t.url, `/profile`) &&
+          !matchesSitePath(e, t.url, `/console/personal`)) ||
+        (t.apiUrl && !matchesSitePath(e, t.apiUrl, `/api/user/checkin`))))
   )
     return !1;
   let n = e.adapter;
@@ -639,23 +558,22 @@ function za(e) {
     (n?.family && n.family !== bgSitesState.d.NEW_API) ||
     (n?.siteType && n.siteType !== bgSitesState.u.NEW_API) ||
     (n?.checkinPath &&
-      !I(e, n.checkinPath, `/profile`) &&
-      !I(e, n.checkinPath, `/console/personal`)) ||
+      !matchesSitePath(e, n.checkinPath, `/profile`) &&
+      !matchesSitePath(e, n.checkinPath, `/console/personal`)) ||
     (n?.checkin?.pathPatterns &&
-      !L(n.checkin.pathPatterns, [`/profile*`]) &&
-      !L(n.checkin.pathPatterns, [`/profile*`, `/lottery*`]) &&
-      !L(n.checkin.pathPatterns, [`/console/personal*`])) ||
+      !equalStringLists(n.checkin.pathPatterns, [`/profile*`]) &&
+      !equalStringLists(n.checkin.pathPatterns, [`/profile*`, `/lottery*`]) &&
+      !equalStringLists(n.checkin.pathPatterns, [`/console/personal*`])) ||
     (n?.checkin?.titleWords &&
-      !L(n.checkin.titleWords, [`每日签到`]) &&
-      !L(n.checkin.titleWords, [`每日签到`, `浮梦引光`, `抽奖`]) &&
-      !L(n.checkin.titleWords, [`每日签到`, `daily check-in`]))
+      !equalStringLists(n.checkin.titleWords, [`每日签到`]) &&
+      !equalStringLists(n.checkin.titleWords, [`每日签到`, `浮梦引光`, `抽奖`]) &&
+      !equalStringLists(n.checkin.titleWords, [`每日签到`, `daily check-in`]))
   );
 }
 
-function Ba(e) {
+function applyLeileiTemplate(e) {
   let t = bgSitesState.A,
     n = t.adapter,
-    r = t.checkin?.workflow,
     i = (() => {
       try {
         let t = new URL(e.loginUrl);
@@ -674,25 +592,19 @@ function Ba(e) {
     closeModalSelectors: e.closeModalSelectors?.length
       ? [...e.closeModalSelectors]
       : [...t.closeModalSelectors],
-    checkin: { method: `workflow`, workflow: { steps: (r?.steps ?? []).map((e) => ({ ...e })) } },
     adapter: {
       ...e.adapter,
       siteType: n.siteType,
       family: n.family,
-      checkinPath: n.checkinPath,
-      checkin: {
-        pathPatterns: [...(n.checkin?.pathPatterns ?? [])],
-        titleWords: [...(n.checkin?.titleWords ?? [])],
-      },
       quotaPerUnit: e.adapter?.quotaPerUnit ?? n.quotaPerUnit,
     },
     ...(t.authBootstrap ? { authBootstrap: { ...t.authBootstrap } } : {}),
   };
 }
 
-function Va(e) {
+function needsLeileiWorkflowMigration(e) {
   if (
-    F(e) !== bgSitesState.La ||
+    getLoginHostname(e) !== bgSitesState.La ||
     e.checkin?.method !== `workflow` ||
     !(e.checkin.workflow?.steps ?? []).some((e) => e.type === `leilei-daily`)
   )
@@ -702,18 +614,18 @@ function Va(e) {
   return t === `/profile` || !n.some((e) => e.startsWith(`/lottery`));
 }
 
-function Ha(e) {
-  return F(e) !== bgSitesState.La || e.checkin?.method !== `workflow`
+function needsLeileiAuthBootstrap(e) {
+  return getLoginHostname(e) !== bgSitesState.La || e.checkin?.method !== `workflow`
     ? !1
     : !e.authBootstrap?.endpoint;
 }
 
-function Ua(e) {
+function applyLeileiAuthBootstrap(e) {
   let t = bgSitesState.A.authBootstrap;
   return t ? { ...e, authBootstrap: { ...t } } : e;
 }
 
-function Wa(e) {
+function applyLeileiAdapter(e) {
   let t = bgSitesState.A.adapter;
   return {
     ...e,
@@ -721,34 +633,33 @@ function Wa(e) {
       ...e.adapter,
       siteType: e.adapter?.siteType ?? t.siteType,
       family: e.adapter?.family ?? t.family,
-      checkinPath: t.checkinPath,
-      checkin: {
-        pathPatterns: [...(t.checkin?.pathPatterns ?? [])],
-        titleWords: [...(t.checkin?.titleWords ?? [])],
-      },
       quotaPerUnit: e.adapter?.quotaPerUnit ?? t.quotaPerUnit,
     },
   };
 }
 
-function Ka(e) {
-  if (F(e) !== `sub.100xlabs.space`) return !1;
+function isLegacy100xLabsSite(e) {
+  if (getLoginHostname(e) !== `sub.100xlabs.space`) return !1;
   let t = e.checkin;
   if (!t) return !0;
-  if (se(e)) return !1;
+  if (isLearnedLoginCheckin(e)) return !1;
   if (t.method === `none`)
     return (
       Object.keys(t).every((e) => [`method`, `url`].includes(e)) &&
-      (!t.url || I(e, t.url, `/check-in`) || I(e, t.url, `/console/personal`))
+      (!t.url ||
+        matchesSitePath(e, t.url, `/check-in`) ||
+        matchesSitePath(e, t.url, `/console/personal`))
     );
   if (t.method !== `auto` || !Object.keys(t).every((e) => [`method`, `url`, `apiUrl`].includes(e)))
     return !1;
-  let n = I(e, t.url, `/check-in`) && !t.apiUrl,
-    r = I(e, t.url, `/console/personal`) && I(e, t.apiUrl, `/api/user/checkin`);
+  let n = matchesSitePath(e, t.url, `/check-in`) && !t.apiUrl,
+    r =
+      matchesSitePath(e, t.url, `/console/personal`) &&
+      matchesSitePath(e, t.apiUrl, `/api/user/checkin`);
   return n || r;
 }
 
-function qa(e) {
+function apply100xLabsTemplate(e) {
   let t = bgSitesState.y,
     n = t.checkin,
     r = t.adapter,
@@ -791,28 +702,12 @@ function qa(e) {
   };
 }
 
-function Ja(e) {
-  return bgSitesState.Ga.has(F(e));
+function isKnownLegacyHost(e) {
+  return bgSitesState.Ga.has(getLoginHostname(e));
 }
 
-function Ya(e) {
-  let t = e.checkin;
-  return (
-    !t ||
-    !(
-      se(e) ||
-      (t.method !== `auto` && t.method !== `none`) ||
-      !Object.keys(t).every((e) => [`method`, `url`, `apiUrl`].includes(e)) ||
-      (t.url && !I(e, t.url, `/console/personal`) && !I(e, t.url, `/profile`)) ||
-      (t.apiUrl && !I(e, t.apiUrl, `/api/user/checkin`))
-    )
-  );
-}
-
-function Xa(e) {
+function applyLegacyNewApiTemplate(e) {
   let t = bgSitesState.D,
-    n = Ya(e),
-    r = n || I(e, e.checkin?.url, `/profile`),
     i = (() => {
       try {
         let t = new URL(e.loginUrl),
@@ -832,7 +727,6 @@ function Xa(e) {
         return e.loginUrl;
       }
     })(),
-    a = t.checkin,
     o = t.adapter,
     s = e.selectors.submit === `button[type="submit"]`,
     c = e.successIndicator === `a[href="/console/token"], a[href="/console/topup"]`;
@@ -843,48 +737,36 @@ function Xa(e) {
     loginMethod: e.loginMethod || t.loginMethod || `auto`,
     selectors: { ...t.selectors, ...e.selectors, ...(s ? { submit: t.selectors.submit } : {}) },
     successIndicator: !e.successIndicator || c ? t.successIndicator : e.successIndicator,
-    ...(n
-      ? {
-          checkin: {
-            ...a,
-            successText: [...(a.successText ?? [])],
-            alreadyText: [...(a.alreadyText ?? [])],
-          },
-        }
-      : {}),
     adapter: {
       ...e.adapter,
       siteType: bgSitesState.u.NEW_API,
       family: bgSitesState.d.NEW_API,
-      ...(r
-        ? {
-            checkinPath: `/profile`,
-            checkin: e.adapter?.checkin ?? {
-              pathPatterns: [...(o.checkin?.pathPatterns ?? [])],
-              titleWords: [...(o.checkin?.titleWords ?? [])],
-            },
-          }
-        : {}),
       quotaPerUnit: e.adapter?.quotaPerUnit ?? o.quotaPerUnit,
     },
   };
 }
 
-function Za(e) {
-  if (F(e) !== `k40.shengqainbang.cn`) return !1;
+function isLegacyShengqainbangSite(e) {
+  if (getLoginHostname(e) !== `k40.shengqainbang.cn`) return !1;
   let t = e.checkin;
   if (!t) return !0;
-  if (se(e)) return !1;
+  if (isLearnedLoginCheckin(e)) return !1;
   if (
     t.method === `none` ||
     (t.method === `button` &&
-      I(e, t.url, `/profile`) &&
+      matchesSitePath(e, t.url, `/profile`) &&
       t.buttonSelector ===
         `button >> text=立即签到, button >> text=立即簽到, button >> text=Check in now` &&
       t.alreadySelector ===
         `button >> text=已签到, button >> text=已簽到, button >> text=Checked in` &&
-      L(t.successText, [`签到成功`, `簽到成功`, `Check-in successful`]) &&
-      L(t.alreadyText, [`已签到`, `今日已签到`, `已簽到`, `今日已簽到`, `Checked in`]) &&
+      equalStringLists(t.successText, [`签到成功`, `簽到成功`, `Check-in successful`]) &&
+      equalStringLists(t.alreadyText, [
+        `已签到`,
+        `今日已签到`,
+        `已簽到`,
+        `今日已簽到`,
+        `Checked in`,
+      ]) &&
       Object.keys(t).every((e) =>
         [
           `method`,
@@ -902,14 +784,16 @@ function Za(e) {
     return !0;
   if (t.method !== `auto`) return !1;
   let n =
-      I(e, t.url, `/console/personal`) &&
-      I(e, t.apiUrl, `/api/user/checkin`) &&
+      matchesSitePath(e, t.url, `/console/personal`) &&
+      matchesSitePath(e, t.apiUrl, `/api/user/checkin`) &&
       Object.keys(t).every((e) => [`method`, `url`, `apiUrl`].includes(e)),
-    r = I(e, t.url, `/check-in`) && Object.keys(t).every((e) => [`method`, `url`].includes(e));
+    r =
+      matchesSitePath(e, t.url, `/check-in`) &&
+      Object.keys(t).every((e) => [`method`, `url`].includes(e));
   return n || r;
 }
 
-function Qa(e) {
+function applyShengqainbangTemplate(e) {
   let t = bgSitesState.y.checkin,
     n = bgSitesState.y.adapter,
     r = (() => {
@@ -946,10 +830,10 @@ function Qa(e) {
   };
 }
 
-function $a(e) {
-  if (F(e) !== `api.denxio.top`) return !1;
+function isLegacyDenxioSite(e) {
+  if (getLoginHostname(e) !== `api.denxio.top`) return !1;
   let t = e.checkin;
-  return se(e)
+  return isLearnedLoginCheckin(e)
     ? !1
     : !t || t.method === `none`
       ? !0
@@ -961,17 +845,16 @@ function $a(e) {
           t.workflow ||
           t.claimEntrySelector ||
           t.logoutSelector ||
-          (t.apiUrl && !I(e, t.apiUrl, `/api/user/checkin`))
+          (t.apiUrl && !matchesSitePath(e, t.apiUrl, `/api/user/checkin`))
         ? !1
         : !t.url ||
-          I(e, t.url, `/check-in`) ||
-          I(e, t.url, `/console/personal`) ||
-          I(e, t.url, `/checkin`);
+          matchesSitePath(e, t.url, `/check-in`) ||
+          matchesSitePath(e, t.url, `/console/personal`) ||
+          matchesSitePath(e, t.url, `/checkin`);
 }
 
-function eo(e) {
-  let t = bgSitesState.S.checkin,
-    n = bgSitesState.S.adapter,
+function applyDenxioTemplate(e) {
+  let n = bgSitesState.S.adapter,
     r = (() => {
       try {
         let t = new URL(e.loginUrl);
@@ -988,26 +871,15 @@ function eo(e) {
     ...(bgSitesState.S.tokenConfig || e.tokenConfig
       ? { tokenConfig: { ...bgSitesState.S.tokenConfig, ...e.tokenConfig } }
       : {}),
-    checkin: {
-      ...t,
-      successText: [...(t.successText ?? [])],
-      alreadyText: [...(t.alreadyText ?? [])],
-    },
     adapter: {
       ...e.adapter,
       ...n,
-      checkin: {
-        ...e.adapter?.checkin,
-        ...n.checkin,
-        pathPatterns: [...(n.checkin?.pathPatterns ?? [])],
-        titleWords: [...(n.checkin?.titleWords ?? [])],
-      },
     },
   };
 }
 
-function to(e) {
-  if (F(e) !== `tabitoken.com`) return !1;
+function isLegacyTabitokenSite(e) {
+  if (getLoginHostname(e) !== `tabitoken.com`) return !1;
   let t = e.checkin,
     n =
       !t ||
@@ -1019,18 +891,18 @@ function to(e) {
         Object.keys(t).every((e) => [`method`, `url`].includes(e))),
     r =
       t?.method === `button` &&
-      I(e, t.url, `/profile`) &&
+      matchesSitePath(e, t.url, `/profile`) &&
       t.buttonSelector === `button >> text=立即签到, button >> text=签到` &&
       t.alreadySelector === `button >> text=已签到` &&
       !t.entry;
   return n || r;
 }
 
-function no(e, t) {
+function selectChangedSite(e, t) {
   return JSON.stringify(e) === JSON.stringify(t) ? e : t;
 }
 
-function ro(e) {
+function enableLearnedWorkflowReplay(e) {
   let t = e.checkin,
     n = t?.workflow;
   return !t ||
@@ -1039,114 +911,102 @@ function ro(e) {
     !n ||
     typeof n.identityPath != `string` ||
     !n.identityPath.trim() ||
-    bgCheckinState.st(e, n).length > 0
+    siteCheckinRules.workflowErrors(e, n).length > 0
     ? e
     : { ...e, checkin: { ...t, method: `workflow` } };
 }
 
-function oo(e) {
+function migrateSuccessIndicator(e) {
   return e.successIndicator === bgSitesState.io ? { ...e, successIndicator: bgSitesState.ao } : e;
 }
 
-function so(e) {
-  let t = ka(e);
+function removeStaleCheckinWorkflow(e) {
+  let t = e.checkin;
   if (
-    ((t = oo(t)),
-    (t = ro(t)),
-    (t = Ia(t)),
-    (t = Ra(t)),
-    Va(t) && (t = Wa(t)),
-    Ha(t) && (t = Ua(t)),
-    Ma(t))
+    !t ||
+    t.method === `workflow` ||
+    (t.method === `none` &&
+      t.learnedLoginAsCheckin === !0 &&
+      t.workflowReplayDisabled !== !0 &&
+      Array.isArray(t.workflow?.steps) &&
+      t.workflow.steps.length === 0)
   )
-    t = Na(t);
-  else if (Pa(t)) t = Fa(t);
-  else if (za(t)) t = Ba(t);
-  else if (Ka(t)) t = qa(t);
-  else if (Ja(t)) t = Xa(t);
-  else if (Da(t)) t = Aa(t);
-  else if ($a(t)) t = eo(t);
-  else if (Za(t)) t = Qa(t);
-  else if (to(t)) t = lo(t);
-  else t = migrateLegacyCheckin(t, F(t), bgSitesState.routerTemplates);
-  return no(e, t);
+    return e;
+  if (t.workflow === void 0 && t.workflowReplayDisabled === void 0) return e;
+  let { workflow, workflowReplayDisabled, ...n } = t;
+  return { ...e, checkin: n };
 }
 
-function co(e) {
-  return e.map(so);
+function normalizeConfig(site) {
+  let migratedSite = enableLearnedWorkflowReplay(
+    migrateSuccessIndicator(migrateLinuxSbLogin(site)),
+  );
+  const currentCheckin = migratedSite.checkin;
+  if (needsLeileiWorkflowMigration(migratedSite)) migratedSite = applyLeileiAdapter(migratedSite);
+  if (needsLeileiAuthBootstrap(migratedSite)) migratedSite = applyLeileiAuthBootstrap(migratedSite);
+  if (isLegacyHvoySite(migratedSite)) migratedSite = applyHvoyTemplate(migratedSite);
+  else if (isVsllmLegacySite(migratedSite)) migratedSite = applyVsllmTemplate(migratedSite);
+  else if (isLegacyLeileiSite(migratedSite)) migratedSite = applyLeileiTemplate(migratedSite);
+  else if (isLegacy100xLabsSite(migratedSite)) migratedSite = apply100xLabsTemplate(migratedSite);
+  else if (isKnownLegacyHost(migratedSite)) migratedSite = applyLegacyNewApiTemplate(migratedSite);
+  else if (needsLinuxSbUpgrade(migratedSite))
+    migratedSite = applyLinuxSbDefaultTemplate(migratedSite);
+  else if (isLegacyDenxioSite(migratedSite)) migratedSite = applyDenxioTemplate(migratedSite);
+  else if (isLegacyShengqainbangSite(migratedSite))
+    migratedSite = applyShengqainbangTemplate(migratedSite);
+  else if (isLegacyTabitokenSite(migratedSite)) migratedSite = applyTabitokenTemplate(migratedSite);
+  else
+    migratedSite = migrateLegacyCheckin(
+      migratedSite,
+      getLoginHostname(migratedSite),
+      bgSitesState.routerTemplates,
+    );
+  if (site.checkinConfigured === true)
+    migratedSite = clearSiteAdapterCheckin({ ...migratedSite, checkin: currentCheckin });
+  return selectChangedSite(site, removeStaleCheckinWorkflow(migratedSite));
 }
 
-function lo(e) {
-  let t =
-      !e.checkin ||
-      (e.checkin.method === `auto` &&
-        (!e.checkin.url || e.checkin.url === `/console/personal`) &&
-        !e.checkin.buttonSelector &&
-        !e.checkin.alreadySelector &&
-        !e.checkin.successSelector &&
-        Object.keys(e.checkin).every((e) => [`method`, `url`].includes(e))),
-    n =
-      e.checkin?.method === `button` &&
-      I(e, e.checkin.url, `/profile`) &&
-      e.checkin.buttonSelector === `button >> text=立即签到, button >> text=签到` &&
-      e.checkin.alreadySelector === `button >> text=已签到` &&
-      !e.checkin.entry,
-    r = bgSitesState.O.checkin,
-    i = r.entry ? { ...r.entry, steps: r.entry.steps.map((e) => ({ ...e })) } : void 0,
-    a = (() => {
-      try {
-        let t = new URL(e.loginUrl);
-        return t.pathname.replace(/\/+$/, ``) === `/login`
-          ? ((t.pathname = `/sign-in`), (t.search = ``), (t.hash = ``), t.href)
-          : e.loginUrl;
-      } catch {
-        return e.loginUrl;
-      }
-    })();
+function normalizeSiteList(e) {
+  return e.map(normalizeConfig);
+}
+
+function applyTabitokenTemplate(e) {
+  let a = (() => {
+    try {
+      let t = new URL(e.loginUrl);
+      return t.pathname.replace(/\/+$/, ``) === `/login`
+        ? ((t.pathname = `/sign-in`), (t.search = ``), (t.hash = ``), t.href)
+        : e.loginUrl;
+    } catch {
+      return e.loginUrl;
+    }
+  })();
   return {
     ...e,
     loginUrl: a,
     loginMethod: e.loginMethod || `auto`,
     pointerMode: e.pointerMode ?? `trusted`,
     successIndicator: e.successIndicator ?? bgSitesState.O.successIndicator,
-    ...(t
-      ? {
-          checkin: {
-            ...r,
-            successText: [...(r.successText ?? [])],
-            alreadyText: [...(r.alreadyText ?? [])],
-            ...(i ? { entry: i } : {}),
-          },
-        }
-      : n && i
-        ? { checkin: { ...withTaBiAiButtons(e.checkin), entry: i } }
-        : {}),
     adapter: {
       ...e.adapter,
       siteType: bgSitesState.u.NEW_API,
       family: bgSitesState.d.NEW_API,
-      ...(t || n
-        ? {
-            checkinPath: `/profile`,
-            checkin: { pathPatterns: [`/profile*`], titleWords: [`每日签到`] },
-          }
-        : {}),
       quotaPerUnit: e.adapter?.quotaPerUnit ?? 5e5,
     },
   };
 }
 
-function fo(e, t) {
+function siteListsDiffer(e, t) {
   return e.length !== t.length || e.some((e, n) => e !== t[n]);
 }
 
-function po(e, t) {
+function filterRemovedBuiltinSites(e, t) {
   let n = new Set(t.map((e) => e.siteId));
   return e.filter((e) => !n.has(e));
 }
 
-async function mo(e, n) {
-  let i = e.filter(ya);
+async function migrateSharedChatSites(e, n) {
+  let i = e.filter(isSharedChatSite);
   if (!(i.length > 0 || n.some((e) => e.siteId === `real-sharedchat`)))
     return { userSites: e, accounts: n };
   let a = bgSitesState.j.find((e) => e.id === bgSitesState.va);
@@ -1163,7 +1023,7 @@ async function mo(e, n) {
       builtin: !0,
       checkin: { method: `claim`, ...(o ?? a).checkin, claimUsedTexts: [...s] },
     },
-    l = e.filter((e) => !ya(e) && e.id !== bgSitesState.va).concat(c),
+    l = e.filter((e) => !isSharedChatSite(e) && e.id !== bgSitesState.va).concat(c),
     u = new Set(i.map((e) => e.id).concat(`real-sharedchat`)),
     d = n.map((e) => (u.has(e.siteId) ? { ...e, siteId: bgSitesState.va } : e));
   return (
@@ -1175,7 +1035,7 @@ async function mo(e, n) {
   );
 }
 
-async function ho(e, n) {
+async function migrateRetiredBuiltinSites(e, n) {
   let i = new Set(bgSitesState.j.map((e) => e.id)),
     a = e.filter((e) => e.id.startsWith(`builtin-`) && e.builtin !== !1 && !i.has(e.id));
   if (a.length === 0) return { userSites: e, accounts: n };
@@ -1185,81 +1045,12 @@ async function ho(e, n) {
   return (await bgPlatformState.t.set(bgPlatformState.r.sites, c), { userSites: c, accounts: n });
 }
 
-function Y(e, t) {
+function getConfig(e, t) {
   let n = bgSitesState.j.find((t) => t.id === e),
     r = t.find((t) => t.id === e),
-    i = n ? pe(n, r) : r;
-  return i ? so(i) : void 0;
+    i = n ? mergeBuiltinSite(n, r) : r;
+  return i ? normalizeConfig(i) : void 0;
 }
-
-Object.assign(bgSitesState, {
-  ae,
-  oe,
-  se,
-  ce,
-  ue,
-  pe,
-  me,
-  Vt,
-  Ht,
-  Ut,
-  Wt,
-  Gt,
-  Kt,
-  qt,
-  Jt,
-  or,
-  lr,
-  ur,
-  dr,
-  fr,
-  pr,
-  mr,
-  ya,
-  ba,
-  xa,
-  Sa,
-  F,
-  Da,
-  Oa,
-  ka,
-  Aa,
-  I,
-  L,
-  Ma,
-  Na,
-  Pa,
-  Fa,
-  Ia,
-  Ra,
-  za,
-  Ba,
-  Va,
-  Ha,
-  Ua,
-  Wa,
-  Ka,
-  qa,
-  Ja,
-  Ya,
-  Xa,
-  Za,
-  Qa,
-  $a,
-  eo,
-  to,
-  no,
-  ro,
-  oo,
-  so,
-  co,
-  lo,
-  fo,
-  po,
-  mo,
-  ho,
-  Y,
-});
 
 function loginProbeUrl(value) {
   try {
@@ -1403,7 +1194,7 @@ async function saveLoginDiscovery(siteId, loginUrl, urlKey, result) {
   return bgPlatformState.withAppDataLock(async () => {
     const sites = await bgPlatformState.t.get(bgPlatformState.r.sites, []),
       removed = await bgPlatformState.t.get(bgPlatformState.r.removedBuiltinSiteIds, []),
-      latest = bgSitesState.Y(siteId, sites);
+      latest = getConfig(siteId, sites);
     if (!latest || removed.includes(siteId))
       return {
         ...loginProbeResult(siteId, `unavailable`, [], [`本站已删除，未保存旧页面结果`]),
@@ -1719,7 +1510,7 @@ async function probeSiteLoginPage(siteId, force = !1, savedOnly = !1) {
     return loginProbeResult(siteId, `unavailable`, [], [`本站配置暂时无法读取，请重试`]);
   }
   const removed = await bgPlatformState.t.get(bgPlatformState.r.removedBuiltinSiteIds, []),
-    site = removed.includes(siteId) ? null : bgSitesState.Y(siteId, sites),
+    site = removed.includes(siteId) ? null : getConfig(siteId, sites),
     loginUrl = loginProbeUrl(site?.loginUrl);
   if (!site || !loginUrl)
     return loginProbeResult(
@@ -1768,7 +1559,7 @@ async function probeSiteLoginPage(siteId, force = !1, savedOnly = !1) {
 export async function handleSitesMessage(e, i) {
   switch (e.type) {
     case `PROBE_LOGIN_PAGE`:
-      return bgEntryState.Q(i)
+      return isExtensionPage(i)
         ? {
             ok: !0,
             feature: {
@@ -1781,8 +1572,8 @@ export async function handleSitesMessage(e, i) {
           }
         : { ok: !1, error: `仅扩展管理页可以识别本站登录方式` };
     case `PROBE_SITE`:
-      return bgEntryState.Q(i)
-        ? { ok: !0, feature: { probe: await Jt(e.url) } }
+      return isExtensionPage(i)
+        ? { ok: !0, feature: { probe: await detectSiteType(e.url) } }
         : { ok: !1, error: `仅扩展管理页可以探测站点` };
   }
 }
@@ -1806,488 +1597,246 @@ export async function handleSitesMutation(e) {
   }
 }
 
-export function initializeBackgroundSites(step) {
-  switch (step) {
-    case 9: {
-      bgSitesState.u = {
-        NEW_API: `new-api`,
-        ONE_API: `one-api`,
-        VELOERA: `veloera`,
-        ONE_HUB: `one-hub`,
-        DONE_HUB: `done-hub`,
-        V_API: `v-api`,
-        VO_API: `voapi`,
-        VO_API_V2: `voapi-v2`,
-        SUPER_API: `super-api`,
-        RIX_API: `rix-api`,
-        NEO_API: `neo-api`,
-        SUB2API: `sub2api`,
-        ANYROUTER: `anyrouter`,
-        UNKNOWN: `unknown`,
-      };
-      break;
-    }
-    case 10: {
-      bgSitesState.d = {
-        NEW_API: `new-api`,
-        SUB2API: `sub2api`,
-        VO_API_V2: `voapi-v2`,
-        UNSUPPORTED: `unsupported`,
-      };
-      break;
-    }
-    case 11: {
-      bgSitesState.routerTemplates = createRouterTemplates({
-        closeModalSelectors: bgCheckinState.o,
-        username: bgCheckinState.s,
-        password: bgCheckinState.c,
-      });
-      break;
-    }
-    case 13: {
-      bgSitesState.m = {
-        id: `kid1412`,
-        label: `1412's API`,
-        siteType: bgSitesState.u.NEW_API,
-        fingerprints: { hostnames: [`napi.kid1412.qzz.io`], titleWords: [`1412's api`, `kid1412`] },
-        preset: {
-          pointerMode: `trusted`,
-          loginMethod: `github`,
-          oauthButtonSelector: `text=GitHub`,
-          selectors: {
-            username: `input[name="username"]`,
-            password: `input[name="password"]`,
-            submit: `button[type="submit"]`,
-          },
-          closeModalSelectors: bgCheckinState.o,
-          successIndicator: `a[href="/keys"], a[href="/wallet"]`,
-          checkin: {
-            method: `button`,
-            url: `/profile`,
-            buttonSelector: `button >> text=立即签到, button >> text=签到`,
-            alreadySelector: `button >> text=已签到`,
-            successText: [`签到成功`, `今天 +`],
-            alreadyText: [`已签到`, `今日已签到`],
-          },
-          adapter: {
-            siteType: bgSitesState.u.NEW_API,
-            family: bgSitesState.d.NEW_API,
-            checkinPath: `/profile`,
-            checkin: { pathPatterns: [`/profile*`], titleWords: [`每日签到`] },
-            quotaPerUnit: 5e5,
-          },
-        },
-      };
-      break;
-    }
-    case 14: {
-      bgSitesState.h = {
-        id: `sharedchat`,
-        label: `SharedChat 权益领取`,
-        siteType: bgSitesState.u.NEW_API,
-        fingerprints: { hostnames: [`new.sharedchat.cc`], titleWords: [`sharedchat`, `chatai`] },
-        preset: {
-          pointerMode: `trusted`,
-          loginMethod: `auto`,
-          selectors: {
-            username: `input[placeholder*="用户名"], input[placeholder*="邮箱"]`,
-            password: `input[type="password"]`,
-            submit: `button.submit-btn, button >> text=用户登录`,
-          },
-          closeModalSelectors: bgCheckinState.o,
-          successIndicator: `button.refresh-btn, button.invite-entry-button`,
-          checkin: {
-            method: `claim`,
-            url: `/list/#/vibe-code/dashboard?activeMenu=dashboard&service=codex`,
-            claimEntrySelector: `button >> text=领取 Codex 权益`,
-            claimInputSelector: `textarea, .modal textarea, [role="dialog"] textarea`,
-            claimSubmitSelector: `button >> text=领取`,
-            claimMinLength: 10,
-            claimUniqueText: !0,
-            successText: [`领取成功`, `权益已领取`, `已生效`, `生效中`],
-            alreadyText: [`已领取`, `今日已领取`],
-          },
-          adapter: {
-            siteType: bgSitesState.u.NEW_API,
-            family: bgSitesState.d.NEW_API,
-            checkinPath: `/list/`,
-            checkin: { pathPatterns: [`/list*`], titleWords: [`权益`, `benefit`] },
-          },
-        },
-      };
-      break;
-    }
-    case 15: {
-      bgSitesState.g = {
-        id: `monkeycode`,
-        label: `MonkeyCode`,
-        siteType: bgSitesState.u.NEW_API,
-        fingerprints: { hostnames: [`monkeycode-ai.com`] },
-        preset: {
-          selectors: {
-            username: bgCheckinState.s.join(`, `),
-            password: bgCheckinState.c.join(`, `),
-            submit: `button[type="submit"]`,
-          },
-          loginMethod: `auto`,
-          closeModalSelectors: bgCheckinState.o,
-          checkin: { method: `auto`, url: `/console/tasks` },
-          adapter: {
-            siteType: bgSitesState.u.NEW_API,
-            family: bgSitesState.d.NEW_API,
-            checkinPath: `/console/tasks`,
-            checkin: { pathPatterns: [`/console/tasks*`], titleWords: [`签到`, `任务`, `task`] },
-            quotaPerUnit: 5e5,
-          },
-        },
-      };
-      break;
-    }
-    case 16: {
-      bgSitesState._ = {
-        id: `futurehub`,
-        label: `Future Hub`,
-        siteType: bgSitesState.u.NEW_API,
-        fingerprints: { hostnames: [`api.futureppo.top`] },
-        preset: {
-          selectors: {
-            username: bgCheckinState.s.join(`, `),
-            password: bgCheckinState.c.join(`, `),
-            submit: `button[type="submit"], button.semi-button-primary`,
-          },
-          loginMethod: `auto`,
-          closeModalSelectors: bgCheckinState.o,
-          checkin: {
-            method: `button`,
-            url: `/console/personal`,
-            buttonSelector: `button >> text=立即签到`,
-            alreadySelector: `button >> text=今日已签到`,
-            alreadyText: [`今日已签到`],
-          },
-          adapter: {
-            siteType: bgSitesState.u.NEW_API,
-            family: bgSitesState.d.NEW_API,
-            checkinPath: `/console/personal`,
-            checkin: { pathPatterns: [`/console/personal*`], titleWords: [`每日签到`] },
-            quotaPerUnit: 5e5,
-          },
-        },
-      };
-      break;
-    }
-    case 18: {
-      bgSitesState.y = {
+export const sitesStartup = {
+  initializeSiteTemplates() {
+    bgSitesState.u = {
+      NEW_API: `new-api`,
+      ONE_API: `one-api`,
+      VELOERA: `veloera`,
+      ONE_HUB: `one-hub`,
+      DONE_HUB: `done-hub`,
+      V_API: `v-api`,
+      VO_API: `voapi`,
+      VO_API_V2: `voapi-v2`,
+      SUPER_API: `super-api`,
+      RIX_API: `rix-api`,
+      NEO_API: `neo-api`,
+      SUB2API: `sub2api`,
+      ANYROUTER: `anyrouter`,
+      UNKNOWN: `unknown`,
+    };
+    bgSitesState.d = {
+      NEW_API: `new-api`,
+      SUB2API: `sub2api`,
+      VO_API_V2: `voapi-v2`,
+      UNSUPPORTED: `unsupported`,
+    };
+    bgSitesState.routerTemplates = createRouterTemplates({
+      closeModalSelectors: siteCheckinRules.getPageSelectors().closeModal,
+      username: siteCheckinRules.getPageSelectors().username,
+      password: siteCheckinRules.getPageSelectors().password,
+    });
+    bgSitesState.m = {
+      id: `kid1412`,
+      label: `1412's API`,
+      siteType: bgSitesState.u.NEW_API,
+      fingerprints: { hostnames: [`napi.kid1412.qzz.io`], titleWords: [`1412's api`, `kid1412`] },
+      preset: {
+        pointerMode: `trusted`,
+        loginMethod: `github`,
+        oauthButtonSelector: `text=GitHub`,
         selectors: {
-          username: `#email`,
-          password: `#password`,
-          submit: `button[type="submit"], .btn.btn-primary`,
-        },
-        loginMethod: `form`,
-        tokenConfig: {
-          storageKey: `auth_token`,
-          headerName: `Authorization`,
-          headerPrefix: `Bearer `,
-          identityEndpoint: `/api/v1/auth/me`,
-        },
-        closeModalSelectors: bgCheckinState.o,
-        checkin: {
-          method: `button`,
-          url: `/check-in`,
-          buttonSelector: `button >> text=立即签到, button >> text=Check in`,
-          alreadySelector: `button >> text=今日已签到, button >> text=Already checked in today`,
-          successText: [`签到成功`, `Checked in — got`],
-          alreadyText: [`今日已签到`, `今天已经签过了`, `Already checked in today`],
-        },
-        adapter: {
-          siteType: bgSitesState.u.SUB2API,
-          family: bgSitesState.d.SUB2API,
-          checkinPath: `/check-in`,
-          checkin: { pathPatterns: [`/check-in*`], titleWords: [`每日签到`, `daily check-in`] },
-          quotaPerUnit: 1,
-        },
-      };
-      break;
-    }
-    case 19: {
-      bgSitesState.b = {
-        id: `linxi`,
-        label: `林夕`,
-        siteType: bgSitesState.u.SUB2API,
-        fingerprints: { hostnames: [`k40.shengqainbang.cn`], titleWords: [`林夕`] },
-        preset: bgSitesState.y,
-      };
-      break;
-    }
-    case 20: {
-      bgSitesState.x = {
-        id: `baibei`,
-        label: `百倍`,
-        siteType: bgSitesState.u.SUB2API,
-        fingerprints: { hostnames: [`sub.100xlabs.space`] },
-        preset: bgSitesState.y,
-      };
-      break;
-    }
-    case 21: {
-      bgSitesState.S = {
-        selectors: {
-          username: `input[type="email"], #email, input[name="email"]`,
-          password: `#password, input[type="password"]`,
+          username: `input[name="username"]`,
+          password: `input[name="password"]`,
           submit: `button[type="submit"]`,
         },
-        loginMethod: `form`,
-        tokenConfig: {
-          storageKey: `auth_token`,
-          headerName: `Authorization`,
-          headerPrefix: `Bearer `,
-          identityEndpoint: `/api/v1/auth/me`,
-        },
-        closeModalSelectors: bgCheckinState.o,
-        checkin: {
-          method: `auto`,
-          url: `/checkin`,
-          buttonSelector: `button >> text=立即签到`,
-          alreadySelector: `button >> text=今日已签到, button >> text=今天已签到, button >> text=已签到`,
-          claimConfirmSelector: `button >> text=领取奖励`,
-          successText: [`签到成功`, `领取成功`, `领取完成`],
-          alreadyText: [`今日已签到`, `今天已签到`, `已签到`],
-        },
-        adapter: {
-          siteType: bgSitesState.u.SUB2API,
-          family: bgSitesState.d.SUB2API,
-          checkinPath: `/checkin`,
-          checkin: { pathPatterns: [`/checkin*`], titleWords: [`每日签到`, `daily check-in`] },
-          quotaPerUnit: 1,
-        },
-      };
-      break;
-    }
-    case 22: {
-      bgSitesState.C = {
-        id: `denxio`,
-        label: `登仙公益站`,
-        siteType: bgSitesState.u.SUB2API,
-        fingerprints: {
-          hostnames: [`api.denxio.top`],
-          titleWords: [`登仙公益站`, `登仙`, `denxio`],
-        },
-        preset: bgSitesState.S,
-      };
-      break;
-    }
-    case 23: {
-      bgSitesState.w = {
-        pointerMode: `trusted`,
-        loginMethod: `form`,
-        selectors: {
-          username: [
-            `input[name="username"]`,
-            `input[name="email"]`,
-            `input[autocomplete="username"]`,
-            `input[autocomplete="email"]`,
-            `input[type="email"]`,
-            `input[type="text"]`,
-          ].join(`, `),
-          password: `input[name="password"], input[autocomplete="current-password"], input[type="password"]`,
-          submit: `button[type="submit"], input[type="submit"], button >> text=登录`,
-        },
-        closeModalSelectors: bgCheckinState.o,
+        closeModalSelectors: siteCheckinRules.getPageSelectors().closeModal,
+        successIndicator: `a[href="/keys"], a[href="/wallet"]`,
         checkin: {
           method: `button`,
-          url: `/daily_checkin`,
-          buttonSelector: [
-            `.daily-checkin-page-action button:not([disabled])`,
-            `.daily-checkin-action button:not([disabled])`,
-            `button >> text=立即签到`,
-            `button >> text=签到`,
-            `input[type="submit"][value*="签到"]`,
-            `input[type="button"][value*="签到"]`,
-          ].join(`, `),
-          alreadySelector: [
-            `.daily-checkin-page-action .daily-checkin-done`,
-            `.daily-checkin-done`,
-            `button >> text=今天已签到`,
-            `button >> text=今日已签到`,
-            `button >> text=已完成`,
-            `input[value="今天已签到"]`,
-            `input[value="今日已签到"]`,
-            `input[value="已完成"]`,
-          ].join(`, `),
-          successText: [`签到成功`, `签到完成`, `今天已签到`, `今日已签到`, `已完成`],
-          alreadyText: [`今天已签到`, `今日已签到`, `已完成`],
+          url: `/profile`,
+          buttonSelector: `button >> text=立即签到, button >> text=签到`,
+          alreadySelector: `button >> text=已签到`,
+          successText: [`签到成功`, `今天 +`],
+          alreadyText: [`已签到`, `今日已签到`],
         },
         adapter: {
-          siteType: bgSitesState.u.UNKNOWN,
-          family: bgSitesState.d.UNSUPPORTED,
-          checkinPath: `/daily_checkin`,
-          checkin: { pathPatterns: [`/daily_checkin*`], titleWords: [`每日签到`] },
+          siteType: bgSitesState.u.NEW_API,
+          family: bgSitesState.d.NEW_API,
+          checkinPath: `/profile`,
+          checkin: { pathPatterns: [`/profile*`], titleWords: [`每日签到`] },
+          quotaPerUnit: 5e5,
         },
-      };
-      break;
-    }
-    case 24: {
-      bgSitesState.T = {
-        id: `linux-sb`,
-        label: `Linux.SB`,
+      },
+    };
+    bgSitesState.h = {
+      id: `sharedchat`,
+      label: `SharedChat 权益领取`,
+      siteType: bgSitesState.u.NEW_API,
+      fingerprints: { hostnames: [`new.sharedchat.cc`], titleWords: [`sharedchat`, `chatai`] },
+      preset: {
+        pointerMode: `trusted`,
+        loginMethod: `auto`,
+        selectors: {
+          username: `input[placeholder*="用户名"], input[placeholder*="邮箱"]`,
+          password: `input[type="password"]`,
+          submit: `button.submit-btn, button >> text=用户登录`,
+        },
+        closeModalSelectors: siteCheckinRules.getPageSelectors().closeModal,
+        successIndicator: `button.refresh-btn, button.invite-entry-button`,
+        adapter: {
+          siteType: bgSitesState.u.NEW_API,
+          family: bgSitesState.d.NEW_API,
+        },
+      },
+    };
+    bgSitesState.g = {
+      id: `monkeycode`,
+      label: `MonkeyCode`,
+      siteType: bgSitesState.u.NEW_API,
+      fingerprints: { hostnames: [`monkeycode-ai.com`] },
+      preset: {
+        selectors: {
+          username: siteCheckinRules.getPageSelectors().username.join(`, `),
+          password: siteCheckinRules.getPageSelectors().password.join(`, `),
+          submit: `button[type="submit"]`,
+        },
+        loginMethod: `auto`,
+        closeModalSelectors: siteCheckinRules.getPageSelectors().closeModal,
+        adapter: {
+          siteType: bgSitesState.u.NEW_API,
+          family: bgSitesState.d.NEW_API,
+          quotaPerUnit: 5e5,
+        },
+      },
+    };
+    bgSitesState._ = {
+      id: `futurehub`,
+      label: `Future Hub`,
+      siteType: bgSitesState.u.NEW_API,
+      fingerprints: { hostnames: [`api.futureppo.top`] },
+      preset: {
+        selectors: {
+          username: siteCheckinRules.getPageSelectors().username.join(`, `),
+          password: siteCheckinRules.getPageSelectors().password.join(`, `),
+          submit: `button[type="submit"], button.semi-button-primary`,
+        },
+        loginMethod: `auto`,
+        closeModalSelectors: siteCheckinRules.getPageSelectors().closeModal,
+        adapter: {
+          siteType: bgSitesState.u.NEW_API,
+          family: bgSitesState.d.NEW_API,
+          quotaPerUnit: 5e5,
+        },
+      },
+    };
+    bgSitesState.y = {
+      selectors: {
+        username: `#email`,
+        password: `#password`,
+        submit: `button[type="submit"], .btn.btn-primary`,
+      },
+      loginMethod: `form`,
+      tokenConfig: {
+        storageKey: `auth_token`,
+        headerName: `Authorization`,
+        headerPrefix: `Bearer `,
+        identityEndpoint: `/api/v1/auth/me`,
+      },
+      closeModalSelectors: siteCheckinRules.getPageSelectors().closeModal,
+      checkin: {
+        method: `button`,
+        url: `/check-in`,
+        buttonSelector: `button >> text=立即签到, button >> text=Check in`,
+        alreadySelector: `button >> text=今日已签到, button >> text=Already checked in today`,
+        successText: [`签到成功`, `Checked in — got`],
+        alreadyText: [`今日已签到`, `今天已经签过了`, `Already checked in today`],
+      },
+      adapter: {
+        siteType: bgSitesState.u.SUB2API,
+        family: bgSitesState.d.SUB2API,
+        checkinPath: `/check-in`,
+        checkin: { pathPatterns: [`/check-in*`], titleWords: [`每日签到`, `daily check-in`] },
+        quotaPerUnit: 1,
+      },
+    };
+    bgSitesState.b = {
+      id: `linxi`,
+      label: `林夕`,
+      siteType: bgSitesState.u.SUB2API,
+      fingerprints: { hostnames: [`k40.shengqainbang.cn`], titleWords: [`林夕`] },
+      preset: bgSitesState.y,
+    };
+    bgSitesState.x = {
+      id: `baibei`,
+      label: `百倍`,
+      siteType: bgSitesState.u.SUB2API,
+      fingerprints: { hostnames: [`sub.100xlabs.space`] },
+      preset: bgSitesState.y,
+    };
+    bgSitesState.S = {
+      selectors: {
+        username: `input[type="email"], #email, input[name="email"]`,
+        password: `#password, input[type="password"]`,
+        submit: `button[type="submit"]`,
+      },
+      loginMethod: `form`,
+      tokenConfig: {
+        storageKey: `auth_token`,
+        headerName: `Authorization`,
+        headerPrefix: `Bearer `,
+        identityEndpoint: `/api/v1/auth/me`,
+      },
+      closeModalSelectors: siteCheckinRules.getPageSelectors().closeModal,
+      adapter: {
+        siteType: bgSitesState.u.SUB2API,
+        family: bgSitesState.d.SUB2API,
+        quotaPerUnit: 1,
+      },
+    };
+    bgSitesState.C = {
+      id: `denxio`,
+      label: `登仙公益站`,
+      siteType: bgSitesState.u.SUB2API,
+      fingerprints: {
+        hostnames: [`api.denxio.top`],
+        titleWords: [`登仙公益站`, `登仙`, `denxio`],
+      },
+      preset: bgSitesState.S,
+    };
+    bgSitesState.w = {
+      pointerMode: `trusted`,
+      loginMethod: `form`,
+      selectors: {
+        username: [
+          `input[name="username"]`,
+          `input[name="email"]`,
+          `input[autocomplete="username"]`,
+          `input[autocomplete="email"]`,
+          `input[type="email"]`,
+          `input[type="text"]`,
+        ].join(`, `),
+        password: `input[name="password"], input[autocomplete="current-password"], input[type="password"]`,
+        submit: `button[type="submit"], input[type="submit"], button >> text=登录`,
+      },
+      closeModalSelectors: siteCheckinRules.getPageSelectors().closeModal,
+      adapter: {
         siteType: bgSitesState.u.UNKNOWN,
-        fingerprints: { hostnames: [`linux.sb`] },
-        preset: bgSitesState.w,
-      };
-      break;
-    }
-    case 25: {
-      bgSitesState.E = {
-        id: `new-api-next`,
-        label: `已识别 new-api 中转站（新版界面）`,
-        siteType: bgSitesState.u.NEW_API,
-        fingerprints: {
-          hostnames: [
-            `gy.leyanshi.me`,
-            `kapibala.asia`,
-            `nova.vcrauo.com`,
-            `api.gemai.cc`,
-            `seekai.cc`,
-            `htai91.com`,
-          ],
-        },
-        preset: {
-          pointerMode: `trusted`,
-          loginMethod: `auto`,
-          selectors: {
-            username: `input[name="username"]`,
-            password: `input[name="password"]`,
-            submit: `button[type="submit"], button >> text=登录, button >> text=Sign in`,
-          },
-          closeModalSelectors: bgCheckinState.o,
-          successIndicator: `a[href="/keys"], a[href="/wallet"]`,
-          checkin: {
-            method: `button`,
-            url: `/profile`,
-            buttonSelector: `button >> text=立即签到, button >> text=签到`,
-            alreadySelector: `button >> text=已签到`,
-            successText: [`签到成功`, `今天 +`],
-            alreadyText: [`已签到`, `今日已签到`],
-          },
-          adapter: {
-            siteType: bgSitesState.u.NEW_API,
-            family: bgSitesState.d.NEW_API,
-            checkinPath: `/profile`,
-            checkin: { pathPatterns: [`/profile*`], titleWords: [`每日签到`] },
-            quotaPerUnit: 5e5,
-          },
-        },
-      };
-      break;
-    }
-    case 26: {
-      bgSitesState.D = bgSitesState.E.preset;
-      break;
-    }
-    case 27: {
-      bgSitesState.O = {
-        ...bgSitesState.E.preset,
-        selectors: { ...bgSitesState.E.preset.selectors },
-        closeModalSelectors: [...bgSitesState.E.preset.closeModalSelectors],
-        oauthButtonSelector: `text=GitHub`,
-        checkin: {
-          ...withTaBiAiButtons(bgSitesState.E.preset.checkin),
-          entry: {
-            readySelector: [
-              `button >> text=立即签到`,
-              `button >> text=已签到`,
-              `button >> text=Check in now`,
-              `button >> text=Checked in`,
-            ].join(`, `),
-            readyTimeoutMs: 15e3,
-            fallbackToUrl: !1,
-            steps: [
-              {
-                selector: [
-                  `button[aria-haspopup="menu"][data-testid*="avatar" i]`,
-                  `header button[aria-haspopup="menu"]:has([class*="avatar" i])`,
-                  `header button[aria-haspopup="menu"]:has(img)`,
-                  `button[aria-haspopup="menu"]:has([class*="avatar" i])`,
-                  `[role="button"][aria-haspopup="menu"]:has([class*="avatar" i])`,
-                  `button[aria-haspopup="menu"]:has(img)`,
-                  `button[aria-label*="account" i][aria-haspopup="menu"]`,
-                  `button[aria-label*="profile" i][aria-haspopup="menu"]`,
-                  `button[aria-label*="用户"][aria-haspopup="menu"]`,
-                  `button[aria-label*="账号"][aria-haspopup="menu"]`,
-                  `button[aria-haspopup="menu"]:has([data-slot="avatar"])`,
-                  `button[aria-haspopup="menu"]:has([class*="rounded-full" i])`,
-                  `button[aria-haspopup="menu"]:has([class*="user-avatar" i])`,
-                  `header button[data-slot="dropdown-menu-trigger"]:has(img)`,
-                  `header button[data-slot="dropdown-menu-trigger"]:has([data-slot="avatar"])`,
-                  `header button[data-slot="dropdown-menu-trigger"]:has([class*="avatar" i])`,
-                  `header button[data-slot="dropdown-menu-trigger"]:has([class*="rounded-full" i])`,
-                  `header [data-radix-dropdown-menu-trigger]:has(img)`,
-                  `header [data-radix-dropdown-menu-trigger]:has([data-slot="avatar"])`,
-                  `header [data-radix-dropdown-menu-trigger]:has([class*="avatar" i])`,
-                  `header [data-radix-dropdown-menu-trigger]:has([class*="rounded-full" i])`,
-                ].join(`, `),
-                waitFor: [
-                  `[role="menuitem"] >> text=个人资料`,
-                  `[role="menuitem"] >> text=个人中心`,
-                  `[role="menuitem"] >> text=Profile`,
-                  `[role="menuitem"] >> text=My profile`,
-                  `a[href="/profile"]`,
-                  `a[href^="/profile?"]`,
-                  `a >> text=个人资料`,
-                  `a >> text=个人中心`,
-                  `a >> text=Profile`,
-                ].join(`, `),
-                timeoutMs: 12e3,
-              },
-              {
-                selector: [
-                  `a[href="/profile"]`,
-                  `a[href^="/profile?"]`,
-                  `[role="menuitem"] >> text=个人资料`,
-                  `[role="menuitem"] >> text=个人中心`,
-                  `[role="menuitem"] >> text=Profile`,
-                  `[role="menuitem"] >> text=My profile`,
-                  `a >> text=个人资料`,
-                  `a >> text=个人中心`,
-                  `a >> text=Profile`,
-                  `button >> text=个人资料`,
-                  `button >> text=个人中心`,
-                  `button >> text=Profile`,
-                ].join(`, `),
-                waitFor: [
-                  `button >> text=立即签到`,
-                  `button >> text=已签到`,
-                  `button >> text=Check in now`,
-                  `button >> text=Checked in`,
-                ].join(`, `),
-                timeoutMs: 15e3,
-                mayNavigate: !0,
-              },
-            ],
-          },
-        },
-        adapter: {
-          ...bgSitesState.E.preset.adapter,
-          checkin: {
-            ...bgSitesState.E.preset.adapter?.checkin,
-            pathPatterns: [...(bgSitesState.E.preset.adapter?.checkin?.pathPatterns ?? [])],
-            titleWords: [...(bgSitesState.E.preset.adapter?.checkin?.titleWords ?? [])],
-          },
-        },
-      };
-      break;
-    }
-    case 28: {
-      bgSitesState.k = {
-        id: `tabiai`,
-        label: `TaBiAI`,
-        siteType: bgSitesState.u.NEW_API,
-        fingerprints: { hostnames: [`tabitoken.com`], titleWords: [`tabiai`, `tabitoken`] },
-        preset: bgSitesState.O,
-      };
-      break;
-    }
-    case 29: {
-      bgSitesState.A = {
+        family: bgSitesState.d.UNSUPPORTED,
+      },
+    };
+    bgSitesState.T = {
+      id: `linux-sb`,
+      label: `Linux.SB`,
+      siteType: bgSitesState.u.UNKNOWN,
+      fingerprints: { hostnames: [`linux.sb`] },
+      preset: bgSitesState.w,
+    };
+    bgSitesState.E = {
+      id: `new-api-next`,
+      label: `已识别 new-api 中转站（新版界面）`,
+      siteType: bgSitesState.u.NEW_API,
+      fingerprints: {
+        hostnames: [
+          `gy.leyanshi.me`,
+          `kapibala.asia`,
+          `nova.vcrauo.com`,
+          `api.gemai.cc`,
+          `seekai.cc`,
+          `htai91.com`,
+        ],
+      },
+      preset: {
         pointerMode: `trusted`,
         loginMethod: `auto`,
         selectors: {
@@ -2295,440 +1844,412 @@ export function initializeBackgroundSites(step) {
           password: `input[name="password"]`,
           submit: `button[type="submit"], button >> text=登录, button >> text=Sign in`,
         },
-        successIndicator: `a[href="/keys"], a[href="/wallet"], text=浮梦引光, a[href="/lottery"]`,
-        closeModalSelectors: bgCheckinState.o,
-        checkin: { method: `workflow`, workflow: { steps: [{ type: `leilei-daily` }] } },
+        closeModalSelectors: siteCheckinRules.getPageSelectors().closeModal,
+        successIndicator: `a[href="/keys"], a[href="/wallet"]`,
         adapter: {
           siteType: bgSitesState.u.NEW_API,
           family: bgSitesState.d.NEW_API,
-          checkinPath: `/lottery`,
-          checkin: {
-            pathPatterns: [`/lottery*`, `/profile*`],
-            titleWords: [`浮梦引光`, `抽奖`, `每日签到`],
-          },
           quotaPerUnit: 5e5,
         },
-        authBootstrap: { endpoint: `/api/user/auth/refresh` },
-      };
-      break;
-    }
-    case 30: {
-      bgSitesState.ee = {
-        id: `leilei`,
-        label: `一梦五千年`,
+      },
+    };
+    bgSitesState.D = bgSitesState.E.preset;
+    bgSitesState.O = {
+      ...bgSitesState.E.preset,
+      selectors: { ...bgSitesState.E.preset.selectors },
+      closeModalSelectors: [...bgSitesState.E.preset.closeModalSelectors],
+      oauthButtonSelector: `text=GitHub`,
+      adapter: { ...bgSitesState.E.preset.adapter },
+    };
+    bgSitesState.k = {
+      id: `tabiai`,
+      label: `TaBiAI`,
+      siteType: bgSitesState.u.NEW_API,
+      fingerprints: { hostnames: [`tabitoken.com`], titleWords: [`tabiai`, `tabitoken`] },
+      preset: bgSitesState.O,
+    };
+    bgSitesState.A = {
+      pointerMode: `trusted`,
+      loginMethod: `auto`,
+      selectors: {
+        username: `input[name="username"]`,
+        password: `input[name="password"]`,
+        submit: `button[type="submit"], button >> text=登录, button >> text=Sign in`,
+      },
+      successIndicator: `a[href="/keys"], a[href="/wallet"], text=浮梦引光, a[href="/lottery"]`,
+      closeModalSelectors: siteCheckinRules.getPageSelectors().closeModal,
+      adapter: {
         siteType: bgSitesState.u.NEW_API,
-        fingerprints: { hostnames: [`fapi.leileihog.top`] },
-        preset: bgSitesState.A,
-      };
-      break;
-    }
-    case 31: {
-      bgSitesState.te = {
-        selectors: {
-          username: bgCheckinState.s.join(`, `),
-          password: bgCheckinState.c.join(`, `),
-          submit: `button[type="submit"], button.semi-button-primary`,
-        },
-        pointerMode: `trusted`,
-        loginMethod: `auto`,
-        closeModalSelectors: bgCheckinState.o,
-        checkin: {
-          method: `button`,
-          url: `/console/personal`,
-          buttonSelector: `button >> text=立即签到`,
-          alreadySelector: `button >> text=今日已签到, button >> text=已签到`,
-          successText: [`签到成功`, `今日已签到`],
-          alreadyText: [`今日已签到`, `已签到`],
-        },
-        adapter: {
-          siteType: bgSitesState.u.NEW_API,
-          family: bgSitesState.d.NEW_API,
-          checkinPath: `/console/personal`,
-          checkin: { pathPatterns: [`/console/personal*`], titleWords: [`每日签到`, `试试手气`] },
-          quotaPerUnit: 5e5,
-        },
-      };
-      break;
-    }
-    case 32: {
-      bgSitesState.ne = {
-        id: `vsllm`,
-        label: `VSLLM`,
+        family: bgSitesState.d.NEW_API,
+        quotaPerUnit: 5e5,
+      },
+      authBootstrap: { endpoint: `/api/user/auth/refresh` },
+    };
+    bgSitesState.ee = {
+      id: `leilei`,
+      label: `一梦五千年`,
+      siteType: bgSitesState.u.NEW_API,
+      fingerprints: { hostnames: [`fapi.leileihog.top`] },
+      preset: bgSitesState.A,
+    };
+    bgSitesState.te = {
+      selectors: {
+        username: siteCheckinRules.getPageSelectors().username.join(`, `),
+        password: siteCheckinRules.getPageSelectors().password.join(`, `),
+        submit: `button[type="submit"], button.semi-button-primary`,
+      },
+      pointerMode: `trusted`,
+      loginMethod: `auto`,
+      closeModalSelectors: siteCheckinRules.getPageSelectors().closeModal,
+      adapter: {
         siteType: bgSitesState.u.NEW_API,
-        fingerprints: { hostnames: [`vsllm.com`] },
-        preset: bgSitesState.te,
-      };
-      break;
-    }
-    case 33: {
-      bgSitesState.re = {
-        pointerMode: `trusted`,
-        loginMethod: `form`,
-        selectors: {
-          username: `input[type="email"], input[name="email"], input[id="email"], input[autocomplete="email"], input[autocomplete="username"]`,
-          password: `input[type="password"], input[name="password"], input[autocomplete="current-password"], #password`,
-          submit: `button[type="submit"], input[type="submit"], button >> text=登录`,
-        },
-        preLoginClickSelector: [
-          `header a[href="/login"]`,
-          `nav a[href="/login"]`,
-          `a[href="/login"]`,
-          `header button >> text=登录`,
-          `nav button >> text=登录`,
-          `header a >> text=登录`,
-          `nav a >> text=登录`,
-        ].join(`, `),
-        closeModalSelectors: bgCheckinState.o,
-        checkin: {
-          method: `button`,
-          url: `/`,
-          apiUrl: `/api/user/clock_in`,
-          buttonSelector: `button >> text=每日签到, a >> text=每日签到`,
-          alreadySelector: `button >> text=今日已签到, button >> text=今天已签到, button >> text=已签到`,
-          successText: [`签到成功`, `恭喜获取`, `恭喜获得`],
-          alreadyText: [`今日已签到`, `今天已签到`, `已经签到`, `已签到`],
-        },
-        adapter: {
-          siteType: bgSitesState.u.UNKNOWN,
-          family: bgSitesState.d.UNSUPPORTED,
-          checkinPath: `/`,
-          checkin: { pathPatterns: [`/`], titleWords: [`每日签到`] },
-          quotaPerUnit: 1,
-        },
-      };
-      break;
-    }
-    case 34: {
-      bgSitesState.ie = [
-        bgSitesState.routerTemplates.agentRouter,
-        bgSitesState.m,
-        bgSitesState.h,
-        bgSitesState.g,
-        bgSitesState._,
-        bgSitesState.routerTemplates.anyRouter,
-        bgSitesState.b,
-        bgSitesState.x,
-        bgSitesState.C,
-        bgSitesState.T,
-        bgSitesState.k,
-        bgSitesState.ee,
-        bgSitesState.E,
-        bgSitesState.ne,
-        {
-          id: `hvoy`,
-          label: `Hvoy AI`,
-          siteType: bgSitesState.u.UNKNOWN,
-          fingerprints: { hostnames: [`www.hvoy.ai`] },
-          preset: bgSitesState.re,
-        },
-        {
-          id: `sub2api`,
-          label: `Sub2API 系`,
-          siteType: bgSitesState.u.SUB2API,
-          fingerprints: {
-            titleWords: [`sub2api`],
-            selectors: [`#email + *, input#email`],
-            endpoint: {
-              path: `/api/v1/auth/me`,
-              match: (e) => bgPlatformState.isObjectRecord(e) && typeof e.code == `string`,
-            },
-          },
-          preset: {
-            selectors: {
-              username: `#email`,
-              password: `#password`,
-              submit: `button[type="submit"], .btn.btn-primary`,
-            },
-            loginMethod: `token`,
-            tokenConfig: {
-              storageKey: `auth_token`,
-              headerName: `Authorization`,
-              headerPrefix: `Bearer `,
-              identityEndpoint: `/api/v1/auth/me`,
-            },
-            closeModalSelectors: bgCheckinState.o,
-            checkin: { method: `auto`, url: `/check-in` },
-            adapter: {
-              siteType: bgSitesState.u.SUB2API,
-              family: bgSitesState.d.SUB2API,
-              checkinPath: `/check-in`,
-              checkin: { pathPatterns: [`/check-in*`], titleWords: [`每日签到`, `daily check-in`] },
-              quotaPerUnit: 1,
-            },
-          },
-        },
-        {
-          id: `new-api`,
-          label: `new-api / one-api 系`,
-          siteType: bgSitesState.u.NEW_API,
-          fingerprints: {
-            titleWords: [`new-api`, `one-api`, `veloera`, `voapi`],
-            selectors: [`.semi-modal-close`, `.semi-button`, `#username`],
-            endpoint: {
-              path: `/api/user/self`,
-              match: (e) => bgPlatformState.isObjectRecord(e) && e.success === !1,
-            },
-          },
-          preset: {
-            selectors: {
-              username: `#username`,
-              password: `#password`,
-              submit: `button[type="submit"]`,
-            },
-            loginMethod: `auto`,
-            closeModalSelectors: bgCheckinState.o,
-            successIndicator: `a[href="/console/token"], a[href="/console/topup"]`,
-            checkin: { method: `auto`, url: `/console/personal`, apiUrl: `/api/user/checkin` },
-            adapter: {
-              siteType: bgSitesState.u.NEW_API,
-              family: bgSitesState.d.NEW_API,
-              checkinPath: `/console/personal`,
-              checkin: {
-                pathPatterns: [`/console/personal*`],
-                titleWords: [`每日签到`, `daily check-in`],
-              },
-              quotaPerUnit: 5e5,
-            },
-          },
-        },
-      ];
-      break;
-    }
-    case 35: {
-      bgSitesState.j = [];
-      break;
-    }
-    case 36: {
-      bgSitesState.le = new Set([`leilei-daily`]);
-      break;
-    }
-    case 56: {
-      bgSitesState.zt = 6e3;
-      break;
-    }
-    case 57: {
-      bgSitesState.Bt = {
+        family: bgSitesState.d.NEW_API,
+        quotaPerUnit: 5e5,
+      },
+    };
+    bgSitesState.ne = {
+      id: `vsllm`,
+      label: `VSLLM`,
+      siteType: bgSitesState.u.NEW_API,
+      fingerprints: { hostnames: [`vsllm.com`] },
+      preset: bgSitesState.te,
+    };
+    bgSitesState.re = {
+      pointerMode: `trusted`,
+      loginMethod: `form`,
+      selectors: {
+        username: `input[type="email"], input[name="email"], input[id="email"], input[autocomplete="email"], input[autocomplete="username"]`,
+        password: `input[type="password"], input[name="password"], input[autocomplete="current-password"], #password`,
+        submit: `button[type="submit"], input[type="submit"], button >> text=登录`,
+      },
+      preLoginClickSelector: [
+        `header a[href="/login"]`,
+        `nav a[href="/login"]`,
+        `a[href="/login"]`,
+        `header button >> text=登录`,
+        `nav button >> text=登录`,
+        `header a >> text=登录`,
+        `nav a >> text=登录`,
+      ].join(`, `),
+      closeModalSelectors: siteCheckinRules.getPageSelectors().closeModal,
+      adapter: {
         siteType: bgSitesState.u.UNKNOWN,
-        evidence: `未能识别站点系统，请手动确认选择器`,
-      };
-      break;
-    }
-    case 75: {
-      bgSitesState.rr = {
-        'New-API-User': bgSitesState.u.NEW_API,
-        'Veloera-User': bgSitesState.u.VELOERA,
-        'X-Api-User': bgSitesState.u.V_API,
-        'voapi-user': bgSitesState.u.VO_API,
-        'User-id': bgSitesState.u.SUPER_API,
-        'Rix-Api-User': bgSitesState.u.RIX_API,
-        'neo-api-user': bgSitesState.u.NEO_API,
-      };
-      break;
-    }
-    case 76: {
-      bgSitesState.ir = Object.keys(bgSitesState.rr);
-      break;
-    }
-    case 77: {
-      bgSitesState.ar = bgSitesState.ir;
-      break;
-    }
-    case 78: {
-      bgSitesState.sr = {
-        [bgSitesState.d.NEW_API]: { checkinPath: `/console/personal` },
-        [bgSitesState.d.SUB2API]: { checkinPath: `/check-in` },
-        [bgSitesState.d.VO_API_V2]: {},
-        [bgSitesState.d.UNSUPPORTED]: {},
-      };
-      break;
-    }
-    case 79: {
-      bgSitesState.cr = new Set([
-        bgSitesState.u.NEW_API,
-        bgSitesState.u.ONE_API,
-        bgSitesState.u.VELOERA,
-        bgSitesState.u.ONE_HUB,
-        bgSitesState.u.DONE_HUB,
-        bgSitesState.u.V_API,
-        bgSitesState.u.VO_API,
-        bgSitesState.u.SUPER_API,
-        bgSitesState.u.RIX_API,
-        bgSitesState.u.NEO_API,
-        bgSitesState.u.ANYROUTER,
-      ]);
-      break;
-    }
-    case 119: {
-      bgSitesState.va = `builtin-chatai-codex`;
-      break;
-    }
-    case 120: {
-      bgSitesState.ja = `www.hvoy.ai`;
-      break;
-    }
-    case 121: {
-      bgSitesState.La = `fapi.leileihog.top`;
-      break;
-    }
-    case 122: {
-      bgSitesState.Ga = new Set(
-        (bgSitesState.E.fingerprints.hostnames ?? []).map((e) => e.toLowerCase()),
-      );
-      break;
-    }
-    case 123: {
-      bgSitesState.io = `button.refresh-btn, button.invite-entry-button, button.el-button--primary.el-button--large`;
-      break;
-    }
-    case 124: {
-      bgSitesState.ao = `button.refresh-btn, button.invite-entry-button`;
-      break;
-    }
-    case 126: {
-      Object.assign(bgSitesState.store, {
-        async moveSite(e, n, i) {
-          return bgPlatformState.withAppDataLock(async () => {
-            let a = await bgPlatformState.t.get(bgPlatformState.r.sites, []),
-              o = bgSitesState.j.filter((e) => !a.some((t) => t.id === e.id)),
-              s = [...a, ...o],
-              c;
-            if (i?.length) {
-              let e = new Map();
-              for (let [t, n] of i.entries()) e.has(n) || e.set(n, t);
-              c = s
-                .map((t, n) => ({ site: t, key: e.get(t.id) ?? i.length + n }))
-                .sort((e, t) => e.key - t.key)
-                .map(({ site: e }) => e);
-            } else {
-              c = s
-                .map((e, t) => ({ ...e, sortOrder: e.sortOrder ?? t }))
-                .sort((e, t) => e.sortOrder - t.sortOrder || e.name.localeCompare(t.name));
-              let t = c.findIndex((t) => t.id === e),
-                r = n === `up` ? t - 1 : t + 1;
-              if (t < 0 || r < 0 || r >= c.length) return;
-              [c[t], c[r]] = [c[r], c[t]];
-            }
-            await bgPlatformState.t.set(
-              bgPlatformState.r.sites,
-              c.map((e, t) => ({ ...e, sortOrder: t })),
-            );
-          });
+        family: bgSitesState.d.UNSUPPORTED,
+        quotaPerUnit: 1,
+      },
+    };
+    bgSitesState.ie = [
+      bgSitesState.routerTemplates.agentRouter,
+      bgSitesState.m,
+      bgSitesState.h,
+      bgSitesState.g,
+      bgSitesState._,
+      bgSitesState.routerTemplates.anyRouter,
+      bgSitesState.b,
+      bgSitesState.x,
+      bgSitesState.C,
+      bgSitesState.T,
+      bgSitesState.k,
+      bgSitesState.ee,
+      bgSitesState.E,
+      bgSitesState.ne,
+      {
+        id: `hvoy`,
+        label: `Hvoy AI`,
+        siteType: bgSitesState.u.UNKNOWN,
+        fingerprints: { hostnames: [`www.hvoy.ai`] },
+        preset: bgSitesState.re,
+      },
+      {
+        id: `sub2api`,
+        label: `Sub2API 系`,
+        siteType: bgSitesState.u.SUB2API,
+        fingerprints: {
+          titleWords: [`sub2api`],
+          selectors: [`#email + *, input#email`],
+          endpoint: {
+            path: `/api/v1/auth/me`,
+            match: (e) => bgPlatformState.isObjectRecord(e) && typeof e.code == `string`,
+          },
         },
-      });
-      break;
-    }
-    case 127: {
-      Object.assign(bgSitesState.store, {
-        addSite(input) {
-          return bgPlatformState.withAppDataLock(async () => {
-            const site = newSiteWithDefaults(input, bgSitesState.routerTemplates);
-            bgCheckinState.Dt(site);
-            let [n, i] = await Promise.all([
-              bgPlatformState.t.get(bgPlatformState.r.sites, []),
-              bgPlatformState.t.get(bgPlatformState.r.proxies, []),
-            ]);
-            (bgProxiesState.vo(site.proxyId, bgProxiesState.go(i)),
-              await bgPlatformState.t.set(
-                bgPlatformState.r.sites,
-                n.concat({ ...site, id: bgPlatformState.createPrefixedId(`site`) }),
-              ));
-          });
+        preset: {
+          selectors: {
+            username: `#email`,
+            password: `#password`,
+            submit: `button[type="submit"], .btn.btn-primary`,
+          },
+          loginMethod: `token`,
+          tokenConfig: {
+            storageKey: `auth_token`,
+            headerName: `Authorization`,
+            headerPrefix: `Bearer `,
+            identityEndpoint: `/api/v1/auth/me`,
+          },
+          closeModalSelectors: siteCheckinRules.getPageSelectors().closeModal,
+          adapter: {
+            siteType: bgSitesState.u.SUB2API,
+            family: bgSitesState.d.SUB2API,
+            quotaPerUnit: 1,
+          },
         },
-      });
-      break;
-    }
-    case 128: {
-      Object.assign(bgSitesState.store, {
-        addSites(inputs, n, i = !1) {
-          return bgPlatformState.withAppDataLock(async () => {
-            const sites = inputs.map((input) =>
-              newSiteWithDefaults(input, bgSitesState.routerTemplates),
-            );
-            sites.forEach(bgCheckinState.Dt);
-            let [a, o] = await Promise.all([
-                bgPlatformState.t.get(bgPlatformState.r.sites, []),
-                bgPlatformState.t.get(bgPlatformState.r.proxies, []),
-              ]),
-              s = bgProxiesState.go(o),
-              c = importLoginUrls(n, a);
-            let l = [];
-            for (let t of sites) {
-              let e = t.loginUrl.trim();
-              !e ||
-                (!i && c.has(e)) ||
-                (t.proxyId && !s.has(t.proxyId)) ||
-                (c.add(e), l.push({ ...t, id: bgPlatformState.createPrefixedId(`site`) }));
-            }
-            return (
-              l.length && (await bgPlatformState.t.set(bgPlatformState.r.sites, a.concat(l))),
-              l.length
-            );
-          });
+      },
+      {
+        id: `new-api`,
+        label: `new-api / one-api 系`,
+        siteType: bgSitesState.u.NEW_API,
+        fingerprints: {
+          titleWords: [`new-api`, `one-api`, `veloera`, `voapi`],
+          selectors: [`.semi-modal-close`, `.semi-button`, `#username`],
+          endpoint: {
+            path: `/api/user/self`,
+            match: (e) => bgPlatformState.isObjectRecord(e) && e.success === !1,
+          },
         },
-      });
-      break;
-    }
-    case 129: {
-      Object.assign(bgSitesState.store, {
-        updateSite(e, patch) {
-          return bgPlatformState.withAppDataLock(async () => {
-            const n = siteLoginPatch(patch);
-            let [i, a] = await Promise.all([
-                bgPlatformState.t.get(bgPlatformState.r.sites, []),
-                bgPlatformState.t.get(bgPlatformState.r.proxies, []),
-              ]),
-              o = bgSitesState.j.find((t) => t.id === e),
-              s = i.find((t) => t.id === e) ?? o;
-            `proxyId` in n &&
-              n.proxyId !== s?.proxyId &&
-              bgProxiesState.vo(n.proxyId, bgProxiesState.go(a));
-            let c = !1,
-              l = i.map((t) => {
-                if (t.id !== e) return t;
-                c = !0;
-                let r = { ...t, ...n, ...(o ? { builtin: !0 } : {}) };
-                return (bgCheckinState.Dt(r), r);
-              });
-            if (!c && o) {
-              let e = { ...o, ...n, builtin: !0 };
-              (bgCheckinState.Dt(e), l.push(e));
-            }
-            await bgPlatformState.t.set(bgPlatformState.r.sites, l);
-          });
+        preset: {
+          selectors: {
+            username: `#username`,
+            password: `#password`,
+            submit: `button[type="submit"]`,
+          },
+          loginMethod: `auto`,
+          closeModalSelectors: siteCheckinRules.getPageSelectors().closeModal,
+          successIndicator: `a[href="/console/token"], a[href="/console/topup"]`,
+          adapter: {
+            siteType: bgSitesState.u.NEW_API,
+            family: bgSitesState.d.NEW_API,
+            quotaPerUnit: 5e5,
+          },
         },
+      },
+    ];
+    bgSitesState.j = [];
+    bgSitesState.le = new Set([`leilei-daily`]);
+  },
+  initializeSiteDefaults() {
+    bgSitesState.zt = 6e3;
+    bgSitesState.Bt = {
+      siteType: bgSitesState.u.UNKNOWN,
+      evidence: `未能识别站点系统，请手动确认选择器`,
+    };
+  },
+  initializeSiteAdapters() {
+    bgSitesState.rr = {
+      'New-API-User': bgSitesState.u.NEW_API,
+      'Veloera-User': bgSitesState.u.VELOERA,
+      'X-Api-User': bgSitesState.u.V_API,
+      'voapi-user': bgSitesState.u.VO_API,
+      'User-id': bgSitesState.u.SUPER_API,
+      'Rix-Api-User': bgSitesState.u.RIX_API,
+      'neo-api-user': bgSitesState.u.NEO_API,
+    };
+    bgSitesState.ir = Object.keys(bgSitesState.rr);
+    bgSitesState.ar = bgSitesState.ir;
+    bgSitesState.sr = {
+      [bgSitesState.d.NEW_API]: { checkinPath: `/console/personal` },
+      [bgSitesState.d.SUB2API]: { checkinPath: `/check-in` },
+      [bgSitesState.d.VO_API_V2]: {},
+      [bgSitesState.d.UNSUPPORTED]: {},
+    };
+    bgSitesState.cr = new Set([
+      bgSitesState.u.NEW_API,
+      bgSitesState.u.ONE_API,
+      bgSitesState.u.VELOERA,
+      bgSitesState.u.ONE_HUB,
+      bgSitesState.u.DONE_HUB,
+      bgSitesState.u.V_API,
+      bgSitesState.u.VO_API,
+      bgSitesState.u.SUPER_API,
+      bgSitesState.u.RIX_API,
+      bgSitesState.u.NEO_API,
+      bgSitesState.u.ANYROUTER,
+    ]);
+  },
+  initializeSiteMigrations() {
+    bgSitesState.va = `builtin-chatai-codex`;
+    bgSitesState.ja = `www.hvoy.ai`;
+    bgSitesState.La = `fapi.leileihog.top`;
+    bgSitesState.Ga = new Set(
+      (bgSitesState.E.fingerprints.hostnames ?? []).map((e) => e.toLowerCase()),
+    );
+    bgSitesState.io = `button.refresh-btn, button.invite-entry-button, button.el-button--primary.el-button--large`;
+    bgSitesState.ao = `button.refresh-btn, button.invite-entry-button`;
+  },
+};
+
+export function configureSiteServiceDependencies({ accounts, checkinRules, proxies }) {
+  siteAccounts = accounts;
+  siteCheckinRules = checkinRules;
+  siteProxies = proxies;
+}
+
+export function initializeSiteStore({ loadSiteData, removeSites }) {
+  Object.assign(bgSitesState.store, {
+    loadSiteData,
+    removeSites,
+    async moveSite(e, n, i) {
+      return bgPlatformState.withAppDataLock(async () => {
+        let a = await bgPlatformState.t.get(bgPlatformState.r.sites, []),
+          o = bgSitesState.j.filter((e) => !a.some((t) => t.id === e.id)),
+          s = [...a, ...o],
+          c;
+        if (i?.length) {
+          let e = new Map();
+          for (let [t, n] of i.entries()) e.has(n) || e.set(n, t);
+          c = s
+            .map((t, n) => ({ site: t, key: e.get(t.id) ?? i.length + n }))
+            .sort((e, t) => e.key - t.key)
+            .map(({ site: e }) => e);
+        } else {
+          c = s
+            .map((e, t) => ({ ...e, sortOrder: e.sortOrder ?? t }))
+            .sort((e, t) => e.sortOrder - t.sortOrder || e.name.localeCompare(t.name));
+          let t = c.findIndex((t) => t.id === e),
+            r = n === `up` ? t - 1 : t + 1;
+          if (t < 0 || r < 0 || r >= c.length) return;
+          [c[t], c[r]] = [c[r], c[t]];
+        }
+        await bgPlatformState.t.set(
+          bgPlatformState.r.sites,
+          c.map((e, t) => ({ ...e, sortOrder: t })),
+        );
       });
-      break;
-    }
-  }
+    },
+    addSite(input) {
+      return bgPlatformState.withAppDataLock(async () => {
+        const site = newSiteWithDefaults(input, bgSitesState.routerTemplates);
+        siteCheckinRules.assertSiteConfig(site);
+        let [n, i] = await Promise.all([
+          bgPlatformState.t.get(bgPlatformState.r.sites, []),
+          bgPlatformState.t.get(bgPlatformState.r.proxies, []),
+        ]);
+        (siteProxies.assertAssignableProxy(site.proxyId, siteProxies.assignableProxyIds(i)),
+          await bgPlatformState.t.set(
+            bgPlatformState.r.sites,
+            n.concat({ ...site, id: bgPlatformState.createPrefixedId(`site`) }),
+          ));
+      });
+    },
+    addSites(inputs, n, i = !1) {
+      return bgPlatformState.withAppDataLock(async () => {
+        const sites = inputs.map((input) =>
+          newSiteWithDefaults(input, bgSitesState.routerTemplates),
+        );
+        sites.forEach(siteCheckinRules.assertSiteConfig);
+        let [a, o] = await Promise.all([
+            bgPlatformState.t.get(bgPlatformState.r.sites, []),
+            bgPlatformState.t.get(bgPlatformState.r.proxies, []),
+          ]),
+          s = siteProxies.assignableProxyIds(o),
+          c = importLoginUrls(n, a);
+        let l = [];
+        for (let t of sites) {
+          let e = t.loginUrl.trim();
+          !e ||
+            (!i && c.has(e)) ||
+            (t.proxyId && !s.has(t.proxyId)) ||
+            (c.add(e), l.push({ ...t, id: bgPlatformState.createPrefixedId(`site`) }));
+        }
+        return (
+          l.length && (await bgPlatformState.t.set(bgPlatformState.r.sites, a.concat(l))),
+          l.length
+        );
+      });
+    },
+    updateSite(siteId, patch) {
+      return bgPlatformState.withAppDataLock(async () => {
+        const normalizedPatch = siteLoginPatch(patch);
+        const [savedSites, proxies] = await Promise.all([
+          bgPlatformState.t.get(bgPlatformState.r.sites, []),
+          bgPlatformState.t.get(bgPlatformState.r.proxies, []),
+        ]);
+        const builtinSite = bgSitesState.j.find((site) => site.id === siteId);
+        const currentSite = savedSites.find((site) => site.id === siteId) ?? builtinSite;
+        if (`proxyId` in normalizedPatch && normalizedPatch.proxyId !== currentSite?.proxyId)
+          siteProxies.assertAssignableProxy(
+            normalizedPatch.proxyId,
+            siteProxies.assignableProxyIds(proxies),
+          );
+        const replaceCheckin = `checkin` in normalizedPatch;
+        const applyPatch = (site) => {
+          let updatedSite = {
+            ...site,
+            ...normalizedPatch,
+            ...(builtinSite ? { builtin: true } : {}),
+            ...(replaceCheckin ? { checkinConfigured: true } : {}),
+          };
+          if (replaceCheckin) updatedSite = clearSiteAdapterCheckin(updatedSite);
+          siteCheckinRules.assertSiteConfig(updatedSite);
+          return updatedSite;
+        };
+        let updatedExisting = false;
+        const updatedSites = savedSites.map((site) => {
+          if (site.id !== siteId) return site;
+          updatedExisting = true;
+          return applyPatch(site);
+        });
+        if (!updatedExisting && builtinSite) updatedSites.push(applyPatch(builtinSite));
+        await bgPlatformState.t.set(bgPlatformState.r.sites, updatedSites);
+      });
+    },
+  });
+}
+
+async function normalizeStoredData(userSites, accounts) {
+  const migratedOwnership = await migrateSharedChatSites(userSites, accounts);
+  const migratedBuiltinSites = await migrateRetiredBuiltinSites(
+    migratedOwnership.userSites,
+    migratedOwnership.accounts,
+  );
+  const normalizedSites = normalizeSiteList(migratedBuiltinSites.userSites);
+  return {
+    userSites: normalizedSites,
+    accounts: migratedBuiltinSites.accounts,
+    sitesChanged: siteListsDiffer(migratedBuiltinSites.userSites, normalizedSites),
+  };
+}
+
+function reconcileRemovedBuiltinSites(removedSiteIds, accounts) {
+  const removedBuiltinSiteIds = filterRemovedBuiltinSites(removedSiteIds, accounts);
+  return {
+    removedBuiltinSiteIds,
+    removedSitesChanged: siteListsDiffer(removedSiteIds, removedBuiltinSiteIds),
+  };
 }
 
 export const siteService = Object.freeze({
+  normalizeStoredData,
+  reconcileRemovedBuiltinSites,
+  getBuiltinSites: () => bgSitesState.j,
+  getSiteTypes: () => bgSitesState.u,
+  getFamilies: () => bgSitesState.d,
+  sanitizeLoginEntry,
+  getAdapter: getAdapter,
+  hasWorkflow: hasWorkflow,
+  isLearnedLoginCheckin: isLearnedLoginCheckin,
+  hasLearnedCheckin: hasLearnedCheckin,
+  hasBuiltinWorkflowStep: hasBuiltinWorkflowStep,
+  identityHeaders: identityHeaders,
+  normalizeConfig: normalizeConfig,
+  getCheckinPath: getCheckinPath,
+  isNameOnlyProxy: isNameOnlyProxy,
+  getIdentityHeaderNames: () => bgSitesState.ar,
+  getTokenBootstrap: getTokenBootstrap,
   list: async () => {
-    const { userSites, removedBuiltinSiteIds } = await bgEntryState.store.load();
+    const { userSites, removedBuiltinSiteIds } = await bgSitesState.store.loadSiteData();
     const removed = new Set(removedBuiltinSiteIds);
     const ids = new Set([
       ...userSites.map((site) => site.id),
       ...bgSitesState.j.filter((site) => !removed.has(site.id)).map((site) => site.id),
     ]);
-    return [...ids].map((id) => Y(id, userSites)).filter(Boolean);
+    return [...ids].map((id) => getConfig(id, userSites)).filter(Boolean);
   },
-  getConfig: (...args) => Y(...args),
+  getConfig: (...args) => getConfig(...args),
   add: (...args) => bgSitesState.store.addSite(...args),
   addMany: (...args) => bgSitesState.store.addSites(...args),
   update: (...args) => bgSitesState.store.updateSite(...args),
   reorder: (...args) => bgSitesState.store.moveSite(...args),
-  remove: (siteId) =>
-    bgEntryState.nh({
-      action: 'delete-entities',
-      siteIds: [siteId],
-      accountIds: [],
-    }),
-  removeMany: (siteIds) =>
-    bgEntryState.nh({
-      action: 'delete-entities',
-      siteIds: [...siteIds],
-      accountIds: [],
-    }),
+  remove: (siteId) => bgSitesState.store.removeSites([siteId]),
+  removeMany: (siteIds) => bgSitesState.store.removeSites([...siteIds]),
   handleMessage: handleSitesMessage,
   handleMutation: handleSitesMutation,
 });

@@ -5,12 +5,13 @@ const { before, after, test } = require('node:test');
 
 let identity;
 let IdentitySourceLearner;
+let identitySourceSummary;
 const originalStyle = global.getComputedStyle;
 before(async () => {
   identity = await import(
     pathToFileURL(path.resolve(__dirname, '../src/shared/account-identity.js'))
   );
-  ({ IdentitySourceLearner } = await import(
+  ({ IdentitySourceLearner, identitySourceSummary } = await import(
     pathToFileURL(path.resolve(__dirname, '../src/modules/learning/identity-learning.js'))
   ));
   global.getComputedStyle = (node) => ({
@@ -149,6 +150,8 @@ function learnerFixture(options = {}) {
     document: page.document,
     location: page.location,
     window: {},
+    readLoginState: () => ({ status: 'authenticated' }),
+    readSessionStatus: async () => ({ sessionRejected: false }),
     wait: async () => {},
     send: async (observation) => {
       sent.push(structuredClone(observation));
@@ -434,12 +437,12 @@ test('identity learning: selecting a nickname cannot establish a unique login na
 test('identity learning: API source acquisition rereads the current session twice before reporting', async () => {
   let reads = 0;
   const fixture = learnerFixture({
+    site: { loginUrl: 'https://site.test/login', username: 'alice' },
     getProgress: () => ({ signedIn: true, loginAt: 1 }),
     requestIdentity: async (site, token, options) => {
       reads++;
       assert.equal(token, undefined);
       assert.equal(options.serverOnly, true);
-      assert.equal(options.discover, true);
       return {
         userId: 'current-member',
         username: 'alice',
@@ -457,6 +460,69 @@ test('identity learning: API source acquisition rereads the current session twic
   assert.equal(fixture.sent.length, 1);
   assert.equal(fixture.sent[0].stable, true);
   assert.equal(fixture.sent[0].identitySource.responseFields.userId, 'result.user.uid');
+  assert.equal(fixture.learner.source.endpoint, '/backend/whoami');
+  fixture.body.innerText = '个人资料';
+  await fixture.learner.testRecognition();
+  assert.match(fixture.learner.status, /测试通过：从站点接口读到 用户 ID「current-member」/);
+  assert.match(fixture.learner.status, /登录名「alice」/);
+  assert.equal(reads, 4);
+  assert.equal(fixture.sent.length, 2);
+  assert.equal(fixture.sent[0].profilePageTested, undefined);
+  assert.equal(fixture.sent[1].profilePageTested, true);
+  assert.equal(fixture.sent[1].path, '/member/preferences');
+});
+
+test('identity learning: a tested profile saves both matching API and visible field locations', async () => {
+  const fixture = learnerFixture({
+    requestIdentity: async () => ({
+      source: 'api',
+      userId: '194516',
+      identitySource: { endpoint: '/api/current', responseFields: { userId: 'user.id' } },
+    }),
+  });
+  fixture.main.innerText = 'CURRENT USER\nID: 194516';
+  fixture.learner.active = true;
+  await fixture.learner.testRecognition();
+  const [tested] = fixture.sent;
+  assert.equal(tested.identity.source, 'api');
+  assert.equal(tested.identitySource.endpoint, '/api/current');
+  assert.equal(tested.identitySource.pageFields.userId, 'span[data-testid="current-user-id"]');
+  assert.equal(tested.identitySource.pagePath, fixture.location.pathname);
+});
+
+test('identity learning: the profile supplies a missing ID without adopting an unrelated API name', async () => {
+  for (const response of [null, { source: 'api', username: 'member' }]) {
+    const fixture = learnerFixture({
+      site: {
+        loginUrl: 'https://site.test/login',
+        username: 'alice@example.test',
+        accountIdentityUserId: '194516',
+        identitySource: { endpoint: '/api/current' },
+      },
+      requestIdentity: async () => response,
+    });
+    fixture.learner.active = true;
+    await fixture.learner.testRecognition();
+    assert.equal(fixture.sent.length, 1);
+    assert.equal(fixture.sent[0].identity.source, 'visible');
+    assert.equal(fixture.sent[0].identity.userId, '194516');
+    assert.equal(fixture.sent[0].identity.username, undefined);
+    assert.match(fixture.learner.status, /接口未提供完整身份.*个人资料页/);
+  }
+});
+
+test('identity learning: a rejected or conflicting API never authorizes a visible profile', async () => {
+  for (const response of [{ sessionRejected: true }, { userId: 'other' }]) {
+    const fixture = learnerFixture({
+      site: { loginUrl: 'https://site.test/login', identitySource: { endpoint: '/api/current' } },
+      requestIdentity: async () => ({ source: 'api', ...response }),
+    });
+    fixture.learner.active = true;
+    await fixture.learner.testRecognition();
+    assert.match(fixture.learner.status, /测试失败.*拒绝|测试失败.*不同/);
+    assert.equal(fixture.learner.readVisible(), null);
+    assert.deepEqual(fixture.sent, []);
+  }
 });
 
 test('identity learning: changing API identity or source across samples cannot be reported', async () => {
@@ -504,16 +570,1045 @@ test('identity learning: navigation during an API read discards its source and a
   assert.equal(fixture.sent.length, 0);
 });
 
-test('identity learning: API probes wait for a demonstrated login and report no previous session', async () => {
+test('identity learning: API probes use the shared identity reader without a recorded login event', async () => {
   let reads = 0;
   const fixture = learnerFixture({
     requestIdentity: async () => {
       reads++;
-      return null;
+      return {
+        userId: 'current-member',
+        username: 'study104',
+        source: 'api',
+        identitySource: {
+          endpoint: '/api/user/self',
+          responseFields: { userId: 'data.id', username: 'data.username' },
+        },
+      };
     },
   });
   fixture.learner.active = true;
   await fixture.learner.probe();
+  assert.equal(reads, 2);
+  assert.equal(fixture.sent.length, 1);
+  assert.match(fixture.learner.status, /已识别 用户 ID「current-member」/);
+  assert.match(fixture.learner.status, /登录名「study104」/);
+});
+
+test('identity learning: missing API fields opens the account profile page for the current account', async () => {
+  const page = pageFixture();
+  page.location.pathname = '/member/home';
+  page.location.href = 'https://site.test/member/home';
+  const navigations = [];
+  const learner = new IdentitySourceLearner({
+    site: {
+      id: 'site-a',
+      loginUrl: 'https://site.test/login',
+      identitySource: { pagePath: '/member/profile' },
+    },
+    document: page.document,
+    location: page.location,
+    window: {},
+    readLoginState: () => ({ status: 'authenticated' }),
+    navigate: (url, field) => navigations.push({ url, field }),
+    getProgress: () => ({ signedIn: true, loginAt: 1 }),
+    requestIdentity: async () => null,
+    send: async () => ({ ok: true }),
+  });
+  learner.active = true;
+  await learner.probe();
+  assert.deepEqual(navigations, [{ url: 'https://site.test/member/profile', field: null }]);
+  assert.match(learner.status, /正在进入对应账号的个人资料页/);
+});
+
+test('identity learning: a field choice on another page opens the profile page and carries the choice', () => {
+  const page = pageFixture();
+  page.location.pathname = '/member/home';
+  page.location.href = 'https://site.test/member/home';
+  const navigations = [];
+  const learner = new IdentitySourceLearner({
+    site: {
+      id: 'site-a',
+      loginUrl: 'https://site.test/login',
+      identitySource: { pagePath: '/member/profile' },
+    },
+    document: page.document,
+    location: page.location,
+    window: {},
+    readLoginState: () => ({ status: 'authenticated' }),
+    navigate: (url, field) => navigations.push({ url, field }),
+    requestIdentity: async () => null,
+    send: async () => ({ ok: true }),
+  });
+  learner.active = true;
+  learner.pick('userId');
+  assert.equal(learner.picking, null);
+  assert.deepEqual(navigations, [{ url: 'https://site.test/member/profile', field: 'userId' }]);
+  assert.match(learner.status, /正在进入对应账号的个人资料页/);
+});
+
+test('identity learning: the profile page stores the selected field with that page path', (t) => {
+  const page = pageFixture();
+  page.location.pathname = '/member/profile';
+  page.location.href = 'https://site.test/member/profile';
+  const learner = new IdentitySourceLearner({
+    site: {
+      id: 'site-a',
+      loginUrl: 'https://site.test/login',
+      identitySource: { pagePath: '/member/profile' },
+    },
+    document: page.document,
+    location: page.location,
+    window: {},
+    readLoginState: () => ({ status: 'authenticated' }),
+    readSessionStatus: async () => ({ sessionRejected: false }),
+    navigate: () => assert.fail('must not navigate away from the profile page'),
+    requestIdentity: async () => null,
+    send: async () => ({ ok: true }),
+  });
+  learner.start();
+  t.after(() => learner.stop());
+  learner.pick('userId');
+  assert.equal(learner.picking, 'userId');
+  page.emit('click');
+  assert.equal(learner.picking, null);
+  assert.equal(learner.source.pagePath, '/member/profile');
+  assert.deepEqual([...learner.selectedFields], ['userId']);
+  assert.deepEqual(learner.readVisible().selectedFields, ['userId']);
+});
+
+test('identity learning: a saved page identity keeps the trigger from replacing its status', async () => {
+  const page = pageFixture();
+  page.location.pathname = '/member/profile';
+  page.location.href = 'https://site.test/member/profile';
+  const navigations = [];
+  const learner = new IdentitySourceLearner({
+    site: {
+      id: 'site-a',
+      loginUrl: 'https://site.test/login',
+      identitySource: { pagePath: '/member/profile' },
+    },
+    document: page.document,
+    location: page.location,
+    window: {},
+    readLoginState: () => ({ status: 'authenticated' }),
+    navigate: (url, field) => navigations.push({ url, field }),
+    getProgress: () => ({ signedIn: true, loginAt: 1 }),
+    requestIdentity: async () => null,
+    send: async () => ({ ok: true }),
+  });
+  learner.active = true;
+  await learner.report({
+    path: '/member/profile',
+    identity: { userId: '194516', source: 'visible' },
+    identitySource: {
+      pagePath: '/member/profile',
+      pageFields: { userId: 'span[data-testid="current-user-id"]' },
+    },
+  });
+  await learner.probe();
+  assert.deepEqual(navigations, []);
+  assert.doesNotMatch(learner.status, /身份接口未返回可核对字段/);
+  assert.match(learner.status, /已识别 用户 ID「194516」/);
+  assert.match(learner.status, /读取位置：\/member\/profile → 用户 ID字段/);
+});
+
+test('identity learning: a visible password field does not block profile identity selection', (t) => {
+  const fixture = learnerFixture();
+  fixture.document.querySelectorAll = (selector) =>
+    selector === 'input[type="password"]' ? [fixture.element('input', { type: 'password' })] : [];
+  fixture.learner.start();
+  t.after(() => fixture.learner.stop());
+  fixture.learner.pick('userId');
+  assert.equal(fixture.learner.picking, 'userId');
+  assert.match(fixture.learner.status, /点击页面中自己的用户 ID/);
+});
+
+test('identity learning: Traditional Chinese profile navigation and visible labels map to the account page', () => {
+  const link = {
+    nodeType: 1,
+    tagName: 'A',
+    hidden: false,
+    innerText: '個人資料',
+    textContent: '個人資料',
+    parentElement: null,
+    getAttribute: (name) => (name === 'href' ? '/profile' : ''),
+    hasAttribute: () => false,
+    closest: () => null,
+  };
+  const document = {
+    querySelectorAll: (selector) => (selector === 'a[href]' ? [link] : []),
+  };
+  const location = {
+    origin: 'https://free.hiyo.top',
+    pathname: '/dashboard',
+    hash: '',
+    href: 'https://free.hiyo.top/dashboard',
+  };
+  assert.equal(
+    identity.resolveIdentityPage({ loginUrl: 'https://free.hiyo.top/login' }, document, location),
+    'https://free.hiyo.top/profile',
+  );
+  const profileDocument = {
+    body: { innerText: '個人設定\n用戶名 study104\n郵箱 330627052@qq.com' },
+    querySelectorAll: () => [],
+  };
+  const profile = identity.readVisibleAccountIdentity(profileDocument, {
+    ...location,
+    pathname: '/profile',
+    href: 'https://free.hiyo.top/profile',
+  });
+  assert.equal(profile.username, 'study104');
+  assert.equal(profile.email, '330627052@qq.com');
+});
+
+test('identity learning: the summary names every recognized field, value and read location', () => {
+  const summary = identitySourceSummary(
+    {
+      userId: '194516',
+      username: 'study104',
+      email: '330627052@qq.com',
+      source: 'visible',
+    },
+    {
+      pagePath: '/profile',
+      pageFields: { userId: '#user-id', username: '#user-name' },
+    },
+  );
+  assert.match(summary, /用户 ID「194516」/);
+  assert.match(summary, /登录名「study104」/);
+  assert.match(summary, /邮箱「330627052@qq\.com」/);
+  assert.match(summary, /读取位置：\/profile → 用户 ID、登录名字段/);
+});
+
+test('identity learning: action labels such as 更新资料 are not treated as the login name', () => {
+  const location = {
+    origin: 'https://site.test',
+    pathname: '/profile',
+    hash: '',
+    href: 'https://site.test/profile',
+  };
+  const actionOnly = identity.readVisibleAccountIdentity(
+    {
+      body: { innerText: '個人資料\n更新资料' },
+      querySelectorAll: () => [],
+    },
+    location,
+  );
+  assert.notEqual(actionOnly?.username, '更新资料');
+  const profile = identity.readVisibleAccountIdentity(
+    {
+      body: { innerText: '個人資料\n用戶名 study104\n更新资料' },
+      querySelectorAll: () => [],
+    },
+    location,
+  );
+  assert.equal(profile.username, 'study104');
+});
+
+test('identity learning: a selected field can be retested and cleared on the profile page', async (t) => {
+  const page = pageFixture();
+  page.location.pathname = '/member/profile';
+  page.location.href = 'https://site.test/member/profile';
+  let cleared = 0;
+  const learner = new IdentitySourceLearner({
+    site: {
+      id: 'site-a',
+      loginUrl: 'https://site.test/login',
+      identitySource: { pagePath: '/member/profile' },
+    },
+    document: page.document,
+    location: page.location,
+    window: {},
+    readLoginState: () => ({ status: 'authenticated' }),
+    readSessionStatus: async () => ({ sessionRejected: false }),
+    clearIdentity: async () => {
+      cleared += 1;
+      return { ok: true };
+    },
+    requestIdentity: async () => null,
+    send: async () => ({ ok: true }),
+  });
+  learner.start();
+  t.after(() => learner.stop());
+  learner.pick('userId');
+  page.emit('click');
+  await new Promise(setImmediate);
+  assert.match(learner.status, /测试通过：从个人资料页读到 用户 ID「194516」/);
+  assert.match(learner.status, /下次执行仍按此位置读取/);
+  learner.source.pageFields.userId = 'span[data-testid="missing-field"]';
+  await learner.testRecognition();
+  assert.match(learner.status, /测试失败：用户 ID未读到/);
+  learner.clearRecognition();
+  assert.equal(cleared, 1);
+  assert.equal(learner.source.pageFields, undefined);
+  assert.match(learner.status, /已清除当前页面的身份识别结果/);
+  assert.equal(learner.readVisible(), null);
+  await learner.probe(true);
+  assert.match(learner.status, /已清除当前页面的身份识别结果/);
+  learner.pick('userId');
+  page.emit('click');
+  assert.equal(learner.readVisible().userId, '194516');
+});
+
+test('identity learning: restoring the same session identity needs no recorded login action', async (t) => {
+  const statuses = [];
+  const fixture = learnerFixture({
+    learnedIdentity: {
+      identity: { userId: '194516', username: 'study104', source: 'visible' },
+      sourceDescriptor: {
+        pagePath: '/member/preferences',
+        pageFields: { userId: 'span[data-testid="current-user-id"]' },
+        pageFieldRules: { userId: { kind: 'text', prefix: 'ID: ' } },
+      },
+    },
+    requestIdentity: async () => null,
+    onStatus: (text, picking, recognized) => statuses.push({ text, picking, recognized }),
+  });
+  fixture.learner.start();
+  t.after(() => fixture.learner.stop());
+  await fixture.learner.probe();
+  assert.match(fixture.learner.status, /登录名「study104」/);
+  assert.doesNotMatch(fixture.learner.status, /接口未返回/);
+  assert.equal(fixture.learner.source.pageFields.userId, 'span[data-testid="current-user-id"]');
+  fixture.learner.pick('userId');
+  assert.match(statuses.at(-1).text, /点击页面中自己的用户 ID/);
+  assert.match(statuses.at(-1).recognized, /登录名「study104」/);
+  await fixture.learner.testRecognition();
+  assert.match(fixture.learner.status, /测试通过/);
+  assert.match(statuses.at(-1).recognized, /用户 ID「194516」/);
+  fixture.learner.clearRecognition();
+  assert.equal(fixture.learner.hasConfirmedIdentity(), false);
+  assert.equal(statuses.at(-1).recognized, '');
+});
+
+test('identity learning: a new login does not restore the previous login identity', () => {
+  const fixture = learnerFixture({
+    getProgress: () => ({ loginAt: 2000 }),
+    learnedIdentity: {
+      loginAt: 1000,
+      identity: { userId: 'old-member', source: 'visible' },
+      sourceDescriptor: { pagePath: '/profile', pageFields: { userId: '#profile-id' } },
+    },
+  });
+  assert.equal(fixture.learner.hasConfirmedIdentity(), false);
+  assert.equal(fixture.learner.identity, null);
+  assert.equal(fixture.learner.source.pageFields, undefined);
+});
+
+test('identity learning: login routes do not trigger automatic profile navigation', async () => {
+  let reads = 0;
+  const fixture = learnerFixture({
+    readLoginState: () => ({ status: 'pending', reason: 'login_form_visible' }),
+    requestIdentity: async () => {
+      reads += 1;
+      return null;
+    },
+    navigate: () => assert.fail('must not navigate away from the login route'),
+  });
+  fixture.location.pathname = '/login';
+  fixture.learner.active = true;
+  await fixture.learner.probe();
   assert.equal(reads, 0);
+});
+
+for (const path of ['/', '/account', '/member', '/sign-in']) {
+  for (const [status, reason] of [
+    ['pending', 'login_form_visible'],
+    ['pending', 'login_entry_visible'],
+    ['pending', 'oauth_pending'],
+    ['failed', 'login_rejected'],
+    ['blocked', 'second_factor_pending'],
+    ['blocked', 'challenge_pending'],
+  ]) {
+    test(`identity learning: ${reason} on ${path} waits for login before reading or navigating`, async () => {
+      let reads = 0;
+      const navigations = [];
+      const fixture = learnerFixture({
+        site: {
+          id: 'site-a',
+          loginUrl: `https://site.test${path}`,
+          identitySource: { pagePath: '/member/profile' },
+        },
+        readLoginState: () => ({ status, reason }),
+        requestIdentity: async () => {
+          reads += 1;
+          return null;
+        },
+        navigate: (url) => navigations.push(url),
+      });
+      fixture.location.pathname = path;
+      fixture.location.href = `https://site.test${path}`;
+      fixture.learner.active = true;
+      await fixture.learner.probe();
+      fixture.learner.pick('userId');
+      assert.equal(reads, 0);
+      assert.deepEqual(navigations, []);
+      assert.equal(fixture.learner.readVisible(), null);
+      assert.equal(fixture.learner.picking, null);
+      assert.match(fixture.learner.status, /先完成登录/);
+      assert.deepEqual(fixture.sent, []);
+    });
+  }
+}
+
+test('identity learning: an unknown login state cannot open the profile after an empty response', async () => {
+  const navigations = [];
+  const fixture = learnerFixture({
+    site: {
+      id: 'site-a',
+      loginUrl: 'https://site.test/',
+      identitySource: { pagePath: '/member/profile' },
+    },
+    readLoginState: () => ({ status: 'pending', reason: 'success_evidence_missing' }),
+    requestIdentity: async () => null,
+    navigate: (url) => navigations.push(url),
+  });
+  fixture.location.pathname = '/';
+  fixture.location.href = 'https://site.test/';
+  fixture.learner.active = true;
+  await fixture.learner.probe();
+  assert.deepEqual(navigations, []);
+  assert.match(fixture.learner.status, /尚未确认登录成功/);
+});
+
+test('identity learning: two matching current-user readings can confirm an otherwise unknown page', async () => {
+  let reads = 0;
+  const fixture = learnerFixture({
+    readLoginState: () => ({ status: 'pending', reason: 'account_shell_unverified' }),
+    requestIdentity: async () => {
+      reads += 1;
+      return {
+        source: 'api',
+        userId: 'current-member',
+        identitySource: { endpoint: '/api/user/self', responseFields: { userId: 'data.id' } },
+      };
+    },
+  });
+  fixture.learner.active = true;
+  await fixture.learner.probe();
+  assert.equal(reads, 2);
+  assert.equal(fixture.sent.length, 1);
+  assert.equal(fixture.sent[0].stable, true);
+  assert.equal(fixture.sent[0].identity.userId, 'current-member');
+});
+
+test('identity learning: login expiry during an identity response cannot open the profile', async () => {
+  let loginState = { status: 'authenticated', reason: 'logout_control' };
+  const navigations = [];
+  const fixture = learnerFixture({
+    site: {
+      id: 'site-a',
+      loginUrl: 'https://site.test/',
+      identitySource: { pagePath: '/member/profile' },
+    },
+    readLoginState: () => loginState,
+    requestIdentity: async () => {
+      loginState = { status: 'pending', reason: 'login_form_visible' };
+      return null;
+    },
+    navigate: (url) => navigations.push(url),
+  });
+  fixture.learner.active = true;
+  await fixture.learner.probe();
+  assert.deepEqual(navigations, []);
+  assert.deepEqual(fixture.sent, []);
+  assert.match(fixture.learner.status, /尚未确认登录成功/);
+});
+
+test('identity learning: a login form hides a restored identity before the first status update', (context) => {
+  const statuses = [];
+  const fixture = learnerFixture({
+    readLoginState: () => ({ status: 'pending', reason: 'login_form_visible' }),
+    learnedIdentity: {
+      identity: { userId: 'old-member', source: 'visible' },
+      sourceDescriptor: { pagePath: '/member/preferences', pageFields: { userId: '#user-id' } },
+    },
+    onStatus: (text, picking, recognized) => statuses.push({ text, recognized }),
+  });
+  fixture.learner.start();
+  context.after(() => fixture.learner.stop());
+  assert.doesNotMatch(JSON.stringify(statuses), /old-member|已识别/);
+  assert.match(statuses.at(-1).text, /先完成登录/);
+  assert.equal(fixture.learner.hasConfirmedIdentity(), false);
+});
+
+test('identity learning: the login button works if the session expires while picking', (context) => {
+  let state = { status: 'authenticated' };
+  const statuses = [];
+  const fixture = learnerFixture({
+    readLoginState: () => state,
+    learnedIdentity: {
+      identity: { userId: 'old-member', source: 'visible' },
+      sourceDescriptor: { pagePath: '/member/preferences', pageFields: { userId: '#user-id' } },
+    },
+    onStatus: (text, picking, recognized) => statuses.push({ text, picking, recognized }),
+  });
+  fixture.learner.start();
+  context.after(() => fixture.learner.stop());
+  fixture.learner.pick('userId');
+  assert.equal(fixture.learner.picking, 'userId');
+  state = { status: 'pending', reason: 'login_form_visible' };
+  const loginButton = fixture.element('button', { type: 'submit' }, '登录');
+  assert.equal(fixture.emit('pointerdown', loginButton).prevented, undefined);
+  assert.equal(fixture.emit('click', loginButton).stopped, undefined);
+  assert.equal(statuses.at(-1).picking, null);
+  assert.equal(statuses.at(-1).recognized, '');
+  assert.match(statuses.at(-1).text, /先完成登录/);
+  assert.equal(fixture.learner.hasConfirmedIdentity(), false);
+});
+
+test('identity learning: a new login on the same page invalidates the previous empty response', async () => {
+  let loginAt = 1000;
+  const navigations = [];
+  const fixture = learnerFixture({
+    site: {
+      loginUrl: 'https://site.test/',
+      identitySource: { pagePath: '/member/profile' },
+    },
+    getProgress: () => ({ loginAt }),
+    requestIdentity: async () => null,
+    navigate: (url) => navigations.push(url),
+  });
+  fixture.learner.active = true;
+  const pending = fixture.learner.probe();
+  loginAt = 2000;
+  await pending;
+  assert.deepEqual(navigations, []);
+  assert.doesNotMatch(fixture.learner.status, /正在进入/);
+  await fixture.learner.probe();
+  assert.deepEqual(navigations, ['https://site.test/member/profile']);
+});
+
+test('identity learning: a second login on the same page clears the old displayed identity', async () => {
+  let loginAt = 1000;
+  const statuses = [];
+  const fixture = learnerFixture({
+    getProgress: () => ({ loginAt }),
+    onStatus: (text, picking, recognized) => statuses.push({ text, recognized }),
+  });
+  fixture.learner.active = true;
+  await fixture.learner.reportVisible({
+    path: '/member/preferences',
+    identity: { userId: 'old-member', source: 'visible' },
+    identitySource: { pagePath: '/member/preferences', pageFields: { userId: '#user-id' } },
+  });
+  assert.match(statuses.at(-1).recognized, /old-member/);
+  loginAt = 2000;
+  fixture.learner.readVisible();
+  assert.equal(statuses.at(-1).recognized, '');
+  assert.equal(fixture.learner.hasConfirmedIdentity(), false);
+});
+
+test('identity learning: a challenge between samples ends the read even if the page resumes', async () => {
+  let state = { status: 'authenticated' };
+  let reads = 0;
+  const fixture = learnerFixture({
+    readLoginState: () => state,
+    requestIdentity: async () => ({
+      source: 'api',
+      userId: ++reads === 1 ? 'previous-member' : 'current-member',
+      identitySource: { endpoint: '/api/user/self', responseFields: { userId: 'data.id' } },
+    }),
+    wait: async () => {
+      if (reads > 1) return;
+      state = { status: 'blocked', reason: 'challenge_pending' };
+      assert.equal(fixture.learner.readVisible(), null);
+      state = { status: 'authenticated' };
+    },
+  });
+  fixture.learner.active = true;
+  await fixture.learner.probe();
+  assert.equal(reads, 1);
+  assert.deepEqual(fixture.sent, []);
+  await fixture.learner.probe();
+  assert.equal(reads, 3);
+  assert.equal(fixture.sent.length, 1);
+  assert.equal(fixture.sent[0].identity.userId, 'current-member');
+  assert.equal(fixture.sent[0].stable, true);
+});
+
+test('identity learning: a blocked login discards the result of a manual retest', async () => {
+  let state = { status: 'authenticated' };
+  const fixture = learnerFixture({
+    site: {
+      loginUrl: 'https://site.test/',
+      identitySource: { endpoint: '/api/user/self' },
+    },
+    readLoginState: () => state,
+    requestIdentity: async () => {
+      state = { status: 'blocked', reason: 'second_factor_pending' };
+      return { source: 'api', userId: 'old-member' };
+    },
+  });
+  fixture.learner.active = true;
+  await fixture.learner.testRecognition();
+  assert.equal(fixture.learner.identity, null);
+  assert.match(fixture.learner.status, /先完成登录/);
+  assert.doesNotMatch(fixture.learner.status, /测试通过|old-member/);
+});
+
+test('identity learning: returning to login while saving cannot restore the old account label', async () => {
+  let state = { status: 'authenticated' };
+  const fixture = learnerFixture({
+    readLoginState: () => state,
+    send: async () => {
+      state = { status: 'failed', reason: 'login_rejected' };
+      return { ok: true };
+    },
+  });
+  fixture.learner.active = true;
+  const result = await fixture.learner.reportVisible({
+    path: '/member/preferences',
+    identity: { userId: 'old-member', source: 'visible' },
+    identitySource: { pagePath: '/member/preferences', pageFields: { userId: '#user-id' } },
+  });
+  assert.equal(result.ignored, true);
+  assert.equal(fixture.learner.identity, null);
+  assert.match(fixture.learner.status, /先完成登录/);
+});
+
+test('identity learning: retesting a saved profile reads its current user card without API discovery', async () => {
+  const fixture = learnerFixture({
+    site: {
+      loginUrl: 'https://site.test/login',
+      accountIdentityUserId: '194516',
+      identitySource: { pagePath: '/member/preferences' },
+    },
+    requestIdentity: () => assert.fail('The saved profile does not need an API request'),
+    readProfileScreenshot: () =>
+      assert.fail('The current user card already identifies the account'),
+  });
+  fixture.body.innerText = '个人设置';
+  fixture.main.innerText = 'CURRENT USER\nID: 194516';
+  fixture.learner.active = true;
+  await fixture.learner.testRecognition();
+  assert.equal(fixture.sent.length, 1);
+  const [observation] = fixture.sent;
+  assert.equal(observation.profilePageTested, true);
+  assert.equal(observation.identity.source, 'visible');
+  assert.equal(observation.identity.userId, '194516');
+  assert.equal(observation.identitySource.pagePath, '/member/preferences');
+  assert.equal(observation.identitySource.pageFields.userId, 'span[data-testid="current-user-id"]');
+});
+
+test('identity learning: a rejected login between profile samples invalidates the old account card', async () => {
+  let sessionRejected = false;
+  const fixture = learnerFixture({
+    site: {
+      loginUrl: 'https://site.test/login',
+      accountIdentityUserId: '194516',
+      identitySource: { pagePath: '/member/preferences' },
+    },
+    learnedIdentity: {
+      identity: { userId: '194516', source: 'visible' },
+      sourceDescriptor: { pagePath: '/member/preferences' },
+    },
+    requestIdentity: () => assert.fail('The saved profile does not need an API request'),
+    readSessionStatus: async () => ({ sessionRejected }),
+    readProfileScreenshot: () => assert.fail('A screenshot cannot override a rejected login'),
+    wait: async () => {
+      sessionRejected = true;
+    },
+  });
+  fixture.learner.active = true;
+  await fixture.learner.testRecognition();
+  assert.deepEqual(fixture.sent, []);
+  assert.equal(fixture.learner.identity, null);
+  assert.match(fixture.learner.status, /测试失败.*拒绝/);
+});
+
+test('identity learning: rejected login blocks automatic navigation and reporting of selected fields', async () => {
+  const fixture = learnerFixture({
+    site: {
+      loginUrl: 'https://site.test/login',
+      identitySource: { pagePath: '/member/profile' },
+    },
+    requestIdentity: async () => ({ source: 'api', sessionRejected: true }),
+    readSessionStatus: async () => ({ sessionRejected: true }),
+    navigate: () => assert.fail('The website has rejected the current login'),
+  });
+  fixture.learner.active = true;
+  await fixture.learner.probe();
+  const result = await fixture.learner.reportVisible({
+    identity: { userId: '194516', source: 'visible', selectedFields: ['userId'] },
+    path: fixture.location.pathname,
+  });
+  assert.equal(result.ignored, true);
+  assert.deepEqual(fixture.sent, []);
+  assert.match(fixture.learner.status, /拒绝|先完成登录/);
+});
+
+test('identity learning: login expiry during screenshot recognition prevents saving the old account', async () => {
+  let sessionRejected = false;
+  const fixture = learnerFixture({
+    site: {
+      loginUrl: 'https://site.test/login',
+      accountIdentityEmail: 'alice@example.test',
+      identitySource: { pagePath: '/member/preferences' },
+    },
+    readSessionStatus: async () => ({ sessionRejected }),
+    readProfileScreenshot: async () => {
+      sessionRejected = true;
+      return {
+        ok: true,
+        identity: { source: 'visible', email: 'alice@example.test', evidence: 'screenshot' },
+      };
+    },
+  });
+  fixture.learner.active = true;
+  await fixture.learner.testRecognition();
+  assert.deepEqual(fixture.sent, []);
+  assert.match(fixture.learner.status, /测试失败.*拒绝/);
+});
+
+for (const [change, currentText, screenshotFields] of [
+  ['a different page ID', '用户 ID: 770', {}],
+  ['a different page email', '邮箱: bob@example.test', {}],
+  ['a conflicting screenshot ID', '用户 ID: 194516', { userId: '771' }],
+]) {
+  test(`identity learning: ${change} during screenshot recognition prevents saving`, async () => {
+    const email = 'alice@example.test';
+    const fixture = learnerFixture({
+      site: {
+        loginUrl: 'https://site.test/login',
+        accountIdentityEmail: email,
+        identitySource: { pagePath: '/member/preferences' },
+      },
+      requestIdentity: () => assert.fail('A screenshot must not trigger a website request'),
+      readProfileScreenshot: async () => {
+        fixture.body.innerText = `个人资料\n${currentText}`;
+        return {
+          ok: true,
+          identity: { source: 'visible', evidence: 'screenshot', email, ...screenshotFields },
+        };
+      },
+    });
+    fixture.learner.active = true;
+    await fixture.learner.testRecognition();
+    assert.deepEqual(fixture.sent, []);
+    assert.equal(fixture.learner.identity, null);
+    assert.match(fixture.learner.status, /测试失败.*截图.*不一致/);
+  });
+}
+
+test('identity learning: a manual test uses visible fields and can replace a saved profile page', async () => {
+  const fixture = learnerFixture({
+    site: {
+      loginUrl: 'https://site.test/login',
+      identitySource: {
+        pagePath: '/member/preferences',
+        pageFields: { userId: 'span[data-testid="current-user-id"]' },
+        pageFieldRules: { userId: { kind: 'text', prefix: 'ID: ' } },
+      },
+    },
+  });
+  const hidden = fixture.element('span', { 'data-testid': 'current-user-id' }, 'ID: wrong-member');
+  hidden.hidden = true;
+  hidden.parentElement = fixture.main;
+  fixture.main.children.push(hidden);
+  fixture.learner.active = true;
+  await fixture.learner.testRecognition();
+  assert.match(fixture.learner.status, /测试通过.*用户 ID「194516」/);
+  fixture.node.innerText = fixture.node.textContent = 'ID: next-member';
+  await fixture.learner.testRecognition();
+  assert.match(fixture.learner.status, /测试通过.*用户 ID「next-member」/);
+  assert.equal(fixture.learner.identity.userId, 'next-member');
+  fixture.location.pathname = '/another-page';
+  fixture.body.innerText = '个人资料\n用户 ID: 9917';
+  fixture.main.children = [];
+  await fixture.learner.testRecognition();
+  assert.match(fixture.learner.status, /测试通过.*用户 ID「9917」.*\/another-page/);
+  assert.deepEqual(fixture.sent.at(-1).identitySource, { pagePath: '/another-page' });
+  assert.equal(fixture.sent.at(-1).profilePageTested, true);
+  assert.equal(fixture.learner.source.pageFields, undefined);
+  assert.equal(fixture.learner.source.pageFieldRules, undefined);
+  assert.equal(fixture.learner.profileDestination(), null);
+});
+
+test('identity learning: an API-only test saves the current hash route without the old page fields', async () => {
+  const navigations = [];
+  const reads = [];
+  const fixture = learnerFixture({
+    site: {
+      loginUrl: 'https://site.test/login',
+      identitySource: {
+        pagePath: '/old-profile',
+        pageFields: { userId: '#old-id' },
+        pageFieldRules: { userId: { kind: 'text', prefix: 'ID: ' } },
+      },
+    },
+    navigate: (url) => navigations.push(url),
+    requestIdentity: async (site, token, options) => {
+      reads.push({ source: site.identitySource, options });
+      return {
+        source: 'api',
+        userId: 'current-account',
+        identitySource: { endpoint: '/api/current-user', responseFields: { userId: 'user.id' } },
+      };
+    },
+  });
+  fixture.location.hash = '#/my-account';
+  fixture.body.innerText = '个人设置';
+  fixture.main.children = [];
+  fixture.learner.active = true;
+  await fixture.learner.testRecognition();
+  assert.equal(reads.length, 2);
+  assert.ok(
+    reads.every(
+      ({ source, options }) => options.discover && !source.pageFields && !source.pagePath,
+    ),
+  );
+  assert.equal(fixture.sent.length, 1);
+  const [observation] = fixture.sent;
+  assert.equal(observation.profilePageTested, true);
+  assert.equal(observation.stable, true);
+  assert.equal(observation.identity.userId, 'current-account');
+  assert.equal(observation.path, '/member/preferences#/my-account');
+  assert.deepEqual(observation.identitySource, {
+    endpoint: '/api/current-user',
+    responseFields: { userId: 'user.id' },
+    pagePath: observation.path,
+  });
+  assert.equal(fixture.learner.source.pagePath, observation.path);
+  assert.equal(fixture.learner.source.pageFields, undefined);
+  assert.deepEqual(navigations, []);
+  const restored = learnerFixture({
+    site: fixture.learner.site,
+    learnedIdentity: fixture.learner.learnedIdentity,
+  });
+  assert.equal(restored.learner.source.pagePath, observation.path);
+  assert.equal(restored.learner.source.pageFields, undefined);
+});
+
+test('identity learning: selecting a field previews the value without an explicit page test', async (context) => {
+  const fixture = learnerFixture();
+  fixture.learner.start();
+  context.after(() => fixture.learner.stop());
+  fixture.learner.pick('userId');
+  fixture.emit('click');
+  await new Promise(setImmediate);
+  assert.match(fixture.learner.status, /测试通过/);
+  assert.deepEqual(fixture.sent, []);
+  await fixture.learner.testRecognition();
+  assert.equal(fixture.sent.length, 1);
+  assert.equal(fixture.sent[0].profilePageTested, true);
+  assert.deepEqual(fixture.sent[0].selectedFields, ['userId']);
+  assert.equal(
+    fixture.sent[0].identitySource.pageFields.userId,
+    'span[data-testid="current-user-id"]',
+  );
+});
+
+test('identity learning: an empty automatic read cannot redirect an explicit page test', async () => {
+  let finishProbe;
+  const navigations = [];
+  const fixture = learnerFixture({
+    site: { loginUrl: 'https://site.test/login', identitySource: { pagePath: '/old-profile' } },
+    navigate: (url) => navigations.push(url),
+    requestIdentity: () => {
+      if (finishProbe) return null;
+      return new Promise((resolve) => {
+        finishProbe = resolve;
+      });
+    },
+  });
+  fixture.learner.active = true;
+  const probe = fixture.learner.probe();
+  const test = fixture.learner.testRecognition();
+  finishProbe(null);
+  await Promise.all([test, probe]);
+  assert.deepEqual(navigations, []);
+  assert.equal(fixture.sent.length, 1);
+  assert.equal(fixture.sent[0].profilePageTested, true);
+});
+
+test('identity learning: a manual test cannot save the login page or an empty page', async () => {
+  const fixture = learnerFixture({
+    readLoginState: () => ({ status: 'pending', reason: 'login_form_visible' }),
+  });
+  fixture.learner.active = true;
+  await fixture.learner.testRecognition();
+  assert.match(fixture.learner.status, /先完成登录/);
+  fixture.learner.readLoginState = () => ({ status: 'authenticated' });
+  fixture.body.innerText = '空白页';
+  fixture.main.children = [];
+  await fixture.learner.testRecognition();
+  assert.match(fixture.learner.status, /测试失败.*未读到登录账号/);
+  assert.deepEqual(fixture.sent, []);
+});
+
+test('identity learning: a tested profile can rely on two matching local screenshot readings', async () => {
+  const email = 'alice@example.test';
+  const guide = { hidden: false };
+  let screenshots = 0;
+  const fixture = learnerFixture({
+    site: {
+      username: email,
+      loginUrl: 'https://site.test/login',
+      accountIdentityEmail: email,
+    },
+    requestIdentity: async () => ({ source: 'api', username: 'member' }),
+    readProfileScreenshot: async () => {
+      screenshots++;
+      assert.equal(guide.hidden, true);
+      return { ok: true, identity: { source: 'visible', email, evidence: 'screenshot' } };
+    },
+  });
+  fixture.document.querySelector = (selector) =>
+    selector === '[data-checkin-learning-guide]' ? guide : null;
+  fixture.location.hash = '#/profile';
+  fixture.learner.active = true;
+  await fixture.learner.testRecognition();
+  assert.equal(screenshots, 2);
+  assert.equal(guide.hidden, false);
+  assert.equal(fixture.sent.length, 1);
+  assert.equal(fixture.sent[0].identity.email, email);
+  assert.equal(fixture.sent[0].identity.userId, undefined);
+  assert.deepEqual(fixture.sent[0].identitySource, { pagePath: '/member/preferences#/profile' });
+  assert.equal(fixture.sent[0].profilePageTested, true);
+  assert.match(fixture.learner.status, /测试通过.*截图/);
+});
+
+test('identity learning: an exact API email takes priority over an unrelated profile ID', async () => {
+  let reads = 0;
+  const email = 'alice@example.test';
+  const fixture = learnerFixture({
+    site: { username: email, loginUrl: 'https://site.test/login', accountIdentityEmail: email },
+    requestIdentity: async () => ({
+      source: 'api',
+      email,
+      ...(reads++ ? { username: 'alice' } : {}),
+      identitySource: { endpoint: '/me', responseFields: { email: 'user.email' } },
+    }),
+    readProfileScreenshot: () => assert.fail('The email already confirms the target'),
+  });
+  fixture.learner.active = true;
+  await fixture.learner.testRecognition();
+  assert.equal(reads, 2);
+  assert.equal(fixture.sent[0].identity.source, 'api');
+  assert.equal(fixture.sent[0].identity.email, email);
+  assert.equal(fixture.sent[0].identity.userId, undefined);
+});
+
+test('identity learning: one selected field is sufficient if a second field disappears', async () => {
+  const fixture = learnerFixture({
+    site: {
+      loginUrl: 'https://site.test/login',
+      username: 'alice',
+      accountIdentityUserId: '194516',
+      identitySource: {
+        pagePath: '/member/preferences',
+        pageFields: { userId: 'span[data-testid="current-user-id"]', email: '#missing' },
+        pageFieldRules: { userId: { kind: 'text', prefix: 'ID: ' } },
+      },
+    },
+    readProfileScreenshot: () => assert.fail('The visible ID already confirms the target'),
+  });
+  fixture.learner.active = true;
+  fixture.learner.selectedFields = new Set(['userId', 'email']);
+  await fixture.learner.testRecognition();
+  assert.deepEqual(fixture.sent[0].selectedFields, ['userId']);
+});
+
+test('identity learning: a different profile cannot be saved or replaced by a screenshot', async () => {
+  const fixture = learnerFixture({
+    site: {
+      loginUrl: 'https://site.test/login',
+      username: 'alice',
+      accountIdentityUserId: 'other',
+    },
+    readProfileScreenshot: () => assert.fail('A mismatch cannot be overridden'),
+  });
+  fixture.learner.active = true;
+  await fixture.learner.testRecognition();
+  assert.deepEqual(fixture.sent, []);
+  assert.match(fixture.learner.status, /测试失败.*194516.*other/);
+});
+
+test('identity learning: a new page or a different account between test samples prevents saving', async () => {
+  for (const change of ['page', 'account']) {
+    const fixture = learnerFixture({
+      wait: async () => {
+        if (change === 'page') fixture.location.hash = '#/checkin';
+        else fixture.body.innerText = '个人资料\n用户 ID: 9917';
+      },
+    });
+    fixture.learner.active = true;
+    await fixture.learner.testRecognition();
+    assert.deepEqual(fixture.sent, []);
+    assert.doesNotMatch(fixture.learner.status, /测试通过/);
+  }
+});
+
+test('identity learning: a rejected page test keeps the old profile address and the real reason', async () => {
+  const fixture = learnerFixture({
+    site: { loginUrl: 'https://site.test/login', identitySource: { pagePath: '/old-profile' } },
+    send: async () => ({ ok: true, ignored: true, reason: '账号与学习目标不符' }),
+  });
+  fixture.learner.active = true;
+  await fixture.learner.testRecognition();
+  assert.equal(fixture.learner.source.pagePath, '/old-profile');
+  assert.equal(fixture.learner.status, '账号与学习目标不符');
+});
+
+test('identity learning: finishing a lesson waits for the manual profile test to be saved', async () => {
+  const saving = Promise.withResolvers();
+  const saved = Promise.withResolvers();
+  const fixture = learnerFixture({
+    send: async (observation) => {
+      saving.resolve(observation);
+      return saved.promise;
+    },
+  });
+  fixture.learner.active = true;
+  const testing = fixture.learner.testRecognition();
+  const observation = await saving.promise;
+  let finished = false;
+  const finishing = fixture.learner.flush().then(() => {
+    finished = true;
+  });
+  await new Promise(setImmediate);
+  assert.equal(finished, false);
+  assert.doesNotMatch(fixture.learner.status, /测试通过/);
+  saved.resolve({ ok: true });
+  await Promise.all([testing, finishing]);
+  assert.equal(finished, true);
+  assert.equal(fixture.learner.source.pagePath, observation.path);
+  assert.match(fixture.learner.status, /测试通过/);
+});
+
+test('identity learning: clearing during an API probe keeps its late result from restoring identity', async () => {
+  let finishRead;
+  const fixture = learnerFixture({
+    requestIdentity: () =>
+      new Promise((resolve) => {
+        finishRead = resolve;
+      }),
+  });
+  fixture.learner.active = true;
+  const pending = fixture.learner.probe();
+  fixture.learner.clearRecognition();
+  finishRead(null);
+  await pending;
+  assert.equal(fixture.learner.identity, null);
+  assert.match(fixture.learner.status, /已清除当前页面的身份识别结果/);
   assert.equal(fixture.sent.length, 0);
+});
+
+test('identity learning: a pending API response with field values cannot pass retesting', async () => {
+  const fixture = learnerFixture({
+    site: {
+      loginUrl: 'https://site.test/login',
+      identitySource: { endpoint: '/api/user/self' },
+    },
+    requestIdentity: async () => ({
+      source: 'api',
+      userId: 'unconfirmed',
+      identityPending: '当前登录身份尚未确认',
+    }),
+  });
+  fixture.learner.active = true;
+  await fixture.learner.testRecognition();
+  assert.match(fixture.learner.status, /测试失败：当前登录身份尚未确认/);
+  assert.equal(fixture.learner.identity, null);
 });

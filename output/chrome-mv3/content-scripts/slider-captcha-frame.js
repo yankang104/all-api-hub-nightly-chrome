@@ -422,35 +422,12 @@
           run() {
             __contentState.x = 90;
           }
-        },
-        {
-          order: 8,
-          run() {
-            [
-              `button`,
-              `a`,
-              `[role="button"]`,
-              `[role="link"]`,
-              `[role="menuitem"]`,
-              `[role="menuitemcheckbox"]`,
-              `[role="menuitemradio"]`,
-              `[role="tab"]`,
-              `[role="option"]`,
-              `[role="checkbox"]`,
-              `[role="radio"]`,
-              `[role="switch"]`,
-              `[role="treeitem"]`,
-              `input[type="submit"]`,
-              `input[type="button"]`,
-              `label`
-            ].join(`, `);
-          }
         }
       ]
     };
   }
 
-  // src/modules/slider/content.js
+  // src/modules/slider/frame-content.js
   function createSliderFrameContent(__contentScope) {
     const __contentState = bindContentState(__contentScope, [
       "r",

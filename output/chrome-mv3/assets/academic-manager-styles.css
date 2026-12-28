@@ -355,6 +355,165 @@
   border-bottom-color: var(--academic-line);
 }
 
+.aah-academic-manager [data-site-workflow] {
+  container-type: inline-size;
+  background: var(--academic-soft);
+  border-color: var(--academic-line);
+  color: var(--academic-ink);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.aah-academic-manager [data-site-workflow] summary {
+  color: var(--academic-accent);
+  font-size: 12px;
+}
+
+[data-workflow-entries] {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  margin: 4px 0 10px;
+}
+
+[data-workflow-entries] button {
+  color: var(--academic-accent);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.aah-academic-manager [data-workflow-stages] [role='tablist'] {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 4px;
+  padding: 0;
+  background: transparent;
+}
+
+.aah-academic-manager [data-workflow-stage-tab] {
+  background: var(--academic-paper);
+  color: var(--academic-accent);
+  border-radius: 6px;
+  padding: 7px 9px;
+  font-size: 12px;
+}
+
+.aah-academic-manager [data-workflow-stage-tab] code {
+  font-size: 10px;
+}
+
+.aah-academic-manager [data-workflow-stage-tab][aria-selected='true'] {
+  color: var(--academic-on-accent);
+  background: var(--academic-accent);
+}
+
+.aah-academic-manager [data-workflow-stage-tab]:hover {
+  box-shadow: inset 0 0 0 1px var(--academic-accent);
+}
+
+.aah-academic-manager [data-workflow-pages] {
+  margin: 6px 0;
+  font-size: 11px;
+}
+
+.aah-academic-manager [data-workflow-pages] > div {
+  display: grid;
+  grid-template-columns: 6em minmax(0, 1fr);
+  padding: 2px 8px;
+}
+
+.aah-academic-manager [data-workflow-pages] dt {
+  color: var(--academic-accent);
+  font-weight: 600;
+}
+
+.aah-academic-manager [data-workflow-pages] dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.aah-academic-manager [data-workflow-stage-panel] {
+  padding: 12px;
+  background: var(--academic-paper);
+  overflow-wrap: anywhere;
+}
+
+.aah-academic-manager [data-workflow-branch-line],
+.aah-academic-manager [data-workflow-checkin-branch] {
+  border-color: var(--academic-accent);
+  padding-left: 10px;
+  margin-left: 0;
+}
+
+.aah-academic-manager [data-workflow-branch-line] > p,
+.aah-academic-manager [data-workflow-operation],
+.aah-academic-manager [data-workflow-exceptions] {
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.aah-academic-manager [data-workflow-branch-line] > p:first-child {
+  font-weight: 650;
+  color: var(--academic-ink);
+}
+
+.aah-academic-manager [data-workflow-operation-group] {
+  border: 0;
+  padding-left: 0;
+}
+
+.aah-academic-manager [data-workflow-operation] > span:first-child {
+  font-size: 10px;
+  color: var(--academic-accent);
+  background: var(--academic-soft);
+}
+
+.aah-academic-manager [data-workflow-layer-url] {
+  color: var(--academic-accent);
+  background: var(--academic-soft);
+  font-size: 11px;
+}
+
+.aah-academic-manager [data-workflow-checkin-branch] > p {
+  margin-bottom: 7px;
+}
+
+@container (max-width: 565px) {
+  .aah-academic-manager [data-workflow-stages] [role='tablist'] {
+    grid-template-columns: 1fr 1.85fr 1fr 1.4fr 1fr;
+  }
+
+  [data-workflow-entries] {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 3px 10px;
+  }
+
+  [data-workflow-entries] button {
+    grid-column: 2;
+    text-align: left;
+  }
+
+  .aah-academic-manager [data-workflow-stage-tab] {
+    align-items: center;
+    padding: 6px 2px;
+    font-size: 11px;
+  }
+
+  .aah-academic-manager [data-workflow-stage-tab] > span {
+    flex-direction: column;
+    text-align: center;
+    white-space: normal;
+  }
+
+  .aah-academic-manager [data-workflow-stage-tab] code {
+    display: none;
+  }
+}
+
 .aah-academic-manager .aah-academic-site-heading {
   gap: 12px;
   align-items: flex-start;

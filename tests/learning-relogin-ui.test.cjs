@@ -245,7 +245,7 @@ test('relogin learning: the live panel uses the session method and hides the con
   );
 });
 
-test('general learning: the current guide and login-as-checkin button stay available', () => {
+test('general learning: the current guide remains without a redundant login-as-checkin button', () => {
   const tree = accountFixture({
     learning: {
       kind: 'both',
@@ -259,8 +259,9 @@ test('general learning: the current guide and login-as-checkin button stay avail
   assert.match(textOf(panel), /先登录，再完成一次签到/);
   assert.equal(
     descendants(panel).some((node) => node.props['data-learning-login-as-checkin']),
-    true,
+    false,
   );
+  assert.doesNotMatch(textOf(panel), /登录即签到（没有签到按钮）/);
 });
 
 test('relogin learning: the start response stores the actual method and explains the next steps', async () => {

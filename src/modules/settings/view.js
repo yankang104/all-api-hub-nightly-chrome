@@ -117,12 +117,7 @@ export const appRuntime = createUiModuleRuntime({
       );
     };
     scope.Ps = function Ps(iterations) {
-      return (
-        typeof iterations == `number` &&
-        Number.isInteger(iterations) &&
-        iterations >= scope.Ds &&
-        iterations <= scope.Es
-      );
+      return Number.isInteger(iterations) && iterations >= scope.Ds && iterations <= scope.Es;
     };
     scope.Fs = function Fs(candidate) {
       if (typeof candidate != `object` || !candidate) return !1;

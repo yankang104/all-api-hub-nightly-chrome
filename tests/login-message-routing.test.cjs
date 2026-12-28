@@ -9,7 +9,7 @@ const esbuild = require('esbuild');
 const workspace = path.resolve(__dirname, '..');
 const source = esbuild.buildSync({
   stdin: {
-    contents: `import './src/entries/background.js';`,
+    contents: `import './src/entries/background-entry.js';`,
     resolveDir: workspace,
   },
   bundle: true,

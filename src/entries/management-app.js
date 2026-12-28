@@ -1,4 +1,27 @@
+import {
+  createDefaultSchedule,
+  normalizeSchedule,
+  retainScheduleAccounts,
+} from '../modules/checkin/schedule-rules.js';
 import { createUiModuleRuntime, createUiScope, initializeUiScope } from '../shared/ui-scope.js';
+
+export function subscribeManagementChanges({ load, syncLaunchMode, syncBalances }) {
+  function handleMessage(message) {
+    if (message?.type === `STATUS_CHANGED`) load();
+  }
+  function handleStorageChange(changes, area) {
+    if (area !== `local`) return;
+    const launchMode = changes.launchMode?.newValue;
+    if (launchMode === `sidepanel` || launchMode === `tab`) syncLaunchMode(launchMode);
+    if (changes.balances) syncBalances(changes.balances.newValue ?? {});
+  }
+  chrome.runtime.onMessage.addListener(handleMessage);
+  chrome.storage.onChanged.addListener(handleStorageChange);
+  return () => {
+    chrome.runtime.onMessage.removeListener(handleMessage);
+    chrome.storage.onChanged.removeListener(handleStorageChange);
+  };
+}
 
 export const appRuntime = createUiModuleRuntime({
   bindingNames: ['Li', 'zi', 'Ui', 'du'],
@@ -18,7 +41,8 @@ export const appRuntime = createUiModuleRuntime({
           balances: f,
           load: p,
           setLaunchMode: m,
-          syncLaunchMode: _,
+          syncLaunchMode,
+          syncBalances,
           addSite: b,
           addSites: S,
           updateSite: T,
@@ -84,23 +108,10 @@ export const appRuntime = createUiModuleRuntime({
         ),
         Ct = (0, scope.G.useRef)(new Set());
       ((0, scope.G.useEffect)(() => {
+        const unsubscribe = subscribeManagementChanges({ load: p, syncLaunchMode, syncBalances });
         p();
-        let e = (e) => {
-          e?.type === `STATUS_CHANGED` && p();
-        };
-        chrome.runtime.onMessage.addListener(e);
-        let t = (e, t) => {
-          let n = e.launchMode?.newValue;
-          t === `local` && (n === `sidepanel` || n === `tab`) && _(n);
-        };
-        return (
-          chrome.storage.onChanged.addListener(t),
-          () => {
-            (chrome.runtime.onMessage.removeListener(e),
-              chrome.storage.onChanged.removeListener(t));
-          }
-        );
-      }, [p, _]),
+        return unsubscribe;
+      }, [p, syncLaunchMode, syncBalances]),
         (0, scope.G.useEffect)(() => {
           let e = !1,
             t,
@@ -122,7 +133,6 @@ export const appRuntime = createUiModuleRuntime({
                     checkinMethod: e.checkinMethod,
                     ...(e.preview ? { preview: e.preview } : {}),
                     ...(e.guide ? { guide: e.guide } : {}),
-                    ...(e.loginAsCheckinAvailable ? { loginAsCheckinAvailable: !0 } : {}),
                   });
               (_t((previousLearning) =>
                 (0, scope.fu)(previousLearning, r) &&
@@ -331,7 +341,7 @@ export const appRuntime = createUiModuleRuntime({
         setSavingCheckinTypeSiteIds((siteIds) => new Set([...siteIds, site.id]));
         try {
           const checkinPatch = (0, scope.createSiteCheckinTypePatch)(site, checkinType);
-          await T(site.id, { checkin: { ...site.checkin, ...checkinPatch } });
+          await T(site.id, { checkin: checkinPatch });
           J(`签到类型已保存，本站账号共用此类型`);
         } catch (error) {
           J(`签到类型保存失败：${error instanceof Error ? error.message : String(error)}`);
@@ -343,13 +353,12 @@ export const appRuntime = createUiModuleRuntime({
           });
         }
       }
-      async function Kt(e, t, n) {
+      async function Kt(e, t) {
         let r = Ct.current.has(e) ? await qt(e) : void 0,
           i = await (0, scope.H)({
             type: `TOGGLE_LEARNING`,
             accountId: e,
             kind: t,
-            ...(n?.loginAsCheckin ? { loginAsCheckin: !0 } : {}),
           });
         if (!i.ok) return (J(`学习失败: ${i.error}`), !1);
         let a = i.feature?.learning;
@@ -377,7 +386,7 @@ export const appRuntime = createUiModuleRuntime({
                   ? `已开始学习登录即签到。${(0, scope.Pa)(a.kind, a.checkinMethod)}`
                   : a.kind === `login`
                     ? `已开始学习登录：点开始 → 手动登录 → 点结束。只保存安全选择器，不保存账号或密码内容`
-                    : `已开始学习本站流程：一次演示里先手动登录 → 再完成一次签到 → 点结束；登录配置与签到步骤会一起保存。全程不要点「退出登录」`,
+                    : `已开始学习本站流程。${(0, scope.Pa)(a.kind, a.checkinMethod)}`,
             ));
         else if (a?.saved) {
           let t = new Set(Ct.current);
@@ -951,6 +960,12 @@ export const appRuntime = createUiModuleRuntime({
                                     sites: t,
                                     compact: U,
                                     onRecover: en,
+                                    onRemove: (e) =>
+                                      Qe({
+                                        kind: `account`,
+                                        id: e.id,
+                                        name: e.label || e.username,
+                                      }),
                                     onAddSite: () => nn(),
                                   }),
                                 t.length === 0
@@ -1046,6 +1061,15 @@ export const appRuntime = createUiModuleRuntime({
                                               onAddAccount: an,
                                               onEditSite: (e) => {
                                                 (Oe(e), xe(`add`), Ce(!1), ye(!0));
+                                              },
+                                              onSaveWorkflow: async (workflow) => {
+                                                await T(e.id, {
+                                                  checkin: { ...e.checkin, workflow },
+                                                });
+                                              },
+                                              onRemoveWorkflow: async () => {
+                                                await T(e.id, { checkin: { method: `auto` } });
+                                                J(`已移除本站学习流程，以后按自动识别方式签到`);
                                               },
                                               onRemoveSite: (e) => {
                                                 let r = t.find((t) => t.id === e);
@@ -1373,56 +1397,99 @@ export const appRuntime = createUiModuleRuntime({
         scope.Li = {
           async load() {
             return (0, scope.X)(async () => {
-              let [e, t, n, r, i, a, o, s, c, l] = await Promise.all([
-                  scope.z.get(scope.M.sites, []),
-                  scope.z.get(scope.M.accounts, []),
-                  scope.z.get(scope.M.proxies, []),
-                  scope.z.get(scope.M.status, {}),
-                  scope.z.get(scope.M.results, {}),
-                  scope.z.get(scope.M.balances, {}),
-                  scope.z.get(scope.M.launchMode, scope.Cn),
-                  scope.z.get(scope.M.schedule, scope.fr),
-                  scope.z.get(scope.M.removedBuiltinSiteIds, []),
-                  scope.z.get(scope.M.headlessStats, {}),
-                ]),
-                { userSites: u, accounts: d } = await (0, scope.ji)(e, t),
-                f = await (0, scope.Mi)(u, d),
-                p = (0, scope.Ei)(f.userSites),
-                m = (0, scope.Ir)(f.accounts),
-                h = (0, scope.Lr)(m),
-                g = h.size ? m.map((e) => (h.has(e.id) ? (0, scope.Rr)(e) : e)) : m,
-                _ = [...h].map((e) => `${e}:`),
-                v = h.size
-                  ? Object.fromEntries(
-                      Object.entries(r).filter(([e]) => !_.some((t) => e.startsWith(t))),
-                    )
-                  : r,
-                y = h.size ? Object.fromEntries(Object.entries(i).filter(([e]) => !h.has(e))) : i,
-                b = h.size ? Object.fromEntries(Object.entries(a).filter(([e]) => !h.has(e))) : a,
-                x = (0, scope.vr)(
-                  l,
-                  [...scope.pn, ...p].map((e) => e.id),
+              let {
+                  [scope.M.sites]: storedUserSites,
+                  [scope.M.accounts]: storedAccounts,
+                  [scope.M.proxies]: storedProxies,
+                  [scope.M.status]: storedCheckinStatus,
+                  [scope.M.results]: storedResults,
+                  [scope.M.balances]: storedBalances,
+                  [scope.M.launchMode]: storedLaunchMode,
+                  [scope.M.schedule]: storedSchedule,
+                  [scope.M.removedBuiltinSiteIds]: storedRemovedBuiltinSiteIds,
+                  [scope.M.headlessStats]: storedHeadlessStats,
+                } = await scope.z.getMany({
+                  [scope.M.sites]: [],
+                  [scope.M.accounts]: [],
+                  [scope.M.proxies]: [],
+                  [scope.M.status]: {},
+                  [scope.M.results]: {},
+                  [scope.M.balances]: {},
+                  [scope.M.launchMode]: scope.Cn,
+                  [scope.M.schedule]: createDefaultSchedule(),
+                  [scope.M.removedBuiltinSiteIds]: [],
+                  [scope.M.headlessStats]: {},
+                }),
+                { userSites: migratedUserSites, accounts: migratedAccounts } = await (0, scope.ji)(
+                  storedUserSites,
+                  storedAccounts,
                 ),
-                S = (0, scope.Ai)(c, g),
-                C = {};
+                reconciledData = await (0, scope.Mi)(migratedUserSites, migratedAccounts),
+                userSites = (0, scope.Ei)(reconciledData.userSites),
+                normalizedAccounts = (0, scope.Ir)(reconciledData.accounts),
+                duplicateIdentityAccountIds = (0, scope.Lr)(normalizedAccounts),
+                accounts = duplicateIdentityAccountIds.size
+                  ? normalizedAccounts.map((account) =>
+                      duplicateIdentityAccountIds.has(account.id)
+                        ? (0, scope.Rr)(account)
+                        : account,
+                    )
+                  : normalizedAccounts,
+                duplicateStatusPrefixes = [...duplicateIdentityAccountIds].map(
+                  (accountId) => `${accountId}:`,
+                ),
+                checkinStatus = duplicateIdentityAccountIds.size
+                  ? Object.fromEntries(
+                      Object.entries(storedCheckinStatus).filter(
+                        ([statusKey]) =>
+                          !duplicateStatusPrefixes.some((prefix) => statusKey.startsWith(prefix)),
+                      ),
+                    )
+                  : storedCheckinStatus,
+                results = duplicateIdentityAccountIds.size
+                  ? Object.fromEntries(
+                      Object.entries(storedResults).filter(
+                        ([accountId]) => !duplicateIdentityAccountIds.has(accountId),
+                      ),
+                    )
+                  : storedResults,
+                balances = duplicateIdentityAccountIds.size
+                  ? Object.fromEntries(
+                      Object.entries(storedBalances).filter(
+                        ([accountId]) => !duplicateIdentityAccountIds.has(accountId),
+                      ),
+                    )
+                  : storedBalances,
+                headlessStats = (0, scope.vr)(
+                  storedHeadlessStats,
+                  [...scope.pn, ...userSites].map((site) => site.id),
+                ),
+                removedBuiltinSiteIds = (0, scope.Ai)(storedRemovedBuiltinSiteIds, accounts),
+                storageUpdates = {};
               return (
-                (0, scope.ki)(f.userSites, p) && (C[scope.M.sites] = p),
-                (0, scope.ki)(f.accounts, g) && (C[scope.M.accounts] = g),
-                h.size &&
-                  ((C[scope.M.status] = v), (C[scope.M.results] = y), (C[scope.M.balances] = b)),
-                (0, scope.ki)(c, S) && (C[scope.M.removedBuiltinSiteIds] = S),
-                x !== l && (C[scope.M.headlessStats] = x),
-                Object.keys(C).length && (await scope.z.setMany(C)),
+                (0, scope.ki)(reconciledData.userSites, userSites) &&
+                  (storageUpdates[scope.M.sites] = userSites),
+                (0, scope.ki)(reconciledData.accounts, accounts) &&
+                  (storageUpdates[scope.M.accounts] = accounts),
+                duplicateIdentityAccountIds.size &&
+                  ((storageUpdates[scope.M.status] = checkinStatus),
+                  (storageUpdates[scope.M.results] = results),
+                  (storageUpdates[scope.M.balances] = balances)),
+                (0, scope.ki)(storedRemovedBuiltinSiteIds, removedBuiltinSiteIds) &&
+                  (storageUpdates[scope.M.removedBuiltinSiteIds] = removedBuiltinSiteIds),
+                headlessStats !== storedHeadlessStats &&
+                  (storageUpdates[scope.M.headlessStats] = headlessStats),
+                Object.keys(storageUpdates).length && (await scope.z.setMany(storageUpdates)),
                 {
-                  userSites: p,
-                  accounts: g,
-                  proxies: n,
-                  status: v,
-                  results: y,
-                  balances: b,
-                  launchMode: o,
-                  schedule: (0, scope.hr)(s),
-                  removedBuiltinSiteIds: S,
+                  userSites: userSites,
+                  accounts: accounts,
+                  proxies: storedProxies,
+                  status: checkinStatus,
+                  results: results,
+                  balances: balances,
+                  launchMode: storedLaunchMode,
+                  schedule: normalizeSchedule(storedSchedule),
+                  removedBuiltinSiteIds: removedBuiltinSiteIds,
                 }
               );
             });
@@ -1441,14 +1508,14 @@ export const appRuntime = createUiModuleRuntime({
                   scope.z.get(scope.M.status, {}),
                   scope.z.get(scope.M.results, {}),
                   scope.z.get(scope.M.balances, {}),
-                  scope.z.get(scope.M.schedule, scope.fr),
+                  scope.z.get(scope.M.schedule, createDefaultSchedule()),
                   scope.z.get(scope.M.removedBuiltinSiteIds, []),
                   scope.z.get(scope.M.headlessStats, {}),
                 ]),
                 f = new Set(a.filter((e) => r.has(e.id)).map((e) => e.id)),
                 p = [...f].map((e) => `${e}:`),
-                m = (0, scope.gr)(
-                  (0, scope.hr)(l),
+                m = retainScheduleAccounts(
+                  l,
                   a.filter((e) => !f.has(e.id)).map((e) => e.id),
                 ),
                 h = new Set(scope.pn.map((e) => e.id)),
@@ -1504,6 +1571,7 @@ export const appRuntime = createUiModuleRuntime({
         break;
       }
       case 2: {
+        let balanceRevision = 0;
         scope.Ui = (0, scope.Nt)((e, t) => ({
           sites: [],
           accounts: [],
@@ -1516,8 +1584,13 @@ export const appRuntime = createUiModuleRuntime({
           queue: { pending: [] },
           loading: !0,
           launchMode: scope.Cn,
-          schedule: scope.fr,
+          schedule: createDefaultSchedule(),
+          syncBalances(balances) {
+            balanceRevision++;
+            e({ balances });
+          },
           async load() {
+            const initialBalanceRevision = balanceRevision;
             let t = ++scope.zi,
               n = scope.Ri,
               [
@@ -1556,7 +1629,7 @@ export const appRuntime = createUiModuleRuntime({
               proxies: a,
               status: o,
               results: s,
-              balances: c,
+              ...(initialBalanceRevision === balanceRevision ? { balances: c } : {}),
               live: f.live,
               queue: f.queue,
               ...(n === scope.Ri ? { launchMode: l } : {}),
@@ -2042,22 +2115,9 @@ initializeUiScope(appScope, appModules, [
   ['sites', 27],
   ['sites', 28],
   ['settings', 0],
-  ['learning', 0],
-  ['learning', 1],
-  ['learning', 2],
-  ['learning', 3],
-  ['learning', 4],
-  ['learning', 5],
-  ['learning', 6],
-  ['learning', 7],
-  ['learning', 8],
-  ['learning', 9],
   ['shared', 2],
   ['shared', 3],
-  ['checkin', 0],
   ['checkin', 1],
-  ['checkin', 2],
-  ['records', 0],
   ['records', 1],
   ['records', 2],
   ['accounts', 0],
@@ -2081,7 +2141,6 @@ initializeUiScope(appScope, appModules, [
   ['records', 9],
   ['records', 10],
   ['records', 11],
-  ['learning', 10],
   ['learning', 11],
   ['learning', 12],
   ['learning', 13],

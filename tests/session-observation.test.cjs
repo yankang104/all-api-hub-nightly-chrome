@@ -13,7 +13,10 @@ const login = import(pathToFileURL(path.join(root, 'src/shared/login-state.js'))
 const origin = 'https://site.test';
 const site = { id: 'a', loginUrl: `${origin}/login` };
 
-function browser(reply = () => ({ data: { id: 123, username: 'alice' } })) {
+function browser(
+  reply = () => ({ data: { id: 123, username: 'alice' } }),
+  { status = 200, contentType = 'application/json' } = {},
+) {
   const listeners = new Set();
   const requests = [];
   class Xhr extends EventTarget {
@@ -27,7 +30,7 @@ function browser(reply = () => ({ data: { id: 123, username: 'alice' } })) {
     }
     send(body) {
       this.body = body;
-      this.status = 200;
+      this.status = status;
       this.responseURL = this.url;
       this.responseType = this.responseType || '';
       this.responseText = JSON.stringify(
@@ -38,7 +41,7 @@ function browser(reply = () => ({ data: { id: 123, username: 'alice' } })) {
       this.dispatchEvent(new Event('loadend'));
     }
     getResponseHeader() {
-      return 'application/json';
+      return contentType;
     }
   }
   const window = {
@@ -58,7 +61,10 @@ function browser(reply = () => ({ data: { id: 123, username: 'alice' } })) {
     fetch(input, options) {
       const url = new URL(typeof input === 'string' ? input : input.url, window.document.baseURI)
         .href;
-      const response = Response.json(reply(url, options));
+      const response = Response.json(reply(url, options), {
+        status,
+        headers: { 'Content-Type': contentType },
+      });
       Object.defineProperty(response, 'url', { value: url });
       const operation = Promise.resolve(response);
       requests.push({ input, options, operation, response });
@@ -769,6 +775,143 @@ test('session responses: expired observations disappear and an explicit rejectio
   assert.equal(rejection.identity, undefined);
 });
 
+test('session observer: fetch and XHR report only explicit current-user rejections', async () => {
+  const { installSessionObserver, createSessionEvidenceClient } = await observation;
+  for (const transport of ['fetch', 'xhr']) {
+    for (const [status, contentType, body, rejected] of [
+      [401, 'text/html', 'Login required', true],
+      [403, 'application/problem+json', { success: false }, true],
+      [200, 'application/json', { code: 401, data: { id: 123 } }, true],
+      [200, 'application/json', { message: 'Login required' }, true],
+      [403, 'text/html', '<html>Verify your browser</html>', false],
+      [503, 'application/json', { success: false }, false],
+      [200, 'application/json', { success: false }, false],
+    ]) {
+      const fixture = browser(() => body, { status, contentType });
+      installSessionObserver(fixture.window);
+      if (transport === 'fetch') await fixture.window.fetch('/api/me');
+      else {
+        const xhr = new fixture.window.XMLHttpRequest();
+        xhr.open('GET', '/api/me');
+        xhr.send();
+      }
+      const result = await createSessionEvidenceClient(fixture.window).read(site);
+      assert.equal(!!result.sessionRejected, rejected, `${transport} ${status} ${contentType}`);
+      assert.deepEqual(result.identitySource, { endpoint: '/api/me' });
+      assert.equal(fixture.requests.length, transport === 'fetch' ? 1 : 0);
+    }
+  }
+});
+
+test('session observer: a successful user read or a new login clears a rejection', async () => {
+  const { installSessionObserver, createSessionEvidenceClient } = await observation;
+  const fixture = browser();
+  const store = installSessionObserver(fixture.window);
+  const client = createSessionEvidenceClient(fixture.window);
+  store.receive(store.begin('/api/me'), 401, null);
+  store.receive(store.begin('/api/me'), 503, null);
+  assert.equal((await client.read(site)).sessionRejected, true);
+  const delayed = store.begin('/api/me');
+  store.receive(store.begin('/account/current'), 200, { id: 123 });
+  store.receive(delayed, 401, null);
+  assert.equal((await client.read(site)).sessionRejected, undefined);
+  store.receive(store.begin('/api/me'), 403, { success: false });
+  assert.equal((await client.read(site)).sessionRejected, true);
+  store.receive(store.begin('/auth/login', 'POST'), 200, { success: true });
+  assert.equal(await client.read(site), null);
+});
+
+test('session status: a newer user response settles the result before older requests finish', async () => {
+  const { installSessionObserver, createSessionEvidenceClient } = await observation;
+  for (const [status, body, sessionRejected] of [
+    [200, { id: 123 }, false],
+    [401, null, true],
+  ]) {
+    const fixture = browser();
+    const store = installSessionObserver(fixture.window);
+    const client = createSessionEvidenceClient(fixture.window);
+    const readStatus = () => client.read(site, { statusOnly: true, timeoutMs: 0 });
+    const older = store.begin('/api/me');
+    const newer = store.begin('/account/current');
+    store.receive(newer, status, body);
+    assert.deepEqual(await readStatus(), { sessionRejected, pending: false });
+    store.receive(older, sessionRejected ? 200 : 401, sessionRejected ? { id: 456 } : null);
+    assert.deepEqual(await readStatus(), { sessionRejected, pending: false });
+  }
+});
+
+test('saved profile: an unfinished website request cannot confirm an old card before a refusal', async () => {
+  const { installSessionObserver, createSessionEvidenceClient } = await observation;
+  const { SiteIdentityResolver } = await identities;
+  const fixture = browser();
+  const store = installSessionObserver(fixture.window);
+  const client = createSessionEvidenceClient(fixture.window);
+  const profileSite = { ...site, identitySource: { pagePath: '/account' } };
+  let pageReads = 0;
+  const resolver = new SiteIdentityResolver({
+    readObserved: (selected, options) => client.read(selected, options),
+    readPage: () => {
+      pageReads++;
+      return { userId: '123', source: 'visible' };
+    },
+    fetch: fixture.window.fetch,
+  });
+  const websiteRequest = store.begin('/api/me', 'GET', 'Bearer website-session');
+  const reading = resolver.read(profileSite);
+  await tick();
+  store.receive(websiteRequest, 401, null);
+  assert.equal((await reading).sessionRejected, true);
+  assert.equal(pageReads, 0);
+  assert.equal(fixture.requests.length, 0);
+});
+
+test('session status: an unfinished user request remains pending at timeout and during refresh', async () => {
+  const { installSessionObserver, createSessionEvidenceClient } = await observation;
+  const fixture = browser();
+  const store = installSessionObserver(fixture.window);
+  const client = createSessionEvidenceClient(fixture.window);
+  const userRequest = store.begin('/api/me', 'GET', 'Bearer website-session');
+  const status = () => client.read(site, { statusOnly: true, timeoutMs: 0 });
+  assert.deepEqual(await status(), { sessionRejected: false, pending: true });
+  const refresh = store.begin('/api/user/auth/refresh', 'POST');
+  store.receive(refresh, 200, authenticationBundle('refreshed-session'));
+  assert.deepEqual(await status(), { sessionRejected: false, pending: true });
+  store.receive(userRequest, 200, { id: 123 });
+  assert.deepEqual(await status(), { sessionRejected: false, pending: false });
+  assert.equal(fixture.requests.length, 0);
+});
+
+test('saved profile: the website can invalidate its visible card without an additional user request', async () => {
+  const { installSessionObserver, createSessionEvidenceClient } = await observation;
+  const { SiteIdentityResolver } = await identities;
+  const fixture = browser();
+  const store = installSessionObserver(fixture.window);
+  const client = createSessionEvidenceClient(fixture.window);
+  const profileSite = { ...site, identitySource: { pagePath: '/account' } };
+  const resolver = new SiteIdentityResolver({
+    readObserved: (selected, options) => client.read(selected, options),
+    readPage: () => ({ userId: '123', source: 'visible' }),
+    fetch: fixture.window.fetch,
+  });
+  const snapshots = [];
+  fixture.window.addEventListener('message', ({ data: message }) => {
+    if (message.action === 'snapshot') snapshots.push(message);
+  });
+  store.receive(store.begin('/api/me'), 401, null);
+  const rejected = await resolver.read(profileSite);
+  assert.equal(rejected.sessionRejected, true);
+  assert.equal(rejected.userId, undefined);
+  store.receive(store.begin('/api/me'), 200, { id: 123 });
+  assert.equal((await resolver.read(profileSite)).userId, '123');
+  assert.equal(fixture.requests.length, 0);
+  assert.equal(snapshots.length, 2);
+  for (const snapshot of snapshots) {
+    assert.equal(snapshot.entries, undefined);
+    assert.equal(snapshot.authorization, undefined);
+    assert.equal(snapshot.loginIdentity, undefined);
+  }
+});
+
 test('session observer: unrelated, foreign and query-bearing responses are not copied or parsed', async () => {
   const { installSessionObserver } = await observation;
   const fixture = browser(() => ({ data: { currentUser: { id: 123 } } }));
@@ -1083,6 +1226,7 @@ test('session responses: an older failure does not invalidate a newer in-flight 
     const older = store.begin('/api/me');
     const newer = store.begin('/api/me');
     store.receive(older, status, body);
+    assert.equal(store.waitingForSession(), true);
     store.receive(newer, 200, { id: 456 });
     assert.equal(store.candidates().length, 1);
     assert.equal(store.candidates()[0].replayable, true);
@@ -1378,6 +1522,70 @@ test('session identity: explicit rejection blocks stale success indicators but a
   assert.equal(loginForm.reason, 'login_form_visible');
 });
 
+test('session bridge: diagnostics distinguish an absent observer from an empty observation', async () => {
+  const { installSessionObserver, createSessionEvidenceClient } = await observation;
+  for (const installed of [false, true]) {
+    const fixture = browser();
+    if (installed) installSessionObserver(fixture.window);
+    const diagnostics = [];
+    const candidate = await createSessionEvidenceClient(fixture.window).read(site, { diagnostics });
+    assert.equal(candidate, null);
+    assert.match(
+      diagnostics.join('\n'),
+      installed ? /观察器已回应.*尚未捕获.*当前用户请求/ : /观察器未.*回应/,
+    );
+  }
+});
+
+test('session bridge: a missing final snapshot retains pending read hints and reports the wait timeout', async () => {
+  const { createSessionEvidenceClient } = await observation;
+  for (const hasCandidate of [false, true]) {
+    const fixture = browser();
+    fixture.window.addEventListener('message', (event) => {
+      if (event.data?.action !== 'read') return;
+      fixture.window.postMessage(
+        {
+          channel: 'aah-current-session-v1',
+          action: 'snapshot',
+          requestId: event.data.requestId,
+          entries: hasCandidate
+            ? [
+                {
+                  endpoint: `${origin}/api/me`,
+                  method: 'GET',
+                  replayable: false,
+                  sequence: 1,
+                  authorization: 'Bearer still-pending-session-token',
+                },
+              ]
+            : [],
+          authorization: 'Bearer still-pending-session-token',
+          pendingSession: true,
+          pending: true,
+          userId: 'not-independent-identity',
+        },
+        origin,
+      );
+    });
+    const diagnostics = [];
+    const candidate = await createSessionEvidenceClient(fixture.window).read(site, {
+      diagnostics,
+      timeoutMs: 0,
+    });
+    assert.equal(candidate.pending, true);
+    assert.equal(candidate.userId, undefined);
+    if (hasCandidate) {
+      assert.deepEqual(candidate.identitySource, { endpoint: '/api/me' });
+      assert.equal(candidate.authorization, 'Bearer still-pending-session-token');
+    } else {
+      assert.equal(candidate.identitySource, undefined);
+      assert.equal(candidate.authorization, undefined);
+    }
+    assert.match(diagnostics.join('\n'), /等待网页当前用户或登录刷新请求完成超时/);
+    assert.doesNotMatch(diagnostics.join('\n'), /still-pending-session-token/);
+  }
+});
+
 test('session observer: invalid XHR URLs retain native open exceptions', async () => {
   const { installSessionObserver } = await observation;
   const fixture = browser();
@@ -1393,4 +1601,215 @@ test('session observer: invalid XHR URLs retain native open exceptions', async (
     () => xhr.open('GET', 'https://['),
     (error) => error === originalError,
   );
+});
+
+function sub2apiLoginBody(accessToken = 'sub2api-login-session-token', userId = 123) {
+  return {
+    code: 0,
+    message: 'success',
+    data: {
+      access_token: accessToken,
+      refresh_token: 'sub2api-refresh-token-value',
+      expires_in: 3600,
+      user: { id: userId, username: `user-${userId}`, email: `user-${userId}@example.test` },
+    },
+  };
+}
+
+function sub2apiIdentityBody(userId = 123) {
+  return {
+    code: 0,
+    message: 'success',
+    data: {
+      id: userId,
+      username: `user-${userId}`,
+      email: `user-${userId}@example.test`,
+    },
+  };
+}
+
+test('session responses: Sub2API login envelopes record token and identity without becoming a guessed endpoint', async () => {
+  const { installSessionObserver, createSessionEvidenceClient } = await observation;
+  const fixture = browser(() => sub2apiLoginBody());
+  const store = installSessionObserver(fixture.window);
+  await fixture.window.fetch('/api/v1/auth/login', { method: 'POST' });
+  await tick();
+  assert.equal(store.authorization.value, 'Bearer sub2api-login-session-token');
+  assert.deepEqual(store.candidates(), []);
+  assert.deepEqual(store.loginIdentityHint(), {
+    endpoint: '/api/v1/auth/me',
+    authorization: 'Bearer sub2api-login-session-token',
+    identity: { userId: '123', username: 'user-123', email: 'user-123@example.test' },
+  });
+  const candidate = await createSessionEvidenceClient(fixture.window).read(site);
+  assert.equal(candidate.source, 'observed-candidate');
+  assert.deepEqual(candidate.identitySource, { endpoint: '/api/v1/auth/me' });
+  assert.equal(candidate.authorization, 'Bearer sub2api-login-session-token');
+  assert.deepEqual(candidate.loginIdentity, {
+    userId: '123',
+    username: 'user-123',
+    email: 'user-123@example.test',
+  });
+  assert.equal(candidate.userId, undefined);
+});
+
+test('session identity: Sub2API login response identity confirms the independent current-user read', async () => {
+  const { installSessionObserver, createSessionEvidenceClient } = await observation;
+  const { SiteIdentityResolver, stableIdentitySamples } = await identities;
+  const fixture = browser(() => sub2apiLoginBody());
+  const store = installSessionObserver(fixture.window);
+  await fixture.window.fetch('/api/v1/auth/login', { method: 'POST' });
+  await tick();
+  assert.equal(store.loginIdentityHint().endpoint, '/api/v1/auth/me');
+  const client = createSessionEvidenceClient(fixture.window);
+  const requests = [];
+  const resolver = new SiteIdentityResolver({
+    getOrigin: () => origin,
+    readObserved: (selected, options) => client.read(selected, options),
+    readPage: () => null,
+    fetch: async (url, options) => {
+      requests.push({ url, ...options });
+      const authorized = options.headers.Authorization === 'Bearer sub2api-login-session-token';
+      const response = authorized
+        ? Response.json(sub2apiIdentityBody())
+        : Response.json(
+            { code: 'UNAUTHORIZED', message: 'Authorization header is required' },
+            { status: 401 },
+          );
+      Object.defineProperty(response, 'url', { value: url });
+      return response;
+    },
+  });
+  const first = await resolver.read(site);
+  assert.equal(first.source, 'api');
+  assert.equal(first.userId, '123');
+  assert.equal(first.username, 'user-123');
+  assert.equal(first.email, 'user-123@example.test');
+  assert.equal(first.endpoint, '/api/v1/auth/me');
+  assert.deepEqual(
+    requests.map((request) => new URL(request.url).pathname),
+    ['/api/v1/auth/me', '/api/v1/auth/me'],
+  );
+  assert.equal(requests[0].headers.Authorization, undefined);
+  assert.equal(requests[1].headers.Authorization, 'Bearer sub2api-login-session-token');
+  assert.equal(requests[1].credentials, 'include');
+  const second = await resolver.read(site);
+  assert.equal(stableIdentitySamples(first, second), true);
+  assert.doesNotMatch(
+    JSON.stringify([first, second, ...resolver.transportHints.values()]),
+    /sub2api-login-session-token/,
+  );
+});
+
+test('session identity: a login response identity mismatch waits instead of confirming the returned account', async () => {
+  const { installSessionObserver, createSessionEvidenceClient } = await observation;
+  const { SiteIdentityResolver } = await identities;
+  const fixture = browser(() => sub2apiLoginBody('mismatched-login-token', 123));
+  installSessionObserver(fixture.window);
+  await fixture.window.fetch('/api/v1/auth/login', { method: 'POST' });
+  await tick();
+  const client = createSessionEvidenceClient(fixture.window);
+  const resolver = new SiteIdentityResolver({
+    getOrigin: () => origin,
+    readObserved: (selected, options) => client.read(selected, options),
+    readPage: () => ({ userId: '456', source: 'visible' }),
+    fetch: async (url, options) => {
+      const response = options.headers.Authorization
+        ? Response.json(sub2apiIdentityBody(456))
+        : Response.json({ code: 'UNAUTHORIZED' }, { status: 401 });
+      Object.defineProperty(response, 'url', { value: url });
+      return response;
+    },
+  });
+  const identity = await resolver.read(site);
+  assert.match(identity.identityPending, /登录接口返回的用户 ID与当前用户接口不一致/);
+  assert.equal(identity.userId, undefined);
+  assert.equal(identity.username, undefined);
+});
+
+test('session bridge: a forged login identity hint cannot confirm an account without a matching independent response', async () => {
+  const { createSessionEvidenceClient } = await observation;
+  const { SiteIdentityResolver } = await identities;
+  const fixture = browser();
+  fixture.window.addEventListener('message', (event) => {
+    if (event.data?.action !== 'read') return;
+    fixture.window.postMessage(
+      {
+        channel: 'aah-current-session-v1',
+        action: 'snapshot',
+        requestId: event.data.requestId,
+        entries: [],
+        loginIdentity: {
+          endpoint: '/api/v1/auth/me',
+          authorization: 'Bearer forged-page-token',
+          identity: { userId: '999', username: 'attacker', email: 'attacker@example.test' },
+        },
+      },
+      origin,
+    );
+  });
+  const client = createSessionEvidenceClient(fixture.window);
+  const candidate = await client.read(site);
+  assert.equal(candidate.userId, undefined);
+  assert.equal(candidate.username, undefined);
+  assert.deepEqual(candidate.loginIdentity, {
+    userId: '999',
+    username: 'attacker',
+    email: 'attacker@example.test',
+  });
+  const resolver = new SiteIdentityResolver({
+    getOrigin: () => origin,
+    readObserved: (selected, options) => client.read(selected, options),
+    readPage: () => null,
+    fetch: async (url) => {
+      const response = Response.json(
+        { code: 'UNAUTHORIZED', message: 'Authorization header is required' },
+        { status: 401 },
+      );
+      Object.defineProperty(response, 'url', { value: url });
+      return response;
+    },
+  });
+  const identity = await resolver.read(site);
+  assert.equal(identity.userId, undefined);
+  assert.equal(identity.username, undefined);
+  assert.equal(identity.sessionRejected, true);
+});
+
+test('session responses: refresh envelopes with code zero never nominate a current-user endpoint', async () => {
+  const { installSessionObserver, createSessionEvidenceClient } = await observation;
+  const fixture = browser(() => sub2apiLoginBody('refresh-with-code-zero-token'));
+  const store = installSessionObserver(fixture.window);
+  await fixture.window.fetch('/api/user/auth/refresh', { method: 'POST' });
+  await tick();
+  assert.equal(store.authorization.value, 'Bearer refresh-with-code-zero-token');
+  assert.deepEqual(store.candidates(), []);
+  assert.equal(store.loginIdentityHint(), null);
+  assert.equal(await createSessionEvidenceClient(fixture.window).read(site), null);
+});
+
+test('session responses: non-Bearer and rejected Sub2API login replies do not register tokens or identity hints', async () => {
+  const { installSessionObserver, createSessionEvidenceClient } = await observation;
+  for (const reply of [
+    () => ({
+      ...sub2apiLoginBody('basic-token-value'),
+      data: { ...sub2apiLoginBody('basic-token-value').data, token_type: 'Basic' },
+    }),
+    () => ({
+      code: 401,
+      message: 'invalid credentials',
+      data: { access_token: 'rejected-token-value' },
+    }),
+  ]) {
+    const fixture = browser(reply);
+    const store = installSessionObserver(fixture.window);
+    await fixture.window.fetch('/api/v1/auth/login', { method: 'POST' });
+    await tick();
+    assert.equal(store.authorization, null);
+    assert.equal(store.loginIdentityHint(), null);
+    const candidate = await createSessionEvidenceClient(fixture.window).read(site);
+    assert.equal(candidate?.authorization, undefined);
+    assert.equal(candidate?.loginIdentity, undefined);
+    assert.equal(candidate?.userId, undefined);
+  }
 });

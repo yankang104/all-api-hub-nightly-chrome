@@ -271,6 +271,12 @@ export const sharedUiRuntime = createUiModuleRuntime({
           async get(e, t) {
             return (await chrome.storage.local.get(e))[e] ?? t;
           },
+          async getMany(defaults) {
+            const values = await chrome.storage.local.get(Object.keys(defaults));
+            return Object.fromEntries(
+              Object.entries(defaults).map(([key, fallback]) => [key, values[key] ?? fallback]),
+            );
+          },
           async set(e, t) {
             await chrome.storage.local.set({ [e]: t });
           },

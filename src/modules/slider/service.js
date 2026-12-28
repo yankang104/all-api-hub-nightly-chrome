@@ -1,16 +1,23 @@
-import { bgCheckinState } from '../checkin/service.js';
 import { bgPlatformState } from '../../shared/background-platform.js';
+import { withRustF64 } from '../../shared/rust-buffer.js';
+import { checkinRules } from '../../../output/rust/checkin-rules.js';
 
-export const bgSliderState = { store: {} };
+const bgSliderState = { store: {} };
 
-function $c(e, t) {
+let sliderTasks;
+
+export function configureSliderServiceDependencies({ tasks }) {
+  sliderTasks = tasks;
+}
+
+function createRgbaBuffer(e, t) {
   return { width: e, height: t, data: new Uint8ClampedArray(e * t * 4) };
 }
 
-function el(e, t) {
+function cropImageBuffer(e, t) {
   let n = Math.max(1, Math.round(t.width)),
     r = Math.max(1, Math.round(t.height)),
-    i = $c(n, r),
+    i = createRgbaBuffer(n, r),
     a = Math.round(t.x),
     o = Math.round(t.y);
   for (let t = 0; t < r; t += 1) {
@@ -30,18 +37,18 @@ function el(e, t) {
   return i;
 }
 
-function tl(e, t) {
+function readLuminance(e, t) {
   let n = t * 4;
   return 0.299 * e[n] + 0.587 * e[n + 1] + 0.114 * e[n + 2];
 }
 
-function nl(e) {
+function createLuminanceMap(e) {
   let t = new Float32Array(e.width * e.height);
-  for (let n = 0; n < t.length; n += 1) t[n] = tl(e.data, n);
+  for (let n = 0; n < t.length; n += 1) t[n] = readLuminance(e.data, n);
   return t;
 }
 
-function rl(e, t, n, r, i) {
+function readCandidateMargin(e, t, n, r, i) {
   let a = e[n],
     o = n % t,
     s = Math.floor(n / t),
@@ -60,7 +67,7 @@ function rl(e, t, n, r, i) {
     : { candidateCount: l };
 }
 
-function il(e, t, n = 0.4) {
+function matchTemplateNcc(e, t, n = 0.4) {
   let r = e.width,
     i = e.height,
     a = t.width,
@@ -71,7 +78,7 @@ function il(e, t, n = 0.4) {
     l = 0;
   for (let e = 0; e < s; e += 1) {
     if (t.data[e * 4 + 3] < 32) continue;
-    let n = tl(t.data, e);
+    let n = readLuminance(t.data, e);
     (c.push({ x: e % a, y: Math.floor(e / a), value: n, centered: 0 }), (l += n));
   }
   let u = c.length;
@@ -80,7 +87,7 @@ function il(e, t, n = 0.4) {
     f = 0;
   for (let e of c) ((e.centered = e.value - d), (f += e.centered ** 2));
   let p = Math.sqrt(f / u),
-    m = nl(e),
+    m = createLuminanceMap(e),
     h = r - a,
     g = i - o,
     _ = h + 1,
@@ -170,7 +177,13 @@ function il(e, t, n = 0.4) {
         ((v[r] = n), n > b && ((b = n), (y = r)));
       }
   if (y < 0 || b < n) return null;
-  let D = rl(v, _, y, Math.max(2, Math.round(a * 0.25)), Math.max(2, Math.round(o * 0.25)));
+  let D = readCandidateMargin(
+    v,
+    _,
+    y,
+    Math.max(2, Math.round(a * 0.25)),
+    Math.max(2, Math.round(o * 0.25)),
+  );
   return {
     x: y % _,
     y: Math.floor(y / _),
@@ -180,7 +193,7 @@ function il(e, t, n = 0.4) {
   };
 }
 
-function al(e) {
+function trimPieceAlpha(e) {
   let t = e.width,
     n = e.height,
     r = -1,
@@ -211,7 +224,7 @@ function al(e) {
     d = Math.min(e.height - 1, i + 1),
     f = { x: c, y: l, width: u - c + 1, height: d - l + 1 };
   return {
-    image: el(e, f),
+    image: cropImageBuffer(e, f),
     originalWidth: e.width,
     originalHeight: e.height,
     bounds: f,
@@ -219,7 +232,7 @@ function al(e) {
   };
 }
 
-function ol(e) {
+function fillEnclosedTransparency(e) {
   let { width: t, height: n } = e,
     r = new Uint8Array(t * n),
     i = new Int32Array(t * n),
@@ -240,7 +253,7 @@ function ol(e) {
   return { width: t, height: n, data: c };
 }
 
-function sl(e) {
+function extractOutlinePiece(e) {
   let { width: t, height: n } = e;
   if (t < 12 || n < 12) return null;
   let r = [[], [], []],
@@ -258,7 +271,7 @@ function sl(e) {
     o = [a(r[0]), a(r[1]), a(r[2])],
     s = a(r[0].map((e) => Math.abs(e - o[0]))),
     c = Math.max(26, Math.min(80, s * 2.6 + 22)),
-    l = $c(t, n),
+    l = createRgbaBuffer(t, n),
     u = 0;
   for (let r = 0; r < t * n; r += 1) {
     let t = r * 4,
@@ -275,10 +288,10 @@ function sl(e) {
       n && (u += 1));
   }
   let d = u / (t * n);
-  return d < 0.18 || d > 0.9 ? null : ol(l);
+  return d < 0.18 || d > 0.9 ? null : fillEnclosedTransparency(l);
 }
 
-function cl(e) {
+function decodeBase64Bytes(e) {
   let t = new Uint8Array(256);
   for (let e = 0; e < 64; e += 1)
     t[`ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/`.charCodeAt(e)] = e;
@@ -299,7 +312,7 @@ function cl(e) {
   return i;
 }
 
-async function ll(e) {
+async function decodeBlobImage(e) {
   if (e.size > bgSliderState.Xc) throw Error(`滑块图片超过允许大小`);
   let t = await createImageBitmap(e);
   try {
@@ -321,12 +334,12 @@ async function ll(e) {
   }
 }
 
-async function ul(e) {
-  let t = cl(e);
-  return ll(new Blob([t.buffer], { type: `image/png` }));
+async function decodeBase64Image(e) {
+  let t = decodeBase64Bytes(e);
+  return decodeBlobImage(new Blob([t.buffer], { type: `image/png` }));
 }
 
-async function dl(e) {
+async function fetchSliderImage(e) {
   let t = new AbortController(),
     n = setTimeout(() => t.abort(), bgSliderState.Qc);
   try {
@@ -337,13 +350,13 @@ async function dl(e) {
       signal: t.signal,
     });
     if (!n.ok) throw Error(`滑块图片读取失败（HTTP ${n.status}）`);
-    return await ll(await n.blob());
+    return await decodeBlobImage(await n.blob());
   } finally {
     clearTimeout(n);
   }
 }
 
-function pl(e, t) {
+function runWithTimeout(e, t) {
   return new Promise((n, r) => {
     let i = !1,
       a = setTimeout(() => {
@@ -360,14 +373,17 @@ function pl(e, t) {
   });
 }
 
-async function ml(e) {
+async function captureDebuggerScreenshot(e) {
   let t = { tabId: e },
     n = !1;
   try {
     ((n = !0),
-      await pl(() => chrome.debugger.attach(t, `1.3`), `CDP debugger.attach`),
-      await pl(() => chrome.debugger.sendCommand(t, `Page.bringToFront`), `CDP Page.bringToFront`));
-    let e = await pl(
+      await runWithTimeout(() => chrome.debugger.attach(t, `1.3`), `CDP debugger.attach`),
+      await runWithTimeout(
+        () => chrome.debugger.sendCommand(t, `Page.bringToFront`),
+        `CDP Page.bringToFront`,
+      ));
+    let e = await runWithTimeout(
       () =>
         chrome.debugger.sendCommand(t, `Page.captureScreenshot`, {
           format: `png`,
@@ -377,27 +393,30 @@ async function ml(e) {
       `CDP Page.captureScreenshot`,
     );
     if (!e.data) throw Error(`CDP 截图返回空数据`);
-    return await ul(e.data);
+    return await decodeBase64Image(e.data);
   } finally {
-    n && (await pl(() => chrome.debugger.detach(t), `CDP debugger.detach`).catch(() => {}));
+    n &&
+      (await runWithTimeout(() => chrome.debugger.detach(t), `CDP debugger.detach`).catch(
+        () => {},
+      ));
   }
 }
 
-function hl(e) {
-  return e.width >= 80 && e.height >= 40 && e.width * e.height <= bgSliderState.Zc;
+function isUsableBackgroundImage(image) {
+  return !!checkinRules().slider_image_usable(image.width, image.height, false, bgSliderState.Zc);
 }
 
-function gl(e) {
-  return e.width >= 6 && e.height >= 6 && e.width * e.height <= 4e6;
+function isUsablePieceImage(image) {
+  return !!checkinRules().slider_image_usable(image.width, image.height, true, bgSliderState.Zc);
 }
 
-function _l(e, t) {
+function aspectRatiosMatch(e, t) {
   let n = e.width / Math.max(1, e.height),
     r = t.width / Math.max(1, t.height);
   return Math.abs(Math.log(n / r)) <= 0.09;
 }
 
-function vl(e, t, n) {
+function resizeImage(e, t, n) {
   if (
     ((t = Math.round(t)),
     (n = Math.round(n)),
@@ -418,30 +437,30 @@ function vl(e, t, n) {
   return { width: t, height: n, data: s.data };
 }
 
-async function yl(e, t) {
+async function loadSliderImages(e, t) {
   if (t.backgroundSource && (t.pieceSource || t.referenceBackgroundSource))
     try {
-      let e = await dl(t.backgroundSource),
+      let e = await fetchSliderImage(t.backgroundSource),
         [n, r] = await Promise.all([
-          t.pieceSource ? dl(t.pieceSource).catch(() => void 0) : void 0,
+          t.pieceSource ? fetchSliderImage(t.pieceSource).catch(() => void 0) : void 0,
           t.referenceBackgroundSource
-            ? dl(t.referenceBackgroundSource).catch(() => void 0)
+            ? fetchSliderImage(t.referenceBackgroundSource).catch(() => void 0)
             : void 0,
         ]);
       if (
-        hl(e) &&
-        _l(e, t.backgroundRect) &&
-        (!n || (gl(n) && (!t.pieceRect || _l(n, t.pieceRect)))) &&
-        (!r || (hl(r) && _l(r, t.backgroundRect))) &&
+        isUsableBackgroundImage(e) &&
+        aspectRatiosMatch(e, t.backgroundRect) &&
+        (!n || (isUsablePieceImage(n) && (!t.pieceRect || aspectRatiosMatch(n, t.pieceRect)))) &&
+        (!r || (isUsableBackgroundImage(r) && aspectRatiosMatch(r, t.backgroundRect))) &&
         (n || r)
       ) {
         let i = e.width / t.backgroundRect.width,
           a = e.height / t.backgroundRect.height,
-          o = n && t.pieceRect ? vl(n, t.pieceRect.width * i, t.pieceRect.height * a) : n;
+          o = n && t.pieceRect ? resizeImage(n, t.pieceRect.width * i, t.pieceRect.height * a) : n;
         return {
           background: e,
-          referenceBackground: r ? vl(r, e.width, e.height) : void 0,
-          template: o ? al(o) : void 0,
+          referenceBackground: r ? resizeImage(r, e.width, e.height) : void 0,
+          template: o ? trimPieceAlpha(o) : void 0,
           source: `raw-image`,
           imageScaleX: i,
           imageScaleY: a,
@@ -450,13 +469,13 @@ async function yl(e, t) {
         };
       }
     } catch {}
-  let n = await ml(e),
+  let n = await captureDebuggerScreenshot(e),
     r = n.width / t.viewportWidth,
     i = n.height / t.viewportHeight;
   if (!Number.isFinite(r) || !Number.isFinite(i) || r < 0.25 || i < 0.25 || r > 8 || i > 8)
     throw Error(`无法建立截图像素与页面坐标的比例`);
   let a = t.backgroundRect.x * r,
-    o = el(n, {
+    o = cropImageBuffer(n, {
       x: a,
       y: t.backgroundRect.y * i,
       width: t.backgroundRect.width * r,
@@ -467,13 +486,13 @@ async function yl(e, t) {
     l = 0;
   if (t.pieceRect) {
     let e = t.pieceRect.x * r,
-      a = el(n, {
+      a = cropImageBuffer(n, {
         x: e,
         y: t.pieceRect.y * i,
         width: t.pieceRect.width * r,
         height: t.pieceRect.height * i,
       });
-    ((l = e - Math.round(e)), (c = al(sl(a) ?? a)));
+    ((l = e - Math.round(e)), (c = trimPieceAlpha(extractOutlinePiece(a) ?? a)));
   }
   return {
     background: o,
@@ -486,14 +505,14 @@ async function yl(e, t) {
   };
 }
 
-function Sl(e) {
+function stopMatchWorker(e) {
   ((bgSliderState.xl = !0), (bgSliderState.bl = null));
   try {
     e.terminate();
   } catch {}
 }
 
-function Cl() {
+function getMatchWorker() {
   return (
     bgSliderState.bl ||
     (bgSliderState.xl
@@ -502,17 +521,17 @@ function Cl() {
           try {
             let t = new Worker(chrome.runtime.getURL(`opencv/template-matching-worker.js`)),
               n = setTimeout(() => {
-                (Sl(t), e(null));
+                (stopMatchWorker(t), e(null));
               }, 8e3),
               r = (i) => {
                 (i.data === `ready` || i.data === `error`) &&
                   (clearTimeout(n),
                   t.removeEventListener(`message`, r),
-                  i.data === `ready` ? e(t) : (Sl(t), e(null)));
+                  i.data === `ready` ? e(t) : (stopMatchWorker(t), e(null)));
               };
             (t.addEventListener(`message`, r),
               t.addEventListener(`error`, () => {
-                (clearTimeout(n), Sl(t), e(null));
+                (clearTimeout(n), stopMatchWorker(t), e(null));
               }));
           } catch {
             ((bgSliderState.xl = !0), (bgSliderState.bl = null), e(null));
@@ -522,8 +541,8 @@ function Cl() {
   );
 }
 
-async function wl(e, t, n = !1) {
-  let r = await Cl();
+async function matchTemplateWithWorker(e, t, n = !1) {
+  let r = await getMatchWorker();
   if (!r) return null;
   let i = `slider-match-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   return new Promise((a) => {
@@ -540,10 +559,10 @@ async function wl(e, t, n = !1) {
             : o({ x: e.data.x, y: e.data.y, confidence: e.data.maxVal }));
       },
       c = () => {
-        (Sl(r), o(null));
+        (stopMatchWorker(r), o(null));
       },
       l = setTimeout(() => {
-        (Sl(r), o(null));
+        (stopMatchWorker(r), o(null));
       }, 12e3);
     (r.addEventListener(`message`, s), r.addEventListener(`error`, c));
     let u = new ImageData(new Uint8ClampedArray(e.data), e.width, e.height),
@@ -551,13 +570,13 @@ async function wl(e, t, n = !1) {
     try {
       r.postMessage({ id: i, search: u, template: d, useMask: n }, [u.data.buffer, d.data.buffer]);
     } catch {
-      (Sl(r), o(null));
+      (stopMatchWorker(r), o(null));
     }
   });
 }
 
-function Tl(e) {
-  let t = nl(e),
+function computeGradientMagnitude(e) {
+  let t = createLuminanceMap(e),
     n = new Float32Array(e.width * e.height);
   for (let r = 1; r < e.height - 1; r += 1)
     for (let i = 1; i < e.width - 1; i += 1) {
@@ -576,7 +595,7 @@ function Tl(e) {
   return n;
 }
 
-function El(e) {
+function collectOutlineSamples(e) {
   let { image: t } = e,
     n = [];
   if (!e.shapedAlpha) {
@@ -594,12 +613,12 @@ function El(e) {
   return n;
 }
 
-function Dl(e, t, n, r, i = !1) {
-  let a = El(t),
+function matchContourCandidates(e, t, n, r, i = !1) {
+  let a = collectOutlineSamples(t),
     o = t.image.width,
     s = t.image.height;
   if (a.length < 18 || o >= e.width || s >= e.height) return null;
-  let c = Tl(e),
+  let c = computeGradientMagnitude(e),
     l = Math.max(0, Math.round(n)),
     u = e.width - o,
     d = Math.max(4, Math.round(s * 0.22)),
@@ -633,7 +652,13 @@ function Dl(e, t, n, r, i = !1) {
     S = y / x,
     C = Math.sqrt(Math.max(0, b / x - S * S)),
     w = C > 0 ? (v - S) / C : 0,
-    T = rl(g, m, _, Math.max(3, Math.round(o * 0.3)), Math.max(2, Math.round(s * 0.25))),
+    T = readCandidateMargin(
+      g,
+      m,
+      _,
+      Math.max(3, Math.round(o * 0.3)),
+      Math.max(2, Math.round(s * 0.25)),
+    ),
     E = (T.margin ?? 0) / Math.max(0.01, Math.abs(v)),
     D = Math.max(0, Math.min(0.99, 0.32 + w * 0.065 + E * 1.8));
   return w < 1.25 || D < 0.46
@@ -648,7 +673,7 @@ function Dl(e, t, n, r, i = !1) {
       };
 }
 
-function Ol(e, t, n, r, i, a) {
+function matchBackgroundDelta(e, t, n, r, i, a) {
   if (e.width !== t.width || e.height !== t.height) return null;
   let o = n.image.width,
     s = n.image.height;
@@ -711,7 +736,13 @@ function Ol(e, t, n, r, i, a) {
   let D = T / S.length,
     O = Math.sqrt(Math.max(0, E / S.length - D * D)),
     k = O > 0 ? (w - D) / O : 0,
-    A = rl(S, b, C, Math.max(3, Math.round(o * 0.35)), Math.max(3, Math.round(s * 0.35))),
+    A = readCandidateMargin(
+      S,
+      b,
+      C,
+      Math.max(3, Math.round(o * 0.35)),
+      Math.max(3, Math.round(s * 0.35)),
+    ),
     ee = (A.margin ?? 0) / Math.max(1, w),
     te = Math.max(
       0,
@@ -732,7 +763,7 @@ function Ol(e, t, n, r, i, a) {
       };
 }
 
-function kl(e, t = 2) {
+function buildPieceMask(e, t = 2) {
   let { image: n } = e,
     r = [],
     i = [],
@@ -775,7 +806,7 @@ function kl(e, t = 2) {
   return { inside: r, outside: i, boundary: a };
 }
 
-function Al(e, t, n, r, i) {
+function measureMaskStats(e, t, n, r, i) {
   let a = 0,
     o = 0;
   for (let s of i) {
@@ -786,14 +817,14 @@ function Al(e, t, n, r, i) {
   return { mean: s, std: Math.sqrt(Math.max(0, o / i.length - s * s)) };
 }
 
-function jl(e, t, n, r, i = !1) {
+function matchHoleSilhouette(e, t, n, r, i = !1) {
   if (!t.shapedAlpha) return null;
   let a = t.image.width,
     o = t.image.height;
   if (a >= e.width || o >= e.height) return null;
-  let s = kl(t);
+  let s = buildPieceMask(t);
   if (s.inside.length < 24 || s.outside.length < 12 || s.boundary.length < 20) return null;
-  let c = nl(e),
+  let c = createLuminanceMap(e),
     l = Math.max(0, Math.round(n)),
     u = e.width - a,
     d = Math.max(4, Math.round(o * 0.25)),
@@ -814,8 +845,8 @@ function jl(e, t, n, r, i = !1) {
     C = 0;
   for (let t = f; t <= p; t += 1)
     for (let n = l; n <= u; n += 1) {
-      let r = Al(c, e.width, n, t, s.inside),
-        i = Al(c, e.width, n, t, s.outside),
+      let r = measureMaskStats(c, e.width, n, t, s.inside),
+        i = measureMaskStats(c, e.width, n, t, s.outside),
         u = Math.abs(i.mean - r.mean) / 255,
         d = 1 - Math.min(1, r.std / 40),
         p = Math.min(1, i.std / 18);
@@ -844,7 +875,13 @@ function jl(e, t, n, r, i = !1) {
   let w = x / b,
     T = Math.sqrt(Math.max(0, S / b - w * w)),
     E = T > 0 ? (y - w) / T : 0,
-    D = rl(_, m, v, Math.max(3, Math.round(a * 0.4)), Math.max(3, Math.round(o * 0.3))),
+    D = readCandidateMargin(
+      _,
+      m,
+      v,
+      Math.max(3, Math.round(a * 0.4)),
+      Math.max(3, Math.round(o * 0.3)),
+    ),
     O = D.margin == null ? void 0 : D.margin / Math.max(0.01, y),
     k = Math.max(
       0,
@@ -863,7 +900,7 @@ function jl(e, t, n, r, i = !1) {
       };
 }
 
-function Ml(e) {
+function collectHoleOutline(e) {
   let { width: t, height: n, data: r } = e.image,
     i = [],
     a = (e, n) => r[(n * t + e) * 4 + 3] >= 128;
@@ -901,11 +938,11 @@ function Ml(e) {
     : [];
 }
 
-function Nl(e, t, n, r, i = !1, a = []) {
+function matchOutlineProfile(e, t, n, r, i = !1, a = []) {
   if (!t.shapedAlpha) return null;
   let { width: o, height: s } = t.image;
   if (o >= e.width || s >= e.height) return null;
-  let c = Ml(t),
+  let c = collectHoleOutline(t),
     l = new Uint16Array(12);
   for (let e of c) l[e.bin] += 1;
   let u = Array.from(l, (e, t) => ({ total: e, bin: t }))
@@ -923,7 +960,7 @@ function Nl(e, t, n, r, i = !1, a = []) {
   let v = m - p + 1,
     y = _ - g + 1;
   if (v * y * c.length * (f * 2 + 1) > 9e7) return null;
-  let b = nl(e),
+  let b = createLuminanceMap(e),
     x = new Float32Array(b.length),
     S = new Float32Array(b.length),
     C = e.width;
@@ -973,7 +1010,7 @@ function Nl(e, t, n, r, i = !1, a = []) {
       ((w[u] = s), o >= 0.6 && i >= 0.8 && s > O && ((D = u), (O = s)));
     }
   if (D < 0 || O < 0.7) return null;
-  let k = rl(
+  let k = readCandidateMargin(
       w,
       v,
       D,
@@ -993,7 +1030,7 @@ function Nl(e, t, n, r, i = !1, a = []) {
       };
 }
 
-function Pl(e) {
+function isReliableOutlineCandidate(e) {
   return (
     e.method.split(`+`).some((e) => e === `hole-silhouette` || e === `outline-profile`) &&
     e.confidence >= 0.66 &&
@@ -1001,25 +1038,28 @@ function Pl(e) {
   );
 }
 
-function Fl(e) {
+function hasUsablePieceTexture(e) {
   if (!e.shapedAlpha) return !0;
-  let t = kl(e);
-  return t.inside.length < 24 || Al(nl(e.image), e.image.width, 0, 0, t.inside).std >= 10;
+  let t = buildPieceMask(e);
+  return (
+    t.inside.length < 24 ||
+    measureMaskStats(createLuminanceMap(e.image), e.image.width, 0, 0, t.inside).std >= 10
+  );
 }
 
-function Il(e, t, n, r = !1) {
+function cropSearchRegion(e, t, n, r = !1) {
   if (r) return { image: e, offsetY: 0 };
   let i = Math.max(5, Math.round(t.image.height * 0.28)),
     a = Math.max(0, Math.round(n - i)),
     o = Math.min(e.height, Math.round(n + t.image.height + i));
-  return { image: el(e, { x: 0, y: a, width: e.width, height: o - a }), offsetY: a };
+  return { image: cropImageBuffer(e, { x: 0, y: a, width: e.width, height: o - a }), offsetY: a };
 }
 
-function Ll(e, t) {
+function chooseBestCandidate(e, t) {
   if (e.length === 0) return null;
   let n = Math.max(4, t * 0.16),
     r = [...e].sort((e, t) => t.confidence - e.confidence),
-    i = r.filter(Pl);
+    i = r.filter(isReliableOutlineCandidate);
   if (i.length > 0) {
     let e = i[0];
     return {
@@ -1048,12 +1088,12 @@ function Ll(e, t) {
   return { candidate: a, rivalCount: s.length };
 }
 
-function Rl(e, t) {
+function createDefaultPieceTemplate(e, t) {
   let n = e.pieceRect?.width ?? Math.max(28, Math.min(64, e.handleRect.width)),
     r = e.pieceRect?.height ?? n,
     i = Math.max(8, Math.min(t.background.width - 1, Math.round(n * t.imageScaleX))),
     a = Math.max(8, Math.min(t.background.height - 1, Math.round(r * t.imageScaleY))),
-    o = $c(i, a);
+    o = createRgbaBuffer(i, a);
   return (
     o.data.fill(255),
     {
@@ -1066,8 +1106,8 @@ function Rl(e, t) {
   );
 }
 
-async function Bl(e, t, n = []) {
-  let r = t.template ?? Rl(e, t);
+async function matchGapCandidates(e, t, n = []) {
+  let r = t.template ?? createDefaultPieceTemplate(e, t);
   if (r.image.width >= t.background.width || r.image.height >= t.background.height) return null;
   let i = e.pieceRect?.x ?? e.backgroundRect.x,
     a = Math.max(
@@ -1093,20 +1133,21 @@ async function Bl(e, t, n = []) {
     d = a + Math.max(3, r.image.width * bgSliderState.zl);
   if (d > t.background.width - r.image.width) return null;
   if (t.referenceBackground) {
-    let e = Ol(t.background, t.referenceBackground, r, d, s, !c);
+    let e = matchBackgroundDelta(t.background, t.referenceBackground, r, d, s, !c);
     e && u.push(e);
   }
-  let f = jl(t.background, r, d, s, !c);
+  let f = matchHoleSilhouette(t.background, r, d, s, !c);
   f && u.push(f);
-  let p = (e) => e != null && Pl(e) && !n.some((t) => Math.abs(e.x - t.x) <= t.radius),
-    m = p(f) ? null : Nl(t.background, r, d, s, !c, n);
+  let p = (e) =>
+      e != null && isReliableOutlineCandidate(e) && !n.some((t) => Math.abs(e.x - t.x) <= t.radius),
+    m = p(f) ? null : matchOutlineProfile(t.background, r, d, s, !c, n);
   m && u.push(m);
   let h = r.shapedAlpha && ![f, m].some(p),
     g = [f, m].some(p),
-    _ = g ? null : Dl(t.background, r, d, s, !c);
+    _ = g ? null : matchContourCandidates(t.background, r, d, s, !c);
   _ && u.push(_);
-  let v = Il(t.background, r, s, !c),
-    y = l || g ? null : await wl(v.image, r.image, r.shapedAlpha);
+  let v = cropSearchRegion(t.background, r, s, !c),
+    y = l || g ? null : await matchTemplateWithWorker(v.image, r.image, r.shapedAlpha);
   y &&
     y.confidence >= 0.42 &&
     y.x >= d &&
@@ -1117,12 +1158,12 @@ async function Bl(e, t, n = []) {
     r.image.width *
     r.image.height;
   if (!l && !g && b > 0 && b <= 9e7) {
-    let e = il(v.image, r.image, r.shapedAlpha ? 0.28 : 0.36);
+    let e = matchTemplateNcc(v.image, r.image, r.shapedAlpha ? 0.28 : 0.36);
     e && e.x >= d && u.push({ ...e, y: e.y + v.offsetY, method: `ncc` });
   }
   let x = n.length ? u.filter((e) => !n.some((t) => Math.abs(e.x - t.x) <= t.radius)) : u;
   if (x.length === 0) return null;
-  let S = Ll(x, r.image.width);
+  let S = chooseBestCandidate(x, r.image.width);
   if (!S) return null;
   let { candidate: C, rivalCount: w } = S,
     T =
@@ -1137,7 +1178,7 @@ async function Bl(e, t, n = []) {
           Math.abs(e.y - C.y) <= Math.max(2, r.image.height * 0.06),
       ),
     E = h && !T,
-    D = Pl(C),
+    D = isReliableOutlineCandidate(C),
     O = u.length >= 2 && C.method.includes(`+`) ? 0.48 : D ? 0.58 : r.shapedAlpha ? 0.62 : 0.68;
   if (C.confidence < O) return null;
   let k = E && !D ? Math.min(C.confidence, 0.6) : C.confidence;
@@ -1158,127 +1199,141 @@ async function Bl(e, t, n = []) {
   };
 }
 
-function Vl(e) {
-  return !!e && [e.x, e.y, e.width, e.height].every(Number.isFinite) && e.width > 0 && e.height > 0;
+const geometryErrors = [
+  null,
+  `页面视口尺寸无效`,
+  `滑块控件包含无效几何信息`,
+  `拼图块几何信息无效`,
+  `滑块背景图尺寸过小`,
+  `滑块轨道没有足够的可拖动行程`,
+  `滑块背景图没有完整显示在当前视口`,
+  `滑块把手没有完整显示在当前视口`,
+  `滑块把手与轨道位置不一致`,
+];
+
+function readRectangle(rectangle) {
+  return rectangle ? [rectangle.x, rectangle.y, rectangle.width, rectangle.height] : [0, 0, 0, 0];
 }
 
-function Hl(e, t, n) {
-  let r = Math.max(0, e.x),
-    i = Math.max(0, e.y),
-    a = Math.min(t, e.x + e.width),
-    o = Math.min(n, e.y + e.height);
-  return (Math.max(0, a - r) * Math.max(0, o - i)) / Math.max(1, e.width * e.height);
+function encodeSliderGeometry(geometry) {
+  return [
+    geometry.viewportWidth,
+    geometry.viewportHeight,
+    ...readRectangle(geometry.panelRect),
+    ...readRectangle(geometry.backgroundRect),
+    ...readRectangle(geometry.trackRect),
+    ...readRectangle(geometry.handleRect),
+    Number(!!geometry.pieceRect),
+    ...readRectangle(geometry.pieceRect),
+  ];
 }
 
-function Ul(e) {
-  if (
-    !Number.isFinite(e.viewportWidth) ||
-    !Number.isFinite(e.viewportHeight) ||
-    e.viewportWidth < 100 ||
-    e.viewportHeight < 100
-  )
-    return `页面视口尺寸无效`;
-  if (!Vl(e.panelRect) || !Vl(e.backgroundRect) || !Vl(e.trackRect) || !Vl(e.handleRect))
-    return `滑块控件包含无效几何信息`;
-  if (e.pieceRect && !Vl(e.pieceRect)) return `拼图块几何信息无效`;
-  if (e.backgroundRect.width < 80 || e.backgroundRect.height < 40) return `滑块背景图尺寸过小`;
-  if (e.trackRect.width - e.handleRect.width < 20) return `滑块轨道没有足够的可拖动行程`;
-  if (Hl(e.backgroundRect, e.viewportWidth, e.viewportHeight) < 0.96)
-    return `滑块背景图没有完整显示在当前视口`;
-  if (Hl(e.handleRect, e.viewportWidth, e.viewportHeight) < 0.98)
-    return `滑块把手没有完整显示在当前视口`;
-  let t = e.handleRect.y + e.handleRect.height / 2;
-  return t < e.trackRect.y - e.handleRect.height ||
-    t > e.trackRect.y + e.trackRect.height + e.handleRect.height
-    ? `滑块把手与轨道位置不一致`
-    : null;
+export function validateSliderGeometry(geometry) {
+  const code = withRustF64(encodeSliderGeometry(geometry), (rules, pointer, length) =>
+    rules.slider_geometry_error(pointer, length),
+  );
+  return geometryErrors[code];
 }
 
-function Wl(e, t, n) {
-  return Math.min(n, Math.max(t, e));
+export function calculateProbeDistance(geometry) {
+  const pieceRect = geometry.pieceRect,
+    handleRect = geometry.handleRect,
+    trackRect = geometry.trackRect;
+  return checkinRules().slider_probe_distance(
+    Number(!!pieceRect),
+    pieceRect ? pieceRect.width : 0,
+    handleRect.width,
+    trackRect.x,
+    trackRect.width,
+    handleRect.x,
+  );
 }
 
-function Gl(e, t, n, r = 0) {
-  let i = Ul(e);
-  if (i) return { ok: !1, errorCode: `invalid-geometry`, error: i };
-  if (
-    !Number.isFinite(t.imageScaleX) ||
-    !Number.isFinite(t.imageScaleY) ||
-    t.imageScaleX <= 0 ||
-    t.imageScaleY <= 0
-  )
-    return { ok: !1, errorCode: `invalid-geometry`, error: `图片像素比例无效` };
-  if (!Number.isFinite(n.confidence) || n.confidence < 0.45)
-    return { ok: !1, errorCode: `match-not-found`, error: `缺口匹配置信度不足` };
-  if (n.confidenceMargin != null && n.confidenceMargin < 0.006 && n.confidence < 0.72)
-    return { ok: !1, errorCode: `match-ambiguous`, error: `缺口存在多个相近候选位置` };
-  if (n.rivalCount > 0 && n.confidence < 0.86)
+export function buildSliderPlan(geometry, image, candidate, correctionPx = 0) {
+  const values = [
+    ...encodeSliderGeometry(geometry),
+    image.imageScaleX,
+    image.imageScaleY,
+    image.cropOffsetX,
+    image.cropOffsetPieceX,
+    Number(image.source === `raw-image`),
+    candidate.confidence,
+    Number(candidate.confidenceMargin != null),
+    candidate.confidenceMargin != null ? candidate.confidenceMargin : 0,
+    candidate.rivalCount,
+    candidate.x,
+    candidate.candidateCount,
+    candidate.templateOffsetX,
+    candidate.templateWidth,
+    candidate.templateOriginalWidth,
+    Number.isFinite(correctionPx) ? correctionPx : 0,
+  ];
+  const evaluation = withRustF64(values, (rules, pointer, length) => {
+    const code = rules.slider_evaluate_plan(pointer, length),
+      output = new Float64Array(rules.memory.buffer, pointer, length);
+    return { code, output: Array.from(output.subarray(0, 9)) };
+  });
+  if (evaluation.code >= 1 && evaluation.code <= 8)
+    return { ok: false, errorCode: `invalid-geometry`, error: geometryErrors[evaluation.code] };
+  if (evaluation.code === 9)
+    return { ok: false, errorCode: `invalid-geometry`, error: `图片像素比例无效` };
+  if (evaluation.code === 10)
+    return { ok: false, errorCode: `match-not-found`, error: `缺口匹配置信度不足` };
+  if (evaluation.code === 11)
     return {
-      ok: !1,
+      ok: false,
       errorCode: `match-ambiguous`,
-      error: `图上有 ${n.rivalCount + 1} 个分数接近的候选缺口，无法确定唯一目标`,
+      error: `缺口存在多个相近候选位置`,
     };
-  let a = (n.x - t.cropOffsetX) / t.imageScaleX,
-    o = e.pieceRect,
-    s =
-      o && t.source === `raw-image`
-        ? (n.templateOffsetX / Math.max(1, n.templateOriginalWidth)) * o.width
-        : n.templateOffsetX / t.imageScaleX,
-    c = o ? o.x - e.backgroundRect.x + s - t.cropOffsetPieceX / t.imageScaleX : 0,
-    l =
-      o && t.source === `raw-image`
-        ? (n.templateWidth / Math.max(1, n.templateOriginalWidth)) * o.width
-        : n.templateWidth / t.imageScaleX,
-    u = a - c,
-    d = e.backgroundRect.width - (o?.width ?? l),
-    f = e.trackRect.width - e.handleRect.width,
-    p = e.trackRect.x + e.trackRect.width - (e.handleRect.x + e.handleRect.width);
-  if (d < 20 || f < 20 || p < 2)
-    return { ok: !1, errorCode: `invalid-geometry`, error: `滑块或拼图块没有有效行程` };
-  if (u <= 1 || u > d + Math.max(3, l * 0.15))
+  if (evaluation.code === 12)
     return {
-      ok: !1,
-      errorCode: `distance-out-of-range`,
-      error: `识别出的拼图距离超出范围（${u.toFixed(1)}px）`,
+      ok: false,
+      errorCode: `match-ambiguous`,
+      error: `图上有 ${candidate.rivalCount + 1} 个分数接近的候选缺口，无法确定唯一目标`,
     };
-  let m = f / d,
-    h = m >= 0.45 && m <= 1.8 ? m : 1,
-    g = Wl(Number.isFinite(r) ? r : 0, -10, 10),
-    _ = u * h + g;
-  return _ < 2 || _ > p
-    ? {
-        ok: !1,
-        errorCode: `distance-out-of-range`,
-        error: `换算后的把手距离超出轨道（${_.toFixed(1)}/${p.toFixed(1)}px）`,
-      }
-    : {
-        ok: !0,
-        plan: {
-          gapX: Math.round(a * 10) / 10,
-          distance: Math.round(_ * 100) / 100,
-          diagnostics: {
-            source: t.source,
-            imageScaleX: Math.round(t.imageScaleX * 1e3) / 1e3,
-            imageScaleY: Math.round(t.imageScaleY * 1e3) / 1e3,
-            imageDistance: Math.round(u * 10) / 10,
-            handleRange: Math.round(f * 10) / 10,
-            pieceRange: Math.round(d * 10) / 10,
-            conversionRatio: Math.round(h * 1e3) / 1e3,
-            correctionPx: g,
-            candidateCount: n.candidateCount,
-            confidenceMargin: n.confidenceMargin,
-            rivalCount: n.rivalCount,
-            cropOffsetX: Math.round(t.cropOffsetX * 100) / 100,
-          },
-        },
-      };
+  if (evaluation.code === 13)
+    return {
+      ok: false,
+      errorCode: `invalid-geometry`,
+      error: `滑块或拼图块没有有效行程`,
+    };
+  if (evaluation.code === 14)
+    return {
+      ok: false,
+      errorCode: `distance-out-of-range`,
+      error: `识别出的拼图距离超出范围（${evaluation.output[2].toFixed(1)}px）`,
+    };
+  if (evaluation.code === 15)
+    return {
+      ok: false,
+      errorCode: `distance-out-of-range`,
+      error: `换算后的把手距离超出轨道（${evaluation.output[1].toFixed(1)}/${evaluation.output[8].toFixed(1)}px）`,
+    };
+  const output = evaluation.output;
+  return {
+    ok: true,
+    plan: {
+      gapX: Math.round(output[0] * 10) / 10,
+      distance: Math.round(output[1] * 100) / 100,
+      diagnostics: {
+        source: image.source,
+        imageScaleX: Math.round(image.imageScaleX * 1e3) / 1e3,
+        imageScaleY: Math.round(image.imageScaleY * 1e3) / 1e3,
+        imageDistance: Math.round(output[2] * 10) / 10,
+        handleRange: Math.round(output[3] * 10) / 10,
+        pieceRange: Math.round(output[4] * 10) / 10,
+        conversionRatio: Math.round(output[5] * 1e3) / 1e3,
+        correctionPx: output[6],
+        candidateCount: candidate.candidateCount,
+        confidenceMargin: candidate.confidenceMargin,
+        rivalCount: candidate.rivalCount,
+        cropOffsetX: Math.round(output[7] * 100) / 100,
+      },
+    },
+  };
 }
 
-function Jl(e, t) {
-  return { width: e, height: t, data: new Uint8ClampedArray(e * t * 4) };
-}
-
-function Yl(e, t) {
+function buildDifferenceMask(e, t) {
   if (e.width !== t.width || e.height !== t.height) return null;
   let n = new Uint8Array(e.width * e.height);
   for (let r = 0; r < n.length; r += 1) {
@@ -1293,7 +1348,7 @@ function Yl(e, t) {
   return n;
 }
 
-function Xl(e, t, n, r = bgSliderState.Kl) {
+function findDifferenceRegions(e, t, n, r = bgSliderState.Kl) {
   let i = new Uint8Array(e.length),
     a = [],
     o = [];
@@ -1333,12 +1388,12 @@ function Xl(e, t, n, r = bgSliderState.Kl) {
   return a.sort((e, t) => t.area - e.area);
 }
 
-function Zl(e) {
+function measureProbePiece(e) {
   let { before: t, after: n, handleDeltaCss: r, pixelRatio: i, backgroundRect: a } = e;
   if (!Number.isFinite(r) || Math.abs(r) < 4)
     return { ok: !1, reason: `探测位移过小，无法分离碎片` };
   if (!Number.isFinite(i) || i <= 0) return { ok: !1, reason: `截图像素比无效` };
-  let o = Yl(t, n);
+  let o = buildDifferenceMask(t, n);
   if (!o) return { ok: !1, reason: `两张截图尺寸不一致` };
   let s = Math.max(0, Math.floor(a.x)),
     c = Math.max(0, Math.floor(a.y)),
@@ -1349,7 +1404,7 @@ function Zl(e) {
     let n = e >= c && e < u;
     for (let r = 0; r < t.width; r += 1) (!n || r < s || r >= l) && (o[e * t.width + r] = 0);
   }
-  let d = Xl(o, t.width, t.height);
+  let d = findDifferenceRegions(o, t.width, t.height);
   if (d.length === 0)
     return { ok: !1, reason: `探测移动后画面没有可识别的变化，碎片可能没有跟随把手` };
   if (d.length === 1)
@@ -1369,7 +1424,7 @@ function Zl(e) {
   let y = g / v;
   if (!Number.isFinite(y) || y < 0.25 || y > 2.5)
     return { ok: !1, reason: `测得的行程比 ${y.toFixed(3)} 超出合理范围` };
-  let b = Jl(h.width, h.height),
+  let b = createRgbaBuffer(h.width, h.height),
     x = 0;
   for (let e = 0; e < h.height; e += 1)
     for (let r = 0; r < h.width; r += 1) {
@@ -1402,82 +1457,62 @@ function Zl(e) {
       };
 }
 
-function Ql(e, t, n) {
-  return Math.min(n, Math.max(t, e));
+const dragRandomCount = 128;
+const dragOutputStart = 2 + dragRandomCount;
+const dragBufferLength = dragOutputStart + 78;
+
+export function createDragPath(
+  distance,
+  startX,
+  startY,
+  viewportWidth,
+  viewportHeight,
+  random = Math.random,
+  maximum = Infinity,
+) {
+  const values = Array(dragBufferLength).fill(0);
+  values[0] = distance;
+  values[1] = maximum;
+  for (let index = 0; index < dragRandomCount; index += 1) values[2 + index] = random();
+  return withRustF64(values, (rules, pointer, length) => {
+    const count = rules.slider_drag_path(
+      pointer,
+      length,
+      startX,
+      startY,
+      viewportWidth,
+      viewportHeight,
+    );
+    const output = new Float64Array(rules.memory.buffer, pointer, length),
+      points = [];
+    for (let index = 0; index < count; index += 1)
+      points.push({
+        x: output[dragOutputStart + index * 3],
+        y: output[dragOutputStart + index * 3 + 1],
+        delayMs: output[dragOutputStart + index * 3 + 2],
+      });
+    return points;
+  });
 }
 
-function $l(e, t = Math.random, n = 1 / 0) {
-  if (!Number.isFinite(e) || e <= 0)
-    return [
-      { dx: 0, delayMs: 20 },
-      { dx: 0, delayMs: 20 },
-    ];
-  let r = Math.min(e, n),
-    i = Ql(14 + Math.round(r / 45) + Math.round(t() * 3), 14, 23),
-    a = r >= 45 ? 3 : 2,
-    o = i - a,
-    s = r * (r >= 45 ? 0.965 : 0.93),
-    c = [],
-    l = 0;
-  for (let e = 1; e <= o; e += 1) {
-    let n = e / o,
-      r = n < 0.5 ? 4 * n ** 3 : 1 - (-2 * n + 2) ** 3 / 2,
-      i = Math.min(s, Math.max(l, Math.round(s * r)));
-    (c.push({
-      dx: i - l,
-      delayMs: n < 0.7 ? 14 + Math.round(t() * 14) : 22 + Math.round(t() * 24),
-    }),
-      (l = i));
-  }
-  for (let e = 1; e <= a; e += 1) {
-    let n = r - l,
-      i = e === a ? n : n * 0.5,
-      o = e === a ? r : l + i;
-    (c.push({ dx: o - l, delayMs: 34 + e * 12 + Math.round(t() * 26) }), (l = o));
-  }
-  let u = c.reduce((e, t) => e + t.dx, 0);
-  return ((c[c.length - 1].dx += r - u), c);
+export function createProbePath(startX, startY, distance, random = Math.random) {
+  const values = Array(35).fill(0);
+  for (let index = 0; index < 14; index += 1) values[index] = random();
+  return withRustF64(values, (rules, pointer, length) => {
+    const count = rules.slider_probe_path(pointer, length, startX, startY, distance),
+      output = new Float64Array(rules.memory.buffer, pointer, length),
+      points = [];
+    for (let index = 0; index < count; index += 1)
+      points.push({
+        x: output[14 + index * 3],
+        y: output[14 + index * 3 + 1],
+        delayMs: output[14 + index * 3 + 2],
+      });
+    return points;
+  });
 }
 
-function eu(e, t, n, r, i, a = Math.random) {
-  let o = [],
-    s = e,
-    c = (a() - 0.5) * 2.4,
-    l = Ql(e + n.reduce((e, t) => e + t.dx, 0), 1, r - 1),
-    u = Ql(e, 1, r - 1);
-  for (let e = 0; e < n.length; e += 1) {
-    let d = n[e];
-    s += d.dx;
-    let f = (e + 1) / n.length,
-      p = 1 - f,
-      m = e === n.length - 1 ? 0 : (a() - 0.5) * 1.5 * p,
-      h = t + Math.sin(f * Math.PI) * c + m,
-      g = Math.min(l, Math.max(u, Math.round(Ql(s, 1, r - 1))));
-    (o.push({ x: g, y: Math.round(Ql(h, 1, i - 1)), delayMs: d.delayMs }), (u = g));
-  }
-  let d = o[o.length - 1];
-  return (
-    d && ((d.x = Ql(e + n.reduce((e, t) => e + t.dx, 0), 1, r - 1)), (d.y = Ql(t, 1, i - 1))),
-    o
-  );
-}
-
-function nu(e) {
-  let t = e.pieceRect?.width ?? Math.max(30, e.handleRect.width),
-    n = e.trackRect.x + e.trackRect.width - (e.handleRect.x + e.handleRect.width);
-  return Math.max(12, Math.min(t + 8, n * 0.42));
-}
-
-function ru(e, t, n, r) {
-  let i = [];
-  for (let a = 1; a <= 7; a += 1) {
-    let o = 1 - (1 - a / 7) ** 2;
-    i.push({ x: e + n * o, y: t + (r() - 0.5) * 1.2, delayMs: 16 + Math.round(r() * 14) });
-  }
-  return i;
-}
-
-function iu(e, t, n, r, i, a, o) {
+function locateGapFromBackground(e, t, n, r, i, a, o) {
   let s = {
       image: n,
       originalWidth: n.width,
@@ -1486,14 +1521,14 @@ function iu(e, t, n, r, i, a, o) {
       shapedAlpha: !0,
     },
     c = (e) => Math.abs(e - r) >= n.width * 0.5 && !o.some((t) => Math.abs(e - t) < n.width / 3),
-    l = jl(e, s, 0, a);
-  if (l && Pl(l) && c(l.x))
+    l = matchHoleSilhouette(e, s, 0, a);
+  if (l && isReliableOutlineCandidate(l) && c(l.x))
     return { x: l.x, confidence: l.confidence, method: `measured+silhouette` };
-  let u = Nl(e, s, 0, a, !1, [
+  let u = matchOutlineProfile(e, s, 0, a, !1, [
     { x: r, radius: Math.max(6, n.width * 0.5) },
     ...o.map((e) => ({ x: e, radius: Math.max(6, n.width / 3) })),
   ]);
-  if (u && Pl(u) && c(u.x))
+  if (u && isReliableOutlineCandidate(u) && c(u.x))
     return { x: u.x, confidence: u.confidence, method: `measured+outline-profile` };
   let d = Math.max(0, Math.ceil(i + n.width)),
     f = Math.max(3, Math.round(n.height * 0.12)),
@@ -1503,8 +1538,8 @@ function iu(e, t, n, r, i, a, o) {
     g = m - p;
   if (h < n.width || g < n.height) return null;
   let _ = (h - n.width + 1) * (g - n.height + 1) * n.width * n.height;
-  if (_ <= 0 || _ > 12e7 || !Fl(s)) return null;
-  let v = il(ou(t, d, p, h, g), n, 0.72);
+  if (_ <= 0 || _ > 12e7 || !hasUsablePieceTexture(s)) return null;
+  let v = matchTemplateNcc(cropImageRegion(t, d, p, h, g), n, 0.72);
   if (!v || v.confidenceMargin == null || v.confidenceMargin < 0.035) return null;
   let y = v.x + d;
   return o.some((e) => Math.abs(y - e) < n.width / 3)
@@ -1512,10 +1547,10 @@ function iu(e, t, n, r, i, a, o) {
     : { x: y, confidence: v.confidence, method: `measured+ncc` };
 }
 
-async function au(e, t, n, r, i) {
+async function solveByProbeDrag(e, t, n, r, i) {
   let a = t.handleRect.x + t.handleRect.width / 2,
     o = t.handleRect.y + t.handleRect.height / 2,
-    s = nu(t),
+    s = calculateProbeDistance(t),
     c = t.trackRect.x + t.trackRect.width - (t.handleRect.x + t.handleRect.width),
     l = await bgPlatformState.Jc(
       e,
@@ -1531,7 +1566,7 @@ async function au(e, t, n, r, i) {
     );
   try {
     let e = l.current,
-      i = await ul(await l.screenshot()),
+      i = await decodeBase64Image(await l.screenshot()),
       a = i.width / t.viewportWidth,
       o = i.height / t.viewportHeight;
     if (![a, o].every((e) => Number.isFinite(e) && e >= 0.25 && e <= 8))
@@ -1540,10 +1575,10 @@ async function au(e, t, n, r, i) {
         errorCode: `image-unavailable`,
         error: `无法建立截图与页面坐标的比例`,
       };
-    (await l.moveBy(ru(e.x, e.y, s, r)), await new Promise((e) => setTimeout(e, 110)));
+    (await l.moveBy(createProbePath(e.x, e.y, s, r)), await new Promise((e) => setTimeout(e, 110)));
     let u = l.current,
-      d = await ul(await l.screenshot()),
-      f = Zl({
+      d = await decodeBase64Image(await l.screenshot()),
+      f = measureProbePiece({
         before: i,
         after: d,
         handleDeltaCss: u.x - e.x,
@@ -1561,16 +1596,16 @@ async function au(e, t, n, r, i) {
       m = t.backgroundRect.x * a,
       h = t.backgroundRect.y * o,
       g = m - Math.round(m),
-      _ = ou(
+      _ = cropImageRegion(
         d,
         Math.round(m),
         Math.round(h),
         Math.round(t.backgroundRect.width * a),
         Math.round(t.backgroundRect.height * o),
       ),
-      v = ou(i, Math.round(m), Math.round(h), _.width, _.height),
+      v = cropImageRegion(i, Math.round(m), Math.round(h), _.width, _.height),
       y = (n.excludedGapX ?? []).filter((e) => Number.isFinite(e)).map((e) => e * a + g),
-      b = iu(
+      b = locateGapFromBackground(
         _,
         v,
         p.template,
@@ -1614,8 +1649,9 @@ async function au(e, t, n, r, i) {
         diagnostics: E,
       };
     if (w > 0.5) {
-      let n = $l(w, r, c - (u.x - e.x));
-      await l.moveBy(eu(u.x, u.y, n, t.viewportWidth, t.viewportHeight, r));
+      await l.moveBy(
+        createDragPath(w, u.x, u.y, t.viewportWidth, t.viewportHeight, r, c - (u.x - e.x)),
+      );
     }
     return (
       await l.release(),
@@ -1633,43 +1669,26 @@ async function au(e, t, n, r, i) {
   }
 }
 
-function ou(e, t, n, r, i) {
-  let a = Math.max(1, r),
-    o = Math.max(1, i),
-    s = { width: a, height: o, data: new Uint8ClampedArray(a * o * 4) };
-  for (let r = 0; r < o; r += 1) {
-    let i = n + r;
-    if (!(i < 0 || i >= e.height))
-      for (let n = 0; n < a; n += 1) {
-        let o = t + n;
-        if (o < 0 || o >= e.width) continue;
-        let c = (i * e.width + o) * 4,
-          l = (r * a + n) * 4;
-        ((s.data[l] = e.data[c]),
-          (s.data[l + 1] = e.data[c + 1]),
-          (s.data[l + 2] = e.data[c + 2]),
-          (s.data[l + 3] = e.data[c + 3]));
-      }
-  }
-  return s;
+function cropImageRegion(e, t, n, r, i) {
+  return cropImageBuffer(e, { x: t, y: n, width: Math.max(1, r), height: Math.max(1, i) });
 }
 
-async function su(e, t, n, r, i) {
-  let a = Ul(t);
+async function solveSliderAttempt(e, t, n, r, i) {
+  let a = validateSliderGeometry(t);
   if (a) return { solved: !1, errorCode: `invalid-geometry`, error: a };
   if (
     t.backgroundSource != null && (t.pieceSource != null || t.referenceBackgroundSource != null)
       ? n.attempt % 2 == 0
       : n.attempt % 2 == 1
   )
-    return au(e, t, n, r, i).catch((e) => ({
+    return solveByProbeDrag(e, t, n, r, i).catch((e) => ({
       solved: !1,
       errorCode: `drag-failed`,
       error: e instanceof Error ? e.message : String(e),
     }));
   let o;
   try {
-    o = await yl(e, t);
+    o = await loadSliderImages(e, t);
   } catch (e) {
     return {
       solved: !1,
@@ -1677,7 +1696,7 @@ async function su(e, t, n, r, i) {
       error: e instanceof Error ? e.message : String(e),
     };
   }
-  if (o.source === `viewport-screenshot` && o.template && !Fl(o.template))
+  if (o.source === `viewport-screenshot` && o.template && !hasUsablePieceTexture(o.template))
     return {
       solved: !1,
       errorCode: `invalid-geometry`,
@@ -1689,7 +1708,7 @@ async function su(e, t, n, r, i) {
         x: e * o.imageScaleX + o.cropOffsetX,
         radius: Math.max(6, (o.template?.image.width ?? 40) / 3),
       })),
-    c = await Bl(t, o, s);
+    c = await matchGapCandidates(t, o, s);
   if (!c)
     return {
       solved: !1,
@@ -1698,7 +1717,7 @@ async function su(e, t, n, r, i) {
         ? `排除 ${s.length} 个已失败位置后，没有找到置信度足够且唯一的滑块缺口`
         : `没有找到置信度足够且唯一的滑块缺口`,
     };
-  let l = Gl(t, o, c, n.correctionPx);
+  let l = buildSliderPlan(t, o, c, n.correctionPx);
   if (!l.ok)
     return {
       solved: !1,
@@ -1709,10 +1728,17 @@ async function su(e, t, n, r, i) {
     };
   let { plan: u } = l,
     d = t.trackRect.x + t.trackRect.width - (t.handleRect.x + t.handleRect.width),
-    f = $l(u.distance, r, Math.max(u.distance, d - 1)),
     p = t.handleRect.x + t.handleRect.width / 2,
     m = t.handleRect.y + t.handleRect.height / 2,
-    h = eu(p, m, f, t.viewportWidth, t.viewportHeight, r);
+    h = createDragPath(
+      u.distance,
+      p,
+      m,
+      t.viewportWidth,
+      t.viewportHeight,
+      r,
+      Math.max(u.distance, d - 1),
+    );
   try {
     await bgPlatformState.qc(
       e,
@@ -1749,7 +1775,7 @@ async function su(e, t, n, r, i) {
   };
 }
 
-function cu(e, t, n = { attempt: 1 }, r = Math.random, i) {
+function solveSlider(e, t, n = { attempt: 1 }, r = Math.random, i) {
   let a = typeof n == `function` ? { attempt: 1 } : n,
     o = typeof n == `function` ? n : r,
     s = bgSliderState.tu.get(e);
@@ -1761,13 +1787,13 @@ function cu(e, t, n = { attempt: 1 }, r = Math.random, i) {
           errorCode: `busy`,
           error: `当前标签页已有滑块识别任务在执行`,
         });
-  let c = su(e, t, a, o, i).finally(() => {
+  let c = solveSliderAttempt(e, t, a, o, i).finally(() => {
     bgSliderState.tu.get(e)?.promise === c && bgSliderState.tu.delete(e);
   });
   return (bgSliderState.tu.set(e, { challengeKey: t.challengeKey, promise: c }), c);
 }
 
-function lu(e) {
+function isSupportedCaptchaFrame(e) {
   try {
     let t = new URL(e);
     return (
@@ -1784,7 +1810,7 @@ function lu(e) {
   }
 }
 
-function pu(e) {
+function closeFrameSession(e) {
   (bgSliderState.fu.delete(e.sessionId),
     e.frameId != null &&
       chrome.tabs
@@ -1796,25 +1822,25 @@ function pu(e) {
         .catch(() => void 0));
 }
 
-function mu() {
-  for (let e of bgSliderState.fu.values()) Date.now() >= e.deadline && pu(e);
+function expireFrameSessions() {
+  for (let e of bgSliderState.fu.values()) Date.now() >= e.deadline && closeFrameSession(e);
 }
 
-function hu(e) {
+function serializeFrameSession(e) {
   return { state: e.state, steps: e.steps, result: e.result };
 }
 
-async function gu(e, t) {
-  mu();
+async function handleSliderFrameMessage(e, t) {
+  expireFrameSessions();
   let n = t.tab?.id;
   if (n == null || !/^sf-[a-z0-9-]{8,80}$/i.test(e.sessionId))
     return { ok: !1, error: `验证码内嵌页会话无效` };
-  let r = await bgCheckinState.V.get(n);
+  let r = await sliderTasks.getTask(n);
   if (!r) return { ok: !1, error: `签到任务已结束` };
   if (e.type === `SLIDER_FRAME_PREPARE`) {
-    if (t.frameId !== 0 || e.runId !== r.runId || !bgCheckinState.ut(r, t.url))
+    if (t.frameId !== 0 || e.runId !== r.runId || !sliderTasks.ownsTaskPage(r, t.url))
       return { ok: !1, error: `只有当前签到任务的主页面可以启用验证码助手` };
-    if (!lu(e.frameUrl) || !/^p-[a-z0-9-]{8,80}$/i.test(e.frameToken))
+    if (!isSupportedCaptchaFrame(e.frameUrl) || !/^p-[a-z0-9-]{8,80}$/i.test(e.frameToken))
       return { ok: !1, error: `不是受支持的腾讯验证码 iframe` };
     await bgPlatformState.ac(n, e, [{ x: 0.5, y: 0.5 }]);
     let i = ((await chrome.webNavigation.getAllFrames({ tabId: n })) ?? [])
@@ -1822,7 +1848,7 @@ async function gu(e, t) {
       .map((e) => e.frameId)
       .slice(0, 6);
     if (!i.length) return { ok: !1, error: `腾讯验证码内嵌页面仍在加载` };
-    for (let e of bgSliderState.fu.values()) e.tabId === n && pu(e);
+    for (let e of bgSliderState.fu.values()) e.tabId === n && closeFrameSession(e);
     let a = {
       ...e,
       tabId: n,
@@ -1839,20 +1865,23 @@ async function gu(e, t) {
       });
     } catch (e) {
       return (
-        pu(a),
+        closeFrameSession(a),
         { ok: !1, error: `无法载入验证码助手：${e instanceof Error ? e.message : String(e)}` }
       );
     }
-    return { ok: !0, feature: { sliderFrame: hu(a) } };
+    return { ok: !0, feature: { sliderFrame: serializeFrameSession(a) } };
   }
   let i = bgSliderState.fu.get(e.sessionId);
   if (!i || i.tabId !== n || i.runId !== r.runId)
     return { ok: !1, error: `验证码内嵌页会话已结束` };
   if (e.type === `SLIDER_FRAME_STATUS` || e.type === `SLIDER_FRAME_CANCEL`) {
-    if (t.frameId !== 0 || e.runId !== i.runId || !bgCheckinState.ut(r, t.url))
+    if (t.frameId !== 0 || e.runId !== i.runId || !sliderTasks.ownsTaskPage(r, t.url))
       return { ok: !1, error: `验证码会话不属于当前主页面` };
-    let n = hu(i);
-    return (e.type === `SLIDER_FRAME_CANCEL` && pu(i), { ok: !0, feature: { sliderFrame: n } });
+    let n = serializeFrameSession(i);
+    return (
+      e.type === `SLIDER_FRAME_CANCEL` && closeFrameSession(i),
+      { ok: !0, feature: { sliderFrame: n } }
+    );
   }
   return t.frameId == null ||
     t.frameId === 0 ||
@@ -1867,7 +1896,13 @@ async function gu(e, t) {
           (i.state = `running`),
           {
             ok: !0,
-            feature: { sliderFrame: { ...hu(i), runId: i.runId, deadline: i.deadline - 3e3 } },
+            feature: {
+              sliderFrame: {
+                ...serializeFrameSession(i),
+                runId: i.runId,
+                deadline: i.deadline - 3e3,
+              },
+            },
           })
         : { ok: !1, error: `验证码助手已连接` }
       : t.frameId !== i.frameId || (i.documentId && t.documentId !== i.documentId)
@@ -1879,7 +1914,7 @@ async function gu(e, t) {
 }
 
 async function getActiveSliderFrameContext(sender, runId, frameSessionId) {
-  mu();
+  expireFrameSessions();
   let frameSession = frameSessionId ? bgSliderState.fu.get(frameSessionId) : void 0;
   if (
     !frameSession ||
@@ -1891,10 +1926,14 @@ async function getActiveSliderFrameContext(sender, runId, frameSessionId) {
     (frameSession.documentId && sender.documentId !== frameSession.documentId)
   )
     throw Error(`验证码 iframe 没有有效的本轮拖动会话`);
-  let activeTask = await bgCheckinState.V.get(frameSession.tabId),
+  let activeTask = await sliderTasks.getTask(frameSession.tabId),
     activeTab = await chrome.tabs.get(frameSession.tabId);
-  if (!activeTask || activeTask.runId !== runId || !bgCheckinState.ut(activeTask, activeTab.url))
-    throw (pu(frameSession), Error(`签到任务已结束或主页面已离开本站`));
+  if (
+    !activeTask ||
+    activeTask.runId !== runId ||
+    !sliderTasks.ownsTaskPage(activeTask, activeTab.url)
+  )
+    throw (closeFrameSession(frameSession), Error(`签到任务已结束或主页面已离开本站`));
   return {
     frameId: frameSession.frameId,
     documentId: frameSession.documentId,
@@ -1903,7 +1942,7 @@ async function getActiveSliderFrameContext(sender, runId, frameSessionId) {
   };
 }
 
-async function vu(e, t, n, r) {
+async function solveInCaptchaFrame(e, t, n, r) {
   let i = t.backgroundRect,
     a = t.handleRect,
     o = await bgPlatformState.ac(e, r, [
@@ -1915,7 +1954,7 @@ async function vu(e, t, n, r) {
     ]),
     s = bgPlatformState.calculateViewportScale(o, t.viewportWidth, t.viewportHeight),
     c = (e) => bgPlatformState.mapRectangleToFrameScreenshot(e, o, s),
-    l = await cu(
+    l = await solveSlider(
       e,
       {
         ...t,
@@ -1971,74 +2010,6 @@ function getCookieDomainCandidates(hostname) {
   return domainCandidates;
 }
 
-Object.assign(bgSliderState, {
-  $c,
-  el,
-  tl,
-  nl,
-  rl,
-  il,
-  al,
-  ol,
-  sl,
-  cl,
-  ll,
-  ul,
-  dl,
-  pl,
-  ml,
-  hl,
-  gl,
-  _l,
-  vl,
-  yl,
-  Sl,
-  Cl,
-  wl,
-  Tl,
-  El,
-  Dl,
-  Ol,
-  kl,
-  Al,
-  jl,
-  Ml,
-  Nl,
-  Pl,
-  Fl,
-  Il,
-  Ll,
-  Rl,
-  Bl,
-  Vl,
-  Hl,
-  Ul,
-  Wl,
-  Gl,
-  Jl,
-  Yl,
-  Xl,
-  Zl,
-  Ql,
-  $l,
-  eu,
-  nu,
-  ru,
-  iu,
-  au,
-  ou,
-  su,
-  cu,
-  lu,
-  pu,
-  mu,
-  hu,
-  gu,
-  getActiveSliderFrameContext,
-  vu,
-  getCookieDomainCandidates,
-});
-
 export async function handleSliderMessage(e, i) {
   switch (e.type) {
     case `SLIDER_FRAME_PREPARE`:
@@ -2046,305 +2017,238 @@ export async function handleSliderMessage(e, i) {
     case `SLIDER_FRAME_REPORT`:
     case `SLIDER_FRAME_STATUS`:
     case `SLIDER_FRAME_CANCEL`:
-      return gu(e, i);
+      return handleSliderFrameMessage(e, i);
     case `SLIDER_CRACK`: {
       let t = i.tab?.id;
       if (t == null) return { ok: !1, error: `缺少任务标签页` };
       if (i.frameId !== 0) {
         let n = await getActiveSliderFrameContext(i, e.runId, e.frameSessionId);
-        return { ok: !0, feature: { slider: await vu(t, e.slider, e.options, n) } };
+        return {
+          ok: !0,
+          feature: { slider: await solveInCaptchaFrame(t, e.slider, e.options, n) },
+        };
       }
-      let n = await bgCheckinState.V.get(t);
+      let n = await sliderTasks.getTask(t);
       return !n || n.runId !== e.runId
         ? { ok: !1, error: `任务已结束` }
-        : bgCheckinState.ut(n, i.url ?? i.tab?.url)
-          ? { ok: !0, feature: { slider: await cu(t, e.slider, e.options) } }
+        : sliderTasks.ownsTaskPage(n, i.url ?? i.tab?.url)
+          ? { ok: !0, feature: { slider: await solveSlider(t, e.slider, e.options) } }
           : { ok: !1, error: `当前页面不属于该签到任务` };
     }
   }
 }
 
-export async function handleSliderMutation(e) {
-  switch (e.action) {
-  }
-}
-
-export function initializeBackgroundSlider(step) {
-  switch (step) {
-    case 211: {
-      bgSliderState.Xc = 12582912;
-      break;
-    }
-    case 212: {
-      bgSliderState.Zc = 16e6;
-      break;
-    }
-    case 213: {
-      bgSliderState.Qc = 8e3;
-      break;
-    }
-    case 214: {
-      bgSliderState.fl = 8e3;
-      break;
-    }
-    case 215: {
-      bgSliderState.bl = null;
-      break;
-    }
-    case 216: {
-      bgSliderState.xl = !1;
-      break;
-    }
-    case 217: {
-      bgSliderState.zl = 0.75;
-      break;
-    }
-    case 218: {
-      bgSliderState.Kl = 60;
-      break;
-    }
-    case 219: {
-      bgSliderState.ql = 26;
-      break;
-    }
-    case 220: {
-      bgSliderState.tu = new Map();
-      break;
-    }
-    case 221: {
-      bgSliderState.uu = `aah-slider-frame-stop`;
-      break;
-    }
-    case 222: {
-      bgSliderState.du = 65e3;
-      break;
-    }
-    case 223: {
-      bgSliderState.fu = new Map();
-      break;
-    }
-    case 243: {
-      bgSliderState.ud = {
-        widgets: [
-          `.tencent-captcha-dy__slider-groove`,
-          `.tencent-captcha-dy__slider-block`,
-          `.tencent-captcha-dy__verify-bg`,
-        ].join(`, `),
-        success: [
-          `.tencent-captcha-dy__slider-groove--success`,
-          `.tencent-captcha-dy__slider-block--success`,
-        ].join(`, `),
-        handle: `.tencent-captcha-dy__slider-block`,
-        background: `.tencent-captcha-dy__verify-bg`,
-        backgroundImage: `.tencent-captcha-dy__verify-bg-img`,
-        piece: `.tencent-captcha-dy__fg-item`,
-        refresh: `.tencent-captcha-dy__footer-icon--refresh`,
-      };
-      break;
-    }
-    case 244: {
-      bgSliderState.dd = [
-        `.geetest_panel`,
-        `.geetest_holder`,
-        `.geetest_slider_button`,
-        `.gt_holder`,
-        `.gt_widget`,
-        `.gt_slider_knob`,
-        `.slide-verify`,
-        `.slider-captcha`,
-        `.captcha-slider`,
-        `.verify-slider`,
-        `.jigsaw-slider`,
-        `.drag-captcha`,
-        `.yidun_slider`,
-        `.yidun_panel`,
-        `.nc-container`,
-        `.nc_iconfont.btn_slide`,
-        `[class*="captcha" i][class*="slider" i]`,
-        `[id*="captcha" i][id*="slider" i]`,
-        `[class*="verify" i][class*="slider" i]`,
-        `[class*="slider" i][class*="verify" i]`,
-        `[class*="jigsaw" i][class*="slider" i]`,
-        `[class*="slide-verify" i]`,
-      ].join(`, `);
-      break;
-    }
-    case 245: {
-      ([
-        `.geetest_success`,
-        `.gt_info_success`,
-        `.gt_success`,
-        `.yidun_success`,
-        `[class*="captcha" i][data-state="verified" i]`,
-        `[class*="captcha" i][data-status="success" i]`,
-        `[class*="slider" i][data-state="verified" i]`,
-        `[class*="slider" i][data-status="success" i]`,
-        `[class*="verify" i][data-state="success" i]`,
+export const sliderStartup = {
+  initializeSliderSessions() {
+    bgSliderState.Xc = 12582912;
+    bgSliderState.Zc = 16e6;
+    bgSliderState.Qc = 8e3;
+    bgSliderState.fl = 8e3;
+    bgSliderState.bl = null;
+    bgSliderState.xl = !1;
+    bgSliderState.zl = 0.75;
+    bgSliderState.Kl = 60;
+    bgSliderState.ql = 26;
+    bgSliderState.tu = new Map();
+    bgSliderState.uu = `aah-slider-frame-stop`;
+    bgSliderState.du = 65e3;
+    bgSliderState.fu = new Map();
+  },
+  initializeChallengeSelectors() {
+    bgSliderState.ud = {
+      widgets: [
+        `.tencent-captcha-dy__slider-groove`,
+        `.tencent-captcha-dy__slider-block`,
+        `.tencent-captcha-dy__verify-bg`,
       ].join(`, `),
-        [
-          `[role="slider"]`,
-          `[draggable="true"]`,
-          `.geetest_slider_button`,
-          `.gt_slider_knob`,
-          `.nc_iconfont.btn_slide`,
-          `[class*="slider" i][class*="btn" i]`,
-          `[class*="slider" i][class*="button" i]`,
-          `[class*="slider" i][class*="handle" i]`,
-          `[class*="slider" i][class*="knob" i]`,
-          `[class*="slide" i][class*="btn" i]`,
-          `[class*="drag" i][class*="btn" i]`,
-          `[class*="drag" i][class*="button" i]`,
-          `[class*="move" i][class*="btn" i]`,
-        ].join(`, `),
-        [
-          bgSliderState.dd,
-          `[role="dialog"]`,
-          `[aria-modal="true"]`,
-          `[class*="captcha" i]`,
-          `[id*="captcha" i]`,
-          `[class*="verify" i]`,
-          `[id*="verify" i]`,
-          `img`,
-          `canvas`,
-          `[style*="background" i]`,
-        ].join(`, `));
-      break;
-    }
-    case 246: {
-      bgSliderState.fd = [
-        `iframe[src*="captcha" i]`,
-        `iframe[src*="turnstile" i]`,
-        `iframe[src*="challenge" i]`,
-        `iframe[title*="captcha" i]`,
+      success: [
+        `.tencent-captcha-dy__slider-groove--success`,
+        `.tencent-captcha-dy__slider-block--success`,
+      ].join(`, `),
+      handle: `.tencent-captcha-dy__slider-block`,
+      background: `.tencent-captcha-dy__verify-bg`,
+      backgroundImage: `.tencent-captcha-dy__verify-bg-img`,
+      piece: `.tencent-captcha-dy__fg-item`,
+      refresh: `.tencent-captcha-dy__footer-icon--refresh`,
+    };
+    bgSliderState.dd = [
+      `.geetest_panel`,
+      `.geetest_holder`,
+      `.geetest_slider_button`,
+      `.gt_holder`,
+      `.gt_widget`,
+      `.gt_slider_knob`,
+      `.slide-verify`,
+      `.slider-captcha`,
+      `.captcha-slider`,
+      `.verify-slider`,
+      `.jigsaw-slider`,
+      `.drag-captcha`,
+      `.yidun_slider`,
+      `.yidun_panel`,
+      `.nc-container`,
+      `.nc_iconfont.btn_slide`,
+      `[class*="captcha" i][class*="slider" i]`,
+      `[id*="captcha" i][id*="slider" i]`,
+      `[class*="verify" i][class*="slider" i]`,
+      `[class*="slider" i][class*="verify" i]`,
+      `[class*="jigsaw" i][class*="slider" i]`,
+      `[class*="slide-verify" i]`,
+    ].join(`, `);
+    ([
+      `.geetest_success`,
+      `.gt_info_success`,
+      `.gt_success`,
+      `.yidun_success`,
+      `[class*="captcha" i][data-state="verified" i]`,
+      `[class*="captcha" i][data-status="success" i]`,
+      `[class*="slider" i][data-state="verified" i]`,
+      `[class*="slider" i][data-status="success" i]`,
+      `[class*="verify" i][data-state="success" i]`,
+    ].join(`, `),
+      [
+        `[role="slider"]`,
+        `[draggable="true"]`,
+        `.geetest_slider_button`,
+        `.gt_slider_knob`,
+        `.nc_iconfont.btn_slide`,
+        `[class*="slider" i][class*="btn" i]`,
+        `[class*="slider" i][class*="button" i]`,
+        `[class*="slider" i][class*="handle" i]`,
+        `[class*="slider" i][class*="knob" i]`,
+        `[class*="slide" i][class*="btn" i]`,
+        `[class*="drag" i][class*="btn" i]`,
+        `[class*="drag" i][class*="button" i]`,
+        `[class*="move" i][class*="btn" i]`,
+      ].join(`, `),
+      [
+        bgSliderState.dd,
+        `[role="dialog"]`,
+        `[aria-modal="true"]`,
         `[class*="captcha" i]`,
         `[id*="captcha" i]`,
-        `[class*="turnstile" i]`,
-        `[class*="hcaptcha" i]`,
-        `[class*="recaptcha" i]`,
-      ];
-      break;
-    }
-    case 247: {
-      bgSliderState.pd = [
-        `[class*="geetest" i]`,
-        `[class*="yidun" i]`,
-        `[class*="nc-container" i]`,
-        `[class*="tcaptcha" i]`,
-        `[class*="slider" i]`,
         `[class*="verify" i]`,
-      ];
-      break;
-    }
-    case 248: {
-      [...bgSliderState.fd, ...bgSliderState.pd].join(`, `);
-      break;
-    }
-    case 249: {
-      bgSliderState.md = `[+-]?(?:\\d+(?:\\.\\d+)?|\\.\\d+)`;
-      break;
-    }
-    case 250: {
-      (RegExp(
-        `^\\s*(${bgSliderState.md})\\s*([+\\-*/])\\s*(${bgSliderState.md})\\s*(?:=\\s*(?:\\?)?)?\\s*$`,
-      ),
-        RegExp(`(${bgSliderState.md}\\s*[+\\-*/]\\s*${bgSliderState.md}\\s*=\\s*(?:\\?)?)`),
-        [
-          `#challenge-running`,
-          `#cf-challenge-running`,
-          `.cf-challenge-running`,
-          `#challenge-stage`,
-          `form#challenge-form`,
-        ].join(`, `),
-        [
-          `script[src*="/cdn-cgi/challenge-platform/"]`,
-          `link[href*="/cdn-cgi/challenge-platform/"]`,
-          `iframe[src*="/cdn-cgi/challenge-platform/"]`,
-          `#cf-wrapper`,
-          `[data-ray]`,
-        ].join(`, `));
-      break;
-    }
-    case 251: {
-      bgSliderState.hd = [
-        `.cf-turnstile`,
-        `.turnstile-wrapper`,
-        `.turnstile-container`,
-        `[class*="turnstile" i]`,
-        `[data-sitekey][class*="turnstile" i]`,
-        `[id^="cf-chl-widget-"]:not(input):not(textarea)`,
-        `#challenge-stage input[type="checkbox"]`,
-        `#challenge-stage [role="checkbox"]`,
-        `#challenge-stage button:not([disabled])`,
-        `iframe[src*="challenges.cloudflare.com"]`,
-        `iframe[title*="cloudflare security challenge" i]`,
-      ].join(`, `);
-      break;
-    }
-    case 252: {
-      ([
+        `[id*="verify" i]`,
+        `img`,
+        `canvas`,
+        `[style*="background" i]`,
+      ].join(`, `));
+    bgSliderState.fd = [
+      `iframe[src*="captcha" i]`,
+      `iframe[src*="turnstile" i]`,
+      `iframe[src*="challenge" i]`,
+      `iframe[title*="captcha" i]`,
+      `[class*="captcha" i]`,
+      `[id*="captcha" i]`,
+      `[class*="turnstile" i]`,
+      `[class*="hcaptcha" i]`,
+      `[class*="recaptcha" i]`,
+    ];
+    bgSliderState.pd = [
+      `[class*="geetest" i]`,
+      `[class*="yidun" i]`,
+      `[class*="nc-container" i]`,
+      `[class*="tcaptcha" i]`,
+      `[class*="slider" i]`,
+      `[class*="verify" i]`,
+    ];
+    [...bgSliderState.fd, ...bgSliderState.pd].join(`, `);
+    bgSliderState.md = `[+-]?(?:\\d+(?:\\.\\d+)?|\\.\\d+)`;
+    (RegExp(
+      `^\\s*(${bgSliderState.md})\\s*([+\\-*/])\\s*(${bgSliderState.md})\\s*(?:=\\s*(?:\\?)?)?\\s*$`,
+    ),
+      RegExp(`(${bgSliderState.md}\\s*[+\\-*/]\\s*${bgSliderState.md}\\s*=\\s*(?:\\?)?)`),
+      [
+        `#challenge-running`,
+        `#cf-challenge-running`,
+        `.cf-challenge-running`,
+        `#challenge-stage`,
+        `form#challenge-form`,
+      ].join(`, `),
+      [
+        `script[src*="/cdn-cgi/challenge-platform/"]`,
+        `link[href*="/cdn-cgi/challenge-platform/"]`,
+        `iframe[src*="/cdn-cgi/challenge-platform/"]`,
+        `#cf-wrapper`,
+        `[data-ray]`,
+      ].join(`, `));
+    bgSliderState.hd = [
+      `.cf-turnstile`,
+      `.turnstile-wrapper`,
+      `.turnstile-container`,
+      `[class*="turnstile" i]`,
+      `[data-sitekey][class*="turnstile" i]`,
+      `[id^="cf-chl-widget-"]:not(input):not(textarea)`,
+      `#challenge-stage input[type="checkbox"]`,
+      `#challenge-stage [role="checkbox"]`,
+      `#challenge-stage button:not([disabled])`,
+      `iframe[src*="challenges.cloudflare.com"]`,
+      `iframe[title*="cloudflare security challenge" i]`,
+    ].join(`, `);
+    ([
+      `.g-recaptcha`,
+      `[class*="recaptcha" i][data-sitekey]`,
+      `iframe[src*="recaptcha"]`,
+      `iframe[title*="recaptcha" i]`,
+    ].join(`, `),
+      [
+        `.h-captcha`,
+        `[class*="hcaptcha" i][data-sitekey]`,
+        `iframe[src*="hcaptcha.com"]`,
+        `iframe[title*="hcaptcha" i]`,
+      ].join(`, `),
+      [
+        bgSliderState.dd,
+        bgSliderState.ud.widgets,
+        bgSliderState.hd,
         `.g-recaptcha`,
         `[class*="recaptcha" i][data-sitekey]`,
         `iframe[src*="recaptcha"]`,
         `iframe[title*="recaptcha" i]`,
+        `.h-captcha`,
+        `[class*="hcaptcha" i][data-sitekey]`,
+        `iframe[src*="hcaptcha.com"]`,
+        `iframe[title*="hcaptcha" i]`,
       ].join(`, `),
-        [
-          `.h-captcha`,
-          `[class*="hcaptcha" i][data-sitekey]`,
-          `iframe[src*="hcaptcha.com"]`,
-          `iframe[title*="hcaptcha" i]`,
-        ].join(`, `),
-        [
-          bgSliderState.dd,
-          bgSliderState.ud.widgets,
-          bgSliderState.hd,
-          `.g-recaptcha`,
-          `[class*="recaptcha" i][data-sitekey]`,
-          `iframe[src*="recaptcha"]`,
-          `iframe[title*="recaptcha" i]`,
-          `.h-captcha`,
-          `[class*="hcaptcha" i][data-sitekey]`,
-          `iframe[src*="hcaptcha.com"]`,
-          `iframe[title*="hcaptcha" i]`,
-        ].join(`, `),
-        [
-          `[class*="captcha" i]`,
-          `[id*="captcha" i]`,
-          `iframe[src*="captcha" i]`,
-          `img[src*="captcha" i]`,
-          `canvas[class*="captcha" i]`,
-          `input[name*="captcha" i]:not([type="hidden"])`,
-        ].join(`, `),
-        [
-          `iframe[src*="captcha" i]`,
-          `img[src*="captcha" i]`,
-          `canvas[class*="captcha" i]`,
-          `input[name*="captcha" i]:not([type="hidden"])`,
-        ].join(`, `),
-        [`[class*="captcha" i]`, `[id*="captcha" i]`].join(`, `),
-        [
-          `iframe`,
-          `img`,
-          `canvas`,
-          `svg`,
-          `input:not([type="hidden"])`,
-          `textarea`,
-          `select`,
-          `button`,
-          `[role="button"]`,
-          `[role="checkbox"]`,
-          `[role="slider"]`,
-          `[role="textbox"]`,
-          `[contenteditable="true"]`,
-          `[onclick]`,
-          `[tabindex]`,
-        ].join(`, `));
-      break;
-    }
-  }
-}
+      [
+        `[class*="captcha" i]`,
+        `[id*="captcha" i]`,
+        `iframe[src*="captcha" i]`,
+        `img[src*="captcha" i]`,
+        `canvas[class*="captcha" i]`,
+        `input[name*="captcha" i]:not([type="hidden"])`,
+      ].join(`, `),
+      [
+        `iframe[src*="captcha" i]`,
+        `img[src*="captcha" i]`,
+        `canvas[class*="captcha" i]`,
+        `input[name*="captcha" i]:not([type="hidden"])`,
+      ].join(`, `),
+      [`[class*="captcha" i]`, `[id*="captcha" i]`].join(`, `),
+      [
+        `iframe`,
+        `img`,
+        `canvas`,
+        `svg`,
+        `input:not([type="hidden"])`,
+        `textarea`,
+        `select`,
+        `button`,
+        `[role="button"]`,
+        `[role="checkbox"]`,
+        `[role="slider"]`,
+        `[role="textbox"]`,
+        `[contenteditable="true"]`,
+        `[onclick]`,
+        `[tabindex]`,
+      ].join(`, `));
+  },
+};
 
 export const sliderService = Object.freeze({
-  solve: (...args) => cu(...args),
-  handleFrame: (...args) => gu(...args),
+  getActiveFrameContext: getActiveSliderFrameContext,
+  getCookieDomainCandidates,
+  solve: (...args) => solveSlider(...args),
+  handleFrame: (...args) => handleSliderFrameMessage(...args),
   handleMessage: handleSliderMessage,
 });

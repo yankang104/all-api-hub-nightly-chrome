@@ -1,13 +1,22 @@
 import { readIdentitySource } from './account-identity.js';
 
-export function withSiteIdentityRecipe(site) {
+function readSiteIdentityDefaults(site) {
   let origin;
   try {
     origin = new URL(site.loginUrl).origin;
   } catch {
-    return site;
+    return null;
   }
-  if (origin !== 'https://orevx.ai') return site;
+  if (origin !== 'https://orevx.ai') return null;
+  return {
+    tokenKey: 'auth-token',
+    endpoint: 'https://server.orevx.ai/api/user/me',
+  };
+}
+
+export function withSiteIdentityRecipe(site) {
+  const defaults = readSiteIdentityDefaults(site);
+  if (!defaults) return site;
   const source = readIdentitySource(site) ?? {};
   if (source.endpoint) return site;
   return {
@@ -15,12 +24,16 @@ export function withSiteIdentityRecipe(site) {
     identitySource: {
       ...source,
       storageKey: source.storageKey ?? 'auth-user',
-      tokenKey: source.tokenKey ?? 'auth-token',
+      tokenKey: source.tokenKey ?? defaults.tokenKey,
       tokenHeader: source.tokenHeader ?? 'Authorization',
       tokenPrefix: source.tokenPrefix ?? 'Bearer ',
-      pagePath: source.pagePath ?? '/user/profile',
+      pagePath:
+        source.pagePath ??
+        (site.checkin?.method === 'workflow'
+          ? site.checkin.workflow?.identityPath
+          : '/user/profile'),
 
-      endpoint: 'https://server.orevx.ai/api/user/me',
+      endpoint: defaults.endpoint,
     },
   };
 }

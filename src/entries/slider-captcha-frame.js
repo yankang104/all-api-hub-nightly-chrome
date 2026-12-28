@@ -1,6 +1,6 @@
 import { initializeContentModules } from '../shared/content-runtime.js';
 import { createSharedFrameContent } from '../shared/content-support.js';
-import { createSliderFrameContent } from '../modules/slider/content.js';
+import { createSliderFrameContent } from '../modules/slider/frame-content.js';
 export function createSliderCaptchaFrameRuntime() {
   const __contentScope = Object.create(null);
   const modules = {

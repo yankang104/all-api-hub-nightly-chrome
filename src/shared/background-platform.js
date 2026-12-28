@@ -1,10 +1,29 @@
-import { bgAccountsState } from '../modules/accounts/service.js';
-import { bgCheckinState } from '../modules/checkin/service.js';
-
 export const bgPlatformState = { store: {} };
+
+export function isExtensionPage(sender) {
+  const pageUrl = sender.url ?? sender.origin;
+  const rootUrl = chrome.runtime.getURL(``);
+  return (
+    sender.id === chrome.runtime.id &&
+    !!pageUrl &&
+    (pageUrl === rootUrl.slice(0, -1) || pageUrl.startsWith(rootUrl))
+  );
+}
 
 function isObjectRecord(value) {
   return typeof value == `object` && !!value && !Array.isArray(value);
+}
+
+export function pointerAnchorExpression(anchor, rectangle = `rect`) {
+  return anchor.kind === `inset-left`
+    ? `${rectangle}.left + Math.min(${anchor.px}, ${rectangle}.width / 2)`
+    : anchor.kind === `relative`
+      ? `${rectangle}.left + ${rectangle}.width * ${pointerRatioExpression(anchor.rx)}`
+      : `${rectangle}.left + ${rectangle}.width / 2`;
+}
+
+export function pointerRatioExpression(ratio) {
+  return `(Number.isFinite(${ratio}) ? Math.min(1, Math.max(0, ${ratio})) : 0.5)`;
 }
 
 function formatLocalDate(date = new Date()) {
@@ -464,7 +483,7 @@ async function Pc(e, t, n, r, i) {
       if (!el) return null;
       const rect = el.getBoundingClientRect();
       if (rect.width <= 0 || rect.height <= 0) return null;
-      const x = Math.min(innerWidth - 1, Math.max(1, ${bgAccountsState.Wr(n)}));
+      const x = Math.min(innerWidth - 1, Math.max(1, ${pointerAnchorExpression(n)}));
       const y = Math.min(innerHeight - 1, Math.max(1, rect.top + rect.height / 2));
       let hit = document.elementFromPoint(x, y);
       while (hit && hit.shadowRoot) {
@@ -1149,160 +1168,82 @@ Object.assign(bgPlatformState, {
   notifyStatusChanged,
 });
 
-export async function handlePlatformMutation(e) {
-  switch (e.action) {
-  }
-}
-
-export function initializeBackgroundPlatform(step) {
-  switch (step) {
-    case 0: {
-      bgPlatformState.t = {
-        async get(e, t) {
-          return (await chrome.storage.local.get(e))[e] ?? t;
-        },
-        async set(e, t) {
-          await chrome.storage.local.set({ [e]: t });
-        },
-        async setMany(e) {
-          await chrome.storage.local.set(e);
-        },
-        async remove(e) {
-          await chrome.storage.local.remove(e);
-        },
-      };
-      break;
-    }
-    case 1: {
-      bgPlatformState.n = {
-        async get(e, t) {
-          return (await chrome.storage.session.get(e))[e] ?? t;
-        },
-        async set(e, t) {
-          await chrome.storage.session.set({ [e]: t });
-        },
-        async remove(e) {
-          await chrome.storage.session.remove(e);
-        },
-      };
-      break;
-    }
-    case 2: {
-      bgPlatformState.r = {
-        sites: `sites`,
-        accounts: `accounts`,
-        status: `status`,
-        results: `results`,
-        proxies: `proxies`,
-        headlessStats: `headlessStats`,
-        balances: `balances`,
-        launchMode: `launchMode`,
-        schedule: `checkinSchedule`,
-        removedBuiltinSiteIds: `removedBuiltinSiteIds`,
-        listenerPlan: `listenerPlan`,
-        subscriptionSource: `subscriptionSource`,
-      };
-      break;
-    }
-    case 113: {
-      bgPlatformState.ea = new Map();
-      break;
-    }
-    case 114: {
-      bgPlatformState.ta = { APP_DATA: `checkin:app-data`, BALANCE: `checkin:balance` };
-      break;
-    }
-    case 194: {
-      bgPlatformState.lc = new Map();
-      break;
-    }
-    case 195: {
-      bgPlatformState.hc = 3e4;
-      break;
-    }
-    case 196: {
-      bgPlatformState.gc = 600;
-      break;
-    }
-    case 197: {
-      bgPlatformState._c = 5e3;
-      break;
-    }
-    case 198: {
-      bgPlatformState.vc = 90;
-      break;
-    }
-    case 199: {
-      bgPlatformState.yc = new Set([`click`, `double`, `right`, `long-press`]);
-      break;
-    }
-    case 200: {
-      bgPlatformState.xc = 4e3;
-      break;
-    }
-    case 201: {
-      bgPlatformState.Sc = 1e3;
-      break;
-    }
-    case 202: {
-      bgPlatformState.Cc = 3e4;
-      break;
-    }
-    case 203: {
-      bgPlatformState.wc = 45e3;
-      break;
-    }
-    case 204: {
-      bgPlatformState.Tc = 8e3;
-      break;
-    }
-    case 205: {
-      bgPlatformState.jc = `__aahTrustedPointerProbes`;
-      break;
-    }
-    case 206: {
-      bgPlatformState.q = (e) => new Promise((t) => setTimeout(t, e));
-      break;
-    }
-    case 207: {
-      bgPlatformState.Fc = 1e4;
-      break;
-    }
-    case 208: {
-      bgPlatformState.Ic = 15e3;
-      break;
-    }
-    case 209: {
-      bgPlatformState.Lc = 800;
-      break;
-    }
-    case 210: {
-      bgPlatformState.Rc = 250;
-      break;
-    }
-    case 297: {
-      bgPlatformState.Np = {
-        get: (e) => chrome.tabs.get(e).catch(() => void 0),
-        queryWindow: (e) => chrome.tabs.query({ windowId: e }).catch(() => []),
-        remove: (e) => chrome.tabs.remove(e),
-      };
-      break;
-    }
-    case 307: {
-      bgPlatformState.$p = Promise.resolve();
-      break;
-    }
-    case 308: {
-      bgPlatformState.em = Promise.resolve();
-      break;
-    }
-    case 309: {
-      bgPlatformState.tm = Promise.resolve();
-      break;
-    }
-    case 310: {
-      bgPlatformState.nm = Promise.resolve();
-      break;
-    }
-  }
-}
+export const platformStartup = {
+  initializeStorage() {
+    bgPlatformState.t = {
+      async get(e, t) {
+        return (await chrome.storage.local.get(e))[e] ?? t;
+      },
+      async set(e, t) {
+        await chrome.storage.local.set({ [e]: t });
+      },
+      async setMany(e) {
+        await chrome.storage.local.set(e);
+      },
+      async remove(e) {
+        await chrome.storage.local.remove(e);
+      },
+    };
+    bgPlatformState.n = {
+      async get(e, t) {
+        return (await chrome.storage.session.get(e))[e] ?? t;
+      },
+      async set(e, t) {
+        await chrome.storage.session.set({ [e]: t });
+      },
+      async remove(e) {
+        await chrome.storage.session.remove(e);
+      },
+    };
+    bgPlatformState.r = {
+      sites: `sites`,
+      accounts: `accounts`,
+      status: `status`,
+      results: `results`,
+      proxies: `proxies`,
+      headlessStats: `headlessStats`,
+      balances: `balances`,
+      launchMode: `launchMode`,
+      schedule: `checkinSchedule`,
+      removedBuiltinSiteIds: `removedBuiltinSiteIds`,
+      listenerPlan: `listenerPlan`,
+      subscriptionSource: `subscriptionSource`,
+    };
+  },
+  initializeStorageLocks() {
+    bgPlatformState.ea = new Map();
+    bgPlatformState.ta = { APP_DATA: `checkin:app-data`, BALANCE: `checkin:balance` };
+  },
+  initializeBrowserOperations() {
+    bgPlatformState.lc = new Map();
+    bgPlatformState.hc = 3e4;
+    bgPlatformState.gc = 600;
+    bgPlatformState._c = 5e3;
+    bgPlatformState.vc = 90;
+    bgPlatformState.yc = new Set([`click`, `double`, `right`, `long-press`]);
+    bgPlatformState.xc = 4e3;
+    bgPlatformState.Sc = 1e3;
+    bgPlatformState.Cc = 3e4;
+    bgPlatformState.wc = 45e3;
+    bgPlatformState.Tc = 8e3;
+    bgPlatformState.jc = `__aahTrustedPointerProbes`;
+    bgPlatformState.q = (e) => new Promise((t) => setTimeout(t, e));
+    bgPlatformState.Fc = 1e4;
+    bgPlatformState.Ic = 15e3;
+    bgPlatformState.Lc = 800;
+    bgPlatformState.Rc = 250;
+  },
+  initializeSessionStorage() {
+    bgPlatformState.Np = {
+      get: (e) => chrome.tabs.get(e).catch(() => void 0),
+      queryWindow: (e) => chrome.tabs.query({ windowId: e }).catch(() => []),
+      remove: (e) => chrome.tabs.remove(e),
+    };
+  },
+  initializeOperationQueues() {
+    bgPlatformState.$p = Promise.resolve();
+    bgPlatformState.em = Promise.resolve();
+    bgPlatformState.tm = Promise.resolve();
+    bgPlatformState.nm = Promise.resolve();
+  },
+};

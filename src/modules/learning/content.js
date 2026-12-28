@@ -1,6 +1,14 @@
 import { bindContentState } from '../../shared/content-runtime.js';
-import { identitySampleKey } from '../../shared/account-identity.js';
+import { sameIdentityReading } from '../../shared/account-identity.js';
+import { requestProfileScreenshot } from '../../shared/content-support.js';
+import { classifyPageLoginState } from '../../shared/login-state.js';
+import { formatSiteFlowUrl } from '../sites/workflow-pages.js';
 import { IdentitySourceLearner } from './identity-learning.js';
+import {
+  findLatestLearningLogin,
+  isLearningLoginAction,
+  summarizeLearningProgress,
+} from './progress.js';
 import {
   describeLotteryClick,
   isLearnedLotteryAction,
@@ -10,7 +18,7 @@ import {
   stableLotteryControlSelector,
 } from './lottery-learning.js';
 
-export function createLearningAutoContent(__contentScope) {
+export function createLearningAutoContent(__contentScope, sessionEvidence) {
   const __contentState = bindContentState(__contentScope, [
     'sm',
     'cm',
@@ -33,16 +41,12 @@ export function createLearningAutoContent(__contentScope) {
     'Tm',
     'Em',
     'Dm',
-    'Om',
-    'km',
-    'Am',
     'jm',
     'Mm',
     'Nm',
     'Pm',
     'Fm',
     'Im',
-    'Lm',
     'Rm',
     'zm',
     'Bm',
@@ -237,93 +241,14 @@ export function createLearningAutoContent(__contentScope) {
     return `none`;
   }
 
-  function km(e) {
-    let t = [];
-    for (let n of e) {
-      let e = (0, __contentScope.bm)(n);
-      e && e !== t[t.length - 1] && t.push(e);
-    }
-    return t;
-  }
-
-  function Am(e) {
-    return e.filter((e) => e.type !== `navigation`).length;
-  }
-
-  function jm(e, t) {
-    let n = `login`,
-      r = `none`,
-      i = !1,
-      a = !1,
-      o = !1,
-      s = !1,
-      c = !1,
-      l = !1,
-      u = !1,
-      d = !1,
-      v = !1;
-    for (let f of e) {
-      if ((0, __contentScope.wm)(f)) {
-        ((i = !0),
-          (n = `login`),
-          (r = `none`),
-          (a = !1),
-          (o = !1),
-          (s = !1),
-          (c = !1),
-          (u = !1),
-          (l = !1),
-          (d = !1),
-          (v = !1));
-        continue;
-      }
-      let e = (0, __contentScope.bm)(f),
-        p = !!e && (0, __contentScope.xm)(e);
-      (p && (u = !0),
-        f.type === `fill` && (f.fieldRole !== void 0 || (p && f.hasValue)) && (a = !0));
-      let m = s || c;
-      if (
-        (f.loginAction === `submit` && (s = !0),
-        f.type === `click` && f.loginAction === `oauth` && (c = !0),
-        f.type === `fill` && f.key === `Enter` && (f.fieldRole === `password` || p) && (s = !0),
-        !(0, __contentScope.sm)(t))
-      ) {
-        (c || (a && s)) && ((n = `done`), (i = !1));
-        continue;
-      }
-      if (p) continue;
-      v ||= !!e && !(0, __contentScope.xm)(e) && m;
-      (e && (0, __contentScope.mm)(e) && (d = !0), e && u && (l = !0));
-      let h = !!e && (0, __contentScope.Ju)(e),
-        g = !!e && (0, __contentScope.Cm)(e);
-      ((h || g || m || l) && (o = !0),
-        i && o && (m || a) && (i = !1),
-        n === `login` && o && (n = `profile`),
-        n === `profile` && g && (n = `checkin`));
-      let _ = (0, __contentScope.Dm)(f);
-      _ !== `none` &&
-        __contentScope.Om[_] > __contentScope.Om[r] &&
-        ((r = _),
-        n === `login` && (n = `profile`),
-        n === `profile` && (n = `checkin`),
-        (n = `done`));
-    }
-    let f = e[e.length - 1],
-      p = f ? (0, __contentScope.bm)(f) : void 0;
-    const login = c || (a && s);
-    return {
-      kind: t,
-      stage: n,
-      ...(p ? { path: p } : {}),
-      pages: (0, __contentScope.km)(e).length,
-      actions: (0, __contentScope.Am)(e),
-      checkin: r,
-      credentials: a,
-      signedIn: o,
-      login,
-      logout: i,
-      loginAsCheckinAvailable: (0, __contentScope.sm)(t) && login && v && !i && r === `none` && !d,
-    };
+  function jm(events, kind) {
+    return summarizeLearningProgress(events, kind, {
+      eventPath: __contentScope.bm,
+      isLoginPath: __contentScope.xm,
+      isCheckinPath: __contentScope.mm,
+      isLogoutEvent: __contentScope.wm,
+      checkinEvidence: __contentScope.Dm,
+    });
   }
 
   function zm(e, t) {
@@ -331,7 +256,7 @@ export function createLearningAutoContent(__contentScope) {
       ? t === `login`
         ? `请登录`
         : t === `profile`
-          ? `已检测到登录成功，请前往能显示当前账号的页面`
+          ? `已登录，请打开个人资料页`
           : t === `checkin`
             ? `请完成一次签到`
             : `已录到签到动作`
@@ -359,6 +284,8 @@ export function createLearningAutoContent(__contentScope) {
       i = __contentScope.Mm[r - 1] ?? ``,
       a = e.stage === `done`,
       o = t ? __contentScope.Rm[e.stage] : __contentScope.Im[e.stage],
+      profileConfirmationTitle =
+        e.stage === `profile` && e.path && (0, __contentScope.Cm)(e.path) ? `请核对当前账号` : null,
       s = (t ? __contentScope.Pm : __contentScope.Nm).map((e, t) => ({
         label: e,
         state: t + 1 < r ? `done` : t + 1 === r ? `current` : `todo`,
@@ -372,14 +299,12 @@ export function createLearningAutoContent(__contentScope) {
           : `请退出后，用本账号登录`
         : loginAsCheckinLearning
           ? `登录即签到：登录成功并确认账号后，点「结束学习」`
-          : `${i} ${(0, __contentScope.zm)(e.kind, e.stage)}${a ? `，可以点「结束学习」了` : ``}`,
+          : `${i} ${profileConfirmationTitle ?? (0, __contentScope.zm)(e.kind, e.stage)}${a ? `，可以点「结束学习」了` : ``}`,
       hint: reloginLearning
-        ? `已登录时先退出。再用本账号登录。登录成功后，打开个人资料页确认身份。最后点「结束学习」。退出是本次学习的正常步骤。保留「退出再登录」方式。`
+        ? `已登录时先退出，再用本账号登录。打开个人资料页确认身份，点「测试账号」。测试通过后点「结束学习」。退出是本次学习的正常步骤。`
         : loginAsCheckinLearning
-          ? `手动登录后，打开个人资料页确认当前账号，再点「结束学习」。本站已设为「登录即签到」，不用找签到按钮。`
-          : !t && e.loginAsCheckinAvailable
-            ? `${o}；${__contentScope.Lm}`
-            : o,
+          ? `本站已设为「登录即签到」，不用找签到按钮。登录后打开个人资料页确认当前账号，点「测试账号」。核对今天是否已签到，再点「结束学习」。`
+          : o,
       steps: s,
       ...(e.logout && !reloginLearning ? { warning: __contentScope.Fm } : {}),
     };
@@ -935,6 +860,10 @@ export function createLearningAutoContent(__contentScope) {
     let c = e.createElement(`div`);
     c.className = `hint`;
     let l = e.createElement(`div`);
+    const pages = e.createElement('div');
+    pages.className = 'learning-pages';
+    let identityResult = e.createElement('div');
+    identityResult.className = 'identity-result';
     let identityStatus = e.createElement('div');
     identityStatus.className = 'identity-status';
     let identityControls = e.createElement('div');
@@ -952,8 +881,18 @@ export function createLearningAutoContent(__contentScope) {
       identityButtons.push([field, button]);
       identityControls.append(button);
     }
+    for (const [label, handler] of [
+      ['测试账号', options.onTestIdentity],
+      ['清除识别', options.onClearIdentity],
+    ]) {
+      const button = e.createElement('button');
+      button.type = 'button';
+      button.textContent = label;
+      button.addEventListener('click', () => handler?.());
+      identityControls.append(button);
+    }
     ((l.className = `warning`),
-      a.append(s, o, c, l, identityStatus, identityControls),
+      a.append(s, o, c, l, pages, identityResult, identityStatus, identityControls),
       r.append(i, a),
       (e.body ?? e.documentElement)?.append(n));
     function u(t) {
@@ -988,8 +927,12 @@ export function createLearningAutoContent(__contentScope) {
             .filter((e) => e.trim().length > 0)
             .join(` `),
         update: u,
-        updateIdentity(text, picking) {
-          identityStatus.textContent = text;
+        updatePages(profile, checkin) {
+          pages.textContent = `个人信息页  ${profile}\n签到页  ${checkin}`;
+        },
+        updateIdentity(text, picking, recognized = '') {
+          identityResult.textContent = recognized;
+          identityStatus.textContent = text === recognized ? '' : text;
           for (const [field, button] of identityButtons)
             button.setAttribute('aria-pressed', String(field === picking));
         },
@@ -1007,39 +950,60 @@ export function createLearningAutoContent(__contentScope) {
       checkinMethod,
       identityController,
       identityStatus = '自动查找当前用户的身份，也可点选页面中的身份字段',
+      identityResult = '',
       identityPicking = null;
+    let savedPages, site;
+    function pageLabel(path, savedUrl) {
+      if (path) return '本次记录 · ' + formatSiteFlowUrl(site, path, '未记录', true);
+      return savedUrl ? '已保存 · ' + savedUrl : '未记录';
+    }
+    function showRecordedPages(recording) {
+      a?.updatePages(
+        pageLabel(recording.recordedProfilePath, savedPages?.profile),
+        pageLabel(recording.recordedCheckinPath, savedPages?.checkin),
+      );
+    }
     function o() {
-      return (0, __contentScope.Bm)((0, __contentScope.jm)(i, r), checkinMethod);
+      const progress = (0, __contentScope.jm)(i, r);
+      return (0, __contentScope.Bm)(progress, checkinMethod);
     }
     function s() {
       if (!n()) return null;
       a ??= (0, __contentScope.Lg)(t, o(), {
         onPickIdentity: (field) => identityController?.pickIdentity?.(field),
+        onTestIdentity: () => identityController?.testIdentity?.(),
+        onClearIdentity: () => identityController?.clearIdentity?.(),
       });
-      a.updateIdentity?.(identityStatus, identityPicking);
+      a.updateIdentity?.(identityStatus, identityPicking, identityResult);
       return a;
     }
     return {
-      begin(e) {
-        ((r = e.kind ?? `checkin`),
-          (checkinMethod = e.checkinMethod),
-          (i = [...e.events]),
-          s()?.update(o()));
+      begin(session) {
+        r = session.kind ?? 'checkin';
+        checkinMethod = session.checkinMethod;
+        i = [...session.events];
+        site = session.identitySite;
+        savedPages = session.savedPages;
+        s()?.update(o());
+        showRecordedPages(session);
       },
+      showRecordedPages,
       push(e) {
         (i.push(e), s()?.update(o()));
       },
       setIdentityController(controller) {
         identityController = controller;
       },
-      setIdentityStatus(text, picking) {
+      setIdentityStatus(text, picking, recognized = '') {
         identityStatus = text;
+        identityResult = recognized;
         identityPicking = picking;
-        s()?.updateIdentity?.(text, picking);
+        s()?.update(o());
       },
       end() {
         (a?.destroy(), (a = null), (i = []), (identityController = undefined));
         identityStatus = '自动查找当前用户的身份，也可点选页面中的身份字段';
+        identityResult = '';
         identityPicking = null;
       },
     };
@@ -1054,33 +1018,33 @@ export function createLearningAutoContent(__contentScope) {
     function observe() {
       const identity = options.readVisible ? options.readVisible() : (0, __contentScope.Bi)();
       const identityPath = location.pathname + location.hash;
-      const sampleKey = identitySampleKey(identity);
-      if (!sampleKey) {
-        previous = undefined;
+      const loginPhase = options.loginPhase?.();
+      const context = JSON.stringify([identityPath, loginPhase, identity?.selectedFields]);
+      const stable =
+        previous?.context === context && sameIdentityReading(previous.identity, identity);
+      previous = { identity, context };
+      if (!stable) {
         sent = undefined;
         return;
       }
-      const key = JSON.stringify([
-        identityPath,
-        sampleKey,
-        identity.identitySource,
-        identity.selectedFields,
-      ]);
-      if (key !== previous) {
-        previous = key;
-        return;
-      }
-      if (key === sent) return;
-      sent = key;
+      if (sent) return;
+      const observation = { identity, path: identityPath };
+      sent = observation;
       pending = pending
-        .then(() => send({ identity, path: identityPath }))
-        .then((result) => {
+        .then(async () => {
+          if (
+            sent !== observation ||
+            identityPath !== location.pathname + location.hash ||
+            loginPhase !== options.loginPhase?.()
+          )
+            return;
+          const result = await send(observation);
           if (!result?.ok) throw Error(result?.error || '学习页用户 ID 未保存');
-          if (result.ignored) sent = undefined;
+          if (result.ignored && sent === observation) sent = undefined;
           failure = undefined;
         })
         .catch((error) => {
-          sent = undefined;
+          if (sent === observation) sent = undefined;
           failure = error;
         });
     }
@@ -1105,77 +1069,104 @@ export function createLearningAutoContent(__contentScope) {
     };
   }
 
-  function zg(e, t, n, onIdentity, session = {}) {
-    let r = new Set(),
-      i,
-      events = [...(session.events ?? [])],
-      a = new __contentScope.Ng({
-        kind: e,
-        personalTexts: n,
-        onEvent(e) {
-          events.push(e);
-          let n = t(e).then(
-            (e) => {
-              e.ok || (i ??= e.error ?? `学习事件未保存`);
-            },
-            (e) => {
-              i ??= e instanceof Error ? e.message : String(e);
-            },
-          );
-          (r.add(n), n.then(() => r.delete(n)));
-        },
-      });
+  function zg(kind, saveEvent, personalTexts, onIdentity, session = {}, callbacks = {}) {
+    const pendingEvents = new Set();
+    let saveError;
+    const events = [...(session.events ?? [])];
+    const site = window.top === window ? session.identitySite : undefined;
+    const recorder = new __contentScope.Ng({
+      kind,
+      site,
+      personalTexts,
+      onEvent(event) {
+        events.push(event);
+        const pending = saveEvent(event).then(
+          (result) => {
+            if (!result.ok) saveError ??= result.error ?? `学习事件未保存`;
+          },
+          (error) => {
+            saveError ??= error instanceof Error ? error.message : String(error);
+          },
+        );
+        pendingEvents.add(pending);
+        pending.then(() => pendingEvents.delete(pending));
+      },
+    });
     const identityTools =
-      onIdentity && session.identitySite && window.top === window
+      onIdentity && site
         ? new IdentitySourceLearner({
-            site: session.identitySite,
-            send: onIdentity,
+            site,
+            send: (observation) => {
+              recorder.recordLoginState(observation.stable);
+              return onIdentity(observation);
+            },
             requestIdentity: (site, token, options) => (0, __contentScope.qi)(site, token, options),
+            readSessionStatus: () => sessionEvidence.read(site, { statusOnly: true }),
+            readProfileScreenshot: () => requestProfileScreenshot(__contentScope.n, session.runId),
+            readLoginState: () => recorder.readLoginState(),
             getProgress: () => ({
-              ...(0, __contentScope.jm)(events, e),
-              loginAt: [...events]
-                .reverse()
-                .find(
-                  (event) =>
-                    event.loginAction === 'submit' ||
-                    event.loginAction === 'oauth' ||
-                    (event.type === 'fill' &&
-                      event.fieldRole === 'password' &&
-                      event.key === 'Enter'),
-                )?.at,
+              loginAt: findLatestLearningLogin(events, __contentScope.Dm)?.at,
             }),
-            onStatus: (text, picking) => __contentScope.Bg.setIdentityStatus(text, picking),
+            onStatus: (text, picking, recognized) =>
+              __contentScope.Bg.setIdentityStatus(text, picking, recognized),
+            navigate: callbacks.navigate,
+            clearIdentity: callbacks.clearIdentity,
+            learnedIdentity: session.learnedIdentities?.[session.identitySourcePath] ?? null,
             wait: (ms) => (0, __contentScope.w)(ms),
           })
         : null;
-    let identityMonitor =
-      onIdentity && window.top === window
-        ? (0, __contentScope.createLearningIdentityMonitor)(
-            identityTools ? (observation) => identityTools.reportVisible(observation) : onIdentity,
-            identityTools ? { readVisible: () => identityTools.readVisible() } : {},
-          )
-        : null;
+    const identityMonitor = identityTools
+      ? (0, __contentScope.createLearningIdentityMonitor)(
+          (observation) => identityTools.reportVisible(observation),
+          {
+            readVisible: () => identityTools.readVisible(),
+            loginPhase: () => identityTools.loginPhase(),
+          },
+        )
+      : null;
+    function stopWatching() {
+      recorder.detach();
+      identityMonitor?.stop();
+    }
     return {
       pickIdentity: (field) => identityTools?.pick(field),
+      testIdentity: () => identityTools?.testRecognition(),
+      clearIdentity: () => identityTools?.clearRecognition(),
       isPickingIdentity: () => !!identityTools?.picking,
       start: () => {
+        const pendingPick = session.pendingIdentityPick;
+        const currentPath = location.pathname + location.hash;
+        const normalizePath = (path) => path.replace(/\/+$/, '') || `/`;
         identityTools?.start();
-        a.attach();
+        recorder.attach();
+        if (
+          pendingPick &&
+          identityTools &&
+          normalizePath(pendingPick.path) === normalizePath(currentPath)
+        ) {
+          identityTools.pick(pendingPick.field);
+          callbacks.clearPendingPick?.();
+        }
         identityMonitor?.start();
       },
       stop: () => {
-        a.detach();
-        identityMonitor?.stop();
+        stopWatching();
         identityTools?.stop();
       },
+      finish() {
+        stopWatching();
+        identityTools?.pause();
+        return this.flush().finally(() => identityTools?.stop());
+      },
       async flush() {
-        for (a.flushPending(); r.size;) await Promise.all([...r]);
+        recorder.flushPending();
         await identityMonitor?.flush();
         await identityTools?.flush();
-        if (i) throw Error(i);
+        while (pendingEvents.size) await Promise.all([...pendingEvents]);
+        if (saveError) throw Error(saveError);
         return {
-          challengeSeen: a.sawChallengeField,
-          unlearnedNotes: a.unlearnedNotes,
+          challengeSeen: recorder.sawChallengeField,
+          unlearnedNotes: recorder.unlearnedNotes,
         };
       },
     };
@@ -1191,20 +1182,33 @@ export function createLearningAutoContent(__contentScope) {
       return;
     }
     (__contentScope.Vg?.stop(), __contentScope.Bg.end());
+    async function record(message) {
+      const result = await (0, __contentScope.n)({ ...message, runId: e.runId });
+      if (result.ok && !result.ignored && __contentScope.Vg?.runId === e.runId)
+        __contentScope.Bg.showRecordedPages(result);
+      return result;
+    }
     let t = (0, __contentScope.zg)(
       e.kind ?? `checkin`,
-      (t) => (
-        __contentScope.Bg.push(t),
-        (0, __contentScope.n)({ type: `LEARN_EVENT`, runId: e.runId, event: t })
-      ),
+      (t) => (__contentScope.Bg.push(t), record({ type: 'LEARN_EVENT', event: t })),
       e.personalTexts,
-      (observation) =>
-        (0, __contentScope.n)({
-          type: `LEARN_IDENTITY`,
-          runId: e.runId,
-          observation,
-        }),
+      (observation) => record({ type: 'LEARN_IDENTITY', observation }),
       e,
+      {
+        navigate: (url, field) =>
+          (0, __contentScope.n)({
+            type: `LEARN_IDENTITY_NAVIGATE`,
+            runId: e.runId,
+            url,
+            ...(field ? { field } : {}),
+          }),
+        clearPendingPick: () =>
+          (0, __contentScope.n)({
+            type: `LEARN_IDENTITY_PICK_CONSUMED`,
+            runId: e.runId,
+          }),
+        clearIdentity: () => record({ type: 'LEARN_IDENTITY_CLEAR' }),
+      },
     );
     ((__contentScope.Vg = { ...t, runId: e.runId }),
       __contentScope.Bg.begin(e),
@@ -1231,8 +1235,6 @@ export function createLearningAutoContent(__contentScope) {
   __contentState.Tm = Tm;
   __contentState.Em = Em;
   __contentState.Dm = Dm;
-  __contentState.km = km;
-  __contentState.Am = Am;
   __contentState.jm = jm;
   __contentState.zm = zm;
   __contentState.Bm = Bm;
@@ -1375,12 +1377,6 @@ export function createLearningAutoContent(__contentScope) {
         },
       },
       {
-        order: 295,
-        run() {
-          __contentState.Om = { none: 0, action: 1, confirmed: 2, already: 3 };
-        },
-      },
-      {
         order: 296,
         run() {
           __contentState.Mm = [`①`, `②`, `③`, `④`];
@@ -1409,16 +1405,10 @@ export function createLearningAutoContent(__contentScope) {
         run() {
           __contentState.Im = {
             login: `在打开的站点上手动登录；全程不要点「退出登录」`,
-            profile: `先经过能显示当前账号的页面（如「个人资料 / 我的账户」），再进签到页`,
-            checkin: `点一次真正的签到/领取按钮；当天已经签过的站点学不到签到流程`,
+            profile: `在个人资料页点「测试账号」。测试通过后会记住此页。再去签到页完成签到。`,
+            checkin: `按平时的方式滚动并点击签到或领取。扩展会记住签到页和操作步骤。`,
             done: `回到扩展里点「结束学习」保存`,
           };
-        },
-      },
-      {
-        order: 301,
-        run() {
-          __contentState.Lm = `若本站在登录时发放签到奖励，无需点签到按钮，可回扩展选择「登录即签到」保存流程。运行时扩展会自动核对签到结果`;
         },
       },
       {
@@ -1451,17 +1441,6 @@ export function createLearningAutoContent(__contentScope) {
           __contentState.xh = (0, __contentScope.P)(
             /签到|打卡|领取|奖励|福利|抽奖|抽签|翻牌|check[\s-]?in|claim|attendance|daily|\b(?:start\s+)?draw\b/i,
           );
-        },
-      },
-      {
-        order: 326,
-        run() {
-          ((0, __contentScope.P)(
-            /个人资料|个人信息|账户信息|账号信息|我的(?:账户|账号|资料)|profile|my\s+account|account\s+(?:settings|info|details)|user\s+center/i,
-          ),
-            (0, __contentScope.P)(
-              /个人(?:资料|信息|中心)|账户信息|账号信息|我的(?:账户|账号|资料|信息)|控制台|首页|设置|偏好|仪表盘|退出|登出|profile|personal|account|dashboard|console|preferences?|logout|log\s?out/i,
-            ));
         },
       },
       {
@@ -1647,6 +1626,8 @@ export function createLearningAutoContent(__contentScope) {
         run() {
           __contentState.Ng = class {
             onEvent;
+            site;
+            lastLoginState = null;
             settleMs;
             scrollStopMs;
             learningKind;
@@ -1670,14 +1651,26 @@ export function createLearningAutoContent(__contentScope) {
             lotteryActionAt = null;
             unlearned = [];
             isPersonal;
-            constructor(e) {
-              ((this.onEvent = e.onEvent),
-                (this.settleMs = e.settleMs ?? 700),
-                (this.scrollStopMs = e.scrollStopMs ?? 200),
-                (this.learningKind = e.kind ?? `checkin`),
-                (this.fused = this.learningKind !== `login`));
-              let t = (0, __contentScope.Uh)(e.personalTexts);
-              this.isPersonal = (e) => !__contentScope.xh.test(e ?? ``) && t(e);
+            constructor(options) {
+              this.site = options.site;
+              this.onEvent = (event) => {
+                if (
+                  event.type !== `login-state` &&
+                  this.lastLoginState &&
+                  event.at >= this.lastLoginState.at &&
+                  ((0, __contentScope.wm)(event) ||
+                    isLearningLoginAction(event, (0, __contentScope.Dm)(event)))
+                )
+                  this.lastLoginState = null;
+                options.onEvent(event);
+              };
+              this.settleMs = options.settleMs ?? 700;
+              this.scrollStopMs = options.scrollStopMs ?? 200;
+              this.learningKind = options.kind ?? `checkin`;
+              this.fused = this.learningKind !== `login`;
+              const matchesAccountText = (0, __contentScope.Uh)(options.personalTexts);
+              this.isPersonal = (text) =>
+                !__contentScope.xh.test(text ?? ``) && matchesAccountText(text);
             }
             attach() {
               this.attached ||
@@ -1830,7 +1823,28 @@ export function createLearningAutoContent(__contentScope) {
                 ((this.lastPath = e),
                 this.takeScroll(),
                 this.onEvent({ type: `navigation`, path: e, at: Date.now() }));
+              this.recordLoginState();
             };
+            readLoginState(stableIdentity) {
+              const page = (0, __contentScope.readLoginSnapshot)(this.site);
+              const state = classifyPageLoginState(page);
+              if (
+                state.reason !== 'success_evidence_missing' &&
+                state.reason !== 'account_shell_unverified'
+              )
+                return state;
+              if (stableIdentity || this.lastLoginState?.status === 'authenticated')
+                return { status: 'authenticated' };
+              return { ...state, awaitingIdentity: true };
+            }
+            recordLoginState(stableIdentity) {
+              if (!this.site) return;
+              const { status, awaitingIdentity } = this.readLoginState(stableIdentity);
+              if (awaitingIdentity || status === this.lastLoginState?.status) return;
+              const path = (0, __contentScope.bg)();
+              this.lastLoginState = { type: 'login-state', path, status, at: Date.now() };
+              this.onEvent(this.lastLoginState);
+            }
             wrap = (e) => {
               let t = history[e],
                 n = this.recordNavigation;
@@ -2294,45 +2308,49 @@ export function createLearningAutoContent(__contentScope) {
   left: 12px;
   bottom: 12px;
   display: block;
-  max-width: min(360px, 70vw);
+  max-width: min(380px, 78vw);
   pointer-events: none !important;
 }
 * { pointer-events: none !important; box-sizing: border-box; }
 .card {
-  font-family: system-ui, -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif;
+  font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif;
   font-size: 12px;
-  line-height: 1.5;
-  color: #f8fafc;
-  background: rgba(15, 23, 42, .92);
-  border: 1px solid rgba(148, 163, 184, .45);
+  line-height: 1.55;
+  color: #293b2f;
+  background: #fffefa;
+  border: 1px solid #e0e6d9;
   border-radius: 10px;
-  padding: 8px 10px;
-  box-shadow: 0 6px 20px rgba(15, 23, 42, .35);
+  padding: 10px 12px;
+  box-shadow: 0 6px 24px rgb(20 32 23 / 16%);
   user-select: none;
 }
-.title { font-weight: 600; }
+.title { font-family: Georgia, "Noto Serif SC", "Songti SC", SimSun, serif; font-size: 13px; font-weight: 600; color: #293b2f; }
 .steps { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 5px; }
 .step {
-  border: 1px solid rgba(148, 163, 184, .35);
+  border: 1px solid #e0e6d9;
   border-radius: 999px;
-  padding: 0 6px;
-  color: #94a3b8;
+  padding: 0 7px;
+  background: #f7f9f3;
+  color: #74816f;
   white-space: nowrap;
 }
-.step-done { color: #86efac; border-color: rgba(134, 239, 172, .45); }
-.step-current { color: #0f172a; background: #fbbf24; border-color: #fbbf24; font-weight: 600; }
-.step-number { opacity: .7; margin-right: 2px; }
-.hint { margin-top: 2px; color: #cbd5e1; }
-.warning { margin-top: 4px; color: #fde68a; }
-.identity-status { margin-top: 6px; padding-top: 6px; border-top: 1px solid rgba(148,163,184,.3); color: #bae6fd; overflow-wrap: anywhere; }
-.identity-controls { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 5px; }
+.step-done { color: #345b43; border-color: #c4cfbb; background: #ebf1e7; }
+.step-current { color: #fffefa; background: #345b43; border-color: #345b43; font-weight: 600; }
+.step-number { opacity: .75; margin-right: 2px; }
+.hint { margin-top: 2px; color: #59694f; }
+.warning { margin-top: 4px; color: #8a5a1f; }
+.learning-pages { margin-top: 6px; padding: 5px 7px; border-radius: 5px; background: #f2f5ee; color: #345b43; font-size: 11px; overflow-wrap: anywhere; white-space: pre-line; }
+.identity-result, .identity-status { margin-top: 6px; padding-top: 6px; border-top: 1px solid #e0e6d9; color: #345b43; overflow-wrap: anywhere; white-space: pre-line; }
+.identity-result:empty, .identity-status:empty { display: none; }
+.identity-result { font-weight: 600; }
+.identity-controls { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 6px; }
 .identity-controls button {
   pointer-events: auto !important;
-  font: inherit; color: #f8fafc; background: #334155;
-  border: 1px solid #64748b; border-radius: 5px; padding: 3px 6px; cursor: pointer;
+  font: inherit; color: #345b43; background: #fffefa;
+  border: 1px solid #dee5d6; border-radius: 7px; padding: 3px 7px; cursor: pointer;
 }
-.identity-controls button:hover { background: #475569; }
-.identity-controls button[aria-pressed="true"] { color: #0f172a; background: #fbbf24; border-color: #fbbf24; }
+.identity-controls button:hover { background: #ebf1e7; border-color: #345b43; }
+.identity-controls button[aria-pressed="true"] { color: #fffefa; background: #345b43; border-color: #345b43; }
 `;
         },
       },

@@ -1,7 +1,13 @@
 # 自助签到中转站 · Chrome 扩展
 
-项目已按功能整理为 **8 个模块**。Rust 负责账号比对、连续身份核对、登录状态优先级、额度变化、登录签到和接口签到结果判断。
-JavaScript 负责页面操作、队列和 Chrome MV3 接口。React 负责管理界面。
+项目按功能分为 **8 个模块**。各模块的 Rust 规则编译为 WebAssembly，在扩展内运行。
+Rust 判断当前账号、登录方式、签到步骤、余额变化和退出条件，也负责队列、学习进度、滑块轨迹、代理端口和启动设置的规则。
+JavaScript 负责读写浏览器数据、操作页面、解析网站内容和调度异步任务。React 负责管理界面。
+
+签到流程分为 **登录 → 个人信息识别 → 签到 → 金额对比 → 退出**。已有账号登录时，先核对个人信息。
+确认过身份的账号结束时会执行本站退出。退出未确认时，保留原签到结果，另记退出原因。详见[日常签到场景](docs/daily-checkin-scenarios.md)。
+
+各模块的分工见[后台服务与 Rust 规则](docs/refactoring-plan.md#后台服务与-rust-规则)。
 业务源码只维护 `src/`，静态资源维护 `public/`，通过 esbuild 生成
 `output/chrome-mv3/`。当前身份核验版本和已有消息、存储格式保持兼容。
 
@@ -78,10 +84,10 @@ npm run build
 ```
 
 仓库随附由 Rust 编译的 `output/rust/checkin-rules.js`，摘要写在文件第一行。
-普通构建会核对 `src/shared/checkin-rules.rs` 的摘要，一致时直接使用现有产物。
+普通构建会核对入口 `src/shared/checkin-rules.rs` 和它引用的各个 Rust 模块的路径及内容摘要。一致时直接使用现有产物。
 该产物随源码一起提交，没有安装 Rust 也能构建和运行 `npm test`。
 
-修改 `src/shared/checkin-rules.rs` 后，需要重新编译规则。
+修改入口或业务模块中的 Rust 文件后，需要重新编译规则。
 编译器要支持 Rust 2024 和 `wasm32-unknown-unknown` 目标。使用 rustup 时运行以下命令。
 
 ```sh
@@ -91,7 +97,7 @@ npm run build
 ```
 
 `build:rules` 强制重新编译，并更新产物和摘要。
-提交时一起提交 `src/shared/checkin-rules.rs` 和 `output/rust/checkin-rules.js`。
+提交时一起提交改动的 Rust 源文件和 `output/rust/checkin-rules.js`。
 产物缺失时，构建同样需要 Rust 环境。
 扩展把 WebAssembly 字节打入本地脚本，运行扩展的电脑无需安装 Rust，也无需启动本机服务。
 

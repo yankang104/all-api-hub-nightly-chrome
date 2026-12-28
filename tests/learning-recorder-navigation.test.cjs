@@ -199,8 +199,16 @@ class Button extends Element {
     super('button', attributes, text);
   }
 }
-class Input extends Element {}
+class Input extends Element {
+  constructor(tag, attributes) {
+    super(tag, attributes);
+    this.autocomplete = attributes.autocomplete ?? '';
+    this.name = attributes.name ?? '';
+    this.value = '';
+  }
+}
 class Textarea extends Element {}
+class Form extends Element {}
 class Anchor extends Element {
   constructor(text, href) {
     super('a', { href }, text);
@@ -211,6 +219,7 @@ function recorderFixture({ url = 'https://site.test/login', kind = 'login' } = {
   let now = 1000;
   let nextTimer = 0;
   const timers = new Map();
+  const intervals = new Map();
   const documentListeners = new Map();
   const windowListeners = new Map();
   function listen(listeners, type, callback) {
@@ -228,6 +237,7 @@ function recorderFixture({ url = 'https://site.test/login', kind = 'login' } = {
   const html = new Element('html').append(body);
   const document = {
     body,
+    title: '账号',
     documentElement: html,
     createElement: (tag) => new Element(tag),
     querySelectorAll: (selector) => body.querySelectorAll(selector),
@@ -267,6 +277,7 @@ function recorderFixture({ url = 'https://site.test/login', kind = 'login' } = {
     addEventListener: (type, callback) => listen(windowListeners, type, callback),
     removeEventListener: (type, callback) => unlisten(windowListeners, type, callback),
   };
+  window.top = window.self = window;
   const module = { exports: {} };
   const context = vm.createContext({
     module,
@@ -287,6 +298,7 @@ function recorderFixture({ url = 'https://site.test/login', kind = 'login' } = {
     HTMLButtonElement: Button,
     HTMLInputElement: Input,
     HTMLTextAreaElement: Textarea,
+    HTMLFormElement: Form,
     HTMLAnchorElement: Anchor,
     ShadowRoot: class ShadowRoot {},
     Uint8Array,
@@ -303,8 +315,12 @@ function recorderFixture({ url = 'https://site.test/login', kind = 'login' } = {
       return timer;
     },
     clearTimeout: (timer) => timers.delete(timer),
-    setInterval: () => ++nextTimer,
-    clearInterval() {},
+    setInterval(callback, delay) {
+      const timer = ++nextTimer;
+      intervals.set(timer, { callback, delay });
+      return timer;
+    },
+    clearInterval: (timer) => intervals.delete(timer),
     chrome: { runtime: { id: 'test-extension' } },
     fetch: async () => {
       throw new Error('Learning recorder must not execute a draw or make network requests');
@@ -356,6 +372,10 @@ function recorderFixture({ url = 'https://site.test/login', kind = 'login' } = {
     input,
     advance,
     timers,
+    location,
+    tickIntervals(delay) {
+      for (const interval of intervals.values()) if (interval.delay === delay) interval.callback();
+    },
     documentListeners,
     windowListeners,
     emitDocument: (type, event) => emit(documentListeners, type, event),
@@ -364,12 +384,236 @@ function recorderFixture({ url = 'https://site.test/login', kind = 'login' } = {
 }
 
 function loginForm(fixture) {
-  const form = new Element('form');
+  const form = new Form('form');
   const password = new Input('input', { id: 'password', type: 'password' });
   const button = new Button('登录', { id: 'login-submit', type: 'submit' });
   fixture.body.append(form.append(password, button));
   return { form, password, button };
 }
+
+for (const path of ['/', '/account', '/member', '/profile']) {
+  test(`learning guide: visible login at ${path} waits for the actual page change at the same URL`, async () => {
+    const fixture = recorderFixture({ url: `https://site.test${path}`, kind: 'both' });
+    const { scope, body, document } = fixture;
+    fixture.recorder.detach();
+    body.append(new Element('h1', {}, '登录'));
+    const { form, password } = loginForm(fixture);
+    const username = new Input('input', { id: 'username', autocomplete: 'username' });
+    form.append(username);
+    const session = {
+      kind: 'both',
+      events: [],
+      identitySite: {
+        loginUrl: fixture.location.href,
+        identitySource: { pagePath: '/personal' },
+      },
+    };
+    const saved = [];
+    const navigations = [];
+    let reads = 0;
+    scope.qi = async () => {
+      reads += 1;
+      return null;
+    };
+    scope.w = async () => {};
+    scope.Bg.begin(session);
+    const learning = scope.zg(
+      'both',
+      async (event) => {
+        scope.Bg.push(event);
+        saved.push(plain(event));
+        return { ok: true };
+      },
+      [],
+      async () => ({ ok: true }),
+      session,
+      { navigate: (url) => navigations.push(url) },
+    );
+    learning.start();
+    const host = document.querySelector('[data-checkin-learning-guide]');
+    const card = host.renderedShadow.querySelector('.card');
+    const title = () => card.querySelector('.title').textContent;
+    const progress = () => scope.jm(saved, 'both');
+    assert.match(title(), /① 请登录/);
+    fixture.input(username, 'example');
+    fixture.input(password, 'not-recorded');
+    fixture.emitDocument('submit', { target: form });
+    fixture.advance(300);
+    fixture.tickIntervals(200);
+    await learning.flush();
+    assert.ok(saved.some((event) => event.loginAction === 'submit'));
+    assert.equal(progress().stage, 'login');
+    assert.match(title(), /① 请登录/);
+    assert.equal(reads, 0);
+    assert.deepEqual(navigations, []);
+    const rejection = new Element('div', { role: 'alert' }, '登录失败：密码错误');
+    body.append(rejection);
+    fixture.tickIntervals(200);
+    assert.equal(progress().stage, 'login');
+    assert.equal(saved.at(-1).status, 'failed');
+    rejection.remove();
+    form.remove();
+    fixture.tickIntervals(200);
+    assert.equal(progress().stage, 'login');
+    const signOut = new Button('退出登录');
+    body.append(signOut);
+    fixture.advance(200);
+    fixture.tickIntervals(200);
+    fixture.tickIntervals(200);
+    assert.equal(progress().stage, 'profile');
+    assert.match(title(), /②/);
+    assert.equal(saved.filter((event) => event.status === 'authenticated').length, 1);
+    assert.equal(saved.filter((event) => event.type === 'navigation').length, 1);
+    body.append(form);
+    fixture.advance(200);
+    fixture.tickIntervals(200);
+    assert.equal(progress().stage, 'login');
+    assert.match(title(), /① 请登录/);
+    assert.deepEqual(navigations, []);
+    learning.stop();
+    scope.Bg.end();
+  });
+}
+
+test('learning recorder: a profile that finishes rendering keeps the matching login name', async () => {
+  const fixture = recorderFixture({ url: 'https://site.test/member' });
+  const first = {
+    source: 'visible',
+    username: 'alice',
+    identitySource: { pageFields: { username: '#login' } },
+  };
+  const full = {
+    ...first,
+    email: 'alice@example.test',
+    identitySource: { pageFields: { username: '#login', email: '#email' } },
+  };
+  let reading = first;
+  const saved = [];
+  const monitor = fixture.scope.createLearningIdentityMonitor(
+    async (observation) => {
+      saved.push(plain(observation));
+      return { ok: true };
+    },
+    { readVisible: () => reading },
+  );
+  monitor.start();
+  reading = full;
+  fixture.tickIntervals(650);
+  await new Promise(setImmediate);
+  assert.deepEqual(saved, [{ identity: full, path: '/member' }]);
+  reading = first;
+  fixture.tickIntervals(650);
+  await new Promise(setImmediate);
+  assert.equal(saved.length, 1);
+  monitor.stop();
+  fixture.recorder.detach();
+});
+
+test('learning recorder: a new page, field selection or login needs two fresh readings', async () => {
+  const fixture = recorderFixture({ url: 'https://site.test/member' });
+  const saved = [];
+  let phase = 'current';
+  let reading = { source: 'visible', email: 'alice@example.test' };
+  const monitor = fixture.scope.createLearningIdentityMonitor(
+    async (observation) => {
+      saved.push(plain(observation));
+      return { ok: true };
+    },
+    { readVisible: () => reading, loginPhase: () => phase },
+  );
+  monitor.start();
+  fixture.location.hash = '#/profile';
+  fixture.tickIntervals(650);
+  await new Promise(setImmediate);
+  assert.equal(saved.length, 0);
+  reading = { ...reading, selectedFields: ['email'] };
+  fixture.tickIntervals(650);
+  await new Promise(setImmediate);
+  assert.equal(saved.length, 0);
+  fixture.tickIntervals(650);
+  phase = 'next';
+  await new Promise(setImmediate);
+  assert.equal(saved.length, 0);
+  fixture.tickIntervals(650);
+  await new Promise(setImmediate);
+  assert.equal(saved.length, 0);
+  fixture.tickIntervals(650);
+  await new Promise(setImmediate);
+  assert.deepEqual(saved, [{ identity: reading, path: '/member#/profile' }]);
+  monitor.stop();
+  fixture.recorder.detach();
+});
+
+test('learning recorder: ending during a profile test saves both the login and tested page before stopping', async () => {
+  const fixture = recorderFixture({ url: 'https://site.test/member#/profile', kind: 'both' });
+  const { scope, recorder, location } = fixture;
+  recorder.detach();
+  const { form } = loginForm(fixture);
+  const loginSaved = Promise.withResolvers();
+  const observations = [];
+  const states = [];
+  const session = {
+    identitySite: { loginUrl: 'https://site.test/login' },
+  };
+  let reads = 0;
+  scope.w = async () => {};
+  scope.qi = async () => {
+    reads += 1;
+    return { source: 'api', userId: '304', identitySource: { endpoint: '/api/me' } };
+  };
+  const learning = scope.zg(
+    'both',
+    async (event) => {
+      if (event.type === 'login-state') states.push(event.status);
+      if (event.status === 'authenticated') await loginSaved.promise;
+      return { ok: true };
+    },
+    [],
+    async (observation) => {
+      observations.push(plain(observation));
+      return { ok: true };
+    },
+    session,
+  );
+  learning.start();
+  form.remove();
+  const testing = learning.testIdentity();
+  let finished = false;
+  const finishing = learning.finish().then(() => {
+    finished = true;
+  });
+  await testing;
+  assert.equal(reads, 2);
+  assert.equal(observations.length, 1);
+  assert.equal(observations[0].profilePageTested, true);
+  assert.equal(observations[0].path, location.pathname + location.hash);
+  assert.deepEqual(states, ['pending', 'authenticated']);
+  assert.equal(finished, false);
+  loginSaved.resolve();
+  await finishing;
+  assert.equal(finished, true);
+  loginForm(fixture);
+  fixture.tickIntervals(200);
+  assert.equal(states.length, 2);
+  learning.start();
+  assert.equal(states.at(-1), 'pending');
+  learning.stop();
+});
+
+test('learning recorder: an unchanged logout page records its login state only once', () => {
+  const fixture = recorderFixture({ url: 'https://site.test/logout' });
+  loginForm(fixture);
+  fixture.recorder.site = { loginUrl: 'https://site.test/login' };
+  fixture.tickIntervals(200);
+  fixture.tickIntervals(200);
+  fixture.tickIntervals(200);
+  const states = fixture.events.filter((event) => event.type === 'login-state');
+  assert.deepEqual(
+    states.map((event) => event.status),
+    ['pending'],
+  );
+  fixture.recorder.detach();
+});
 
 for (const lifecycle of ['pagehide', 'hidden']) {
   test(`learning recorder: ${lifecycle} saves the last input state before timers run`, () => {
@@ -514,6 +758,8 @@ test('learning guide: relogin keeps logout valid through floating guide updates'
     at: 1100,
   });
   guide.push({ type: 'click', label: '登录', loginAction: 'submit', path: '/login', at: 1200 });
+  assert.doesNotMatch(guideCard.textContent, /已录到登录动作/);
+  guide.push({ type: 'login-state', status: 'authenticated', path: '/profile', at: 1300 });
   assert.match(guideCard.textContent, /已录到登录动作/);
   assert.match(guideCard.textContent, /确认账号身份后结束学习/);
   assert.equal(warning.textContent, '');
@@ -567,5 +813,114 @@ test('learning guide: a configured login-as-checkin session has no button step',
   }
   assert.match(guideCard.textContent, /登录成功并确认账号后，点「结束学习」/);
   assert.doesNotMatch(guideCard.textContent, /请完成一次签到|请前往签到页/);
+  guide.end();
+});
+
+test('learning guide: the account page stays current on the profile page until the check-in page is reached', () => {
+  const fixture = recorderFixture();
+  const sessionEvents = [
+    { type: 'click', label: '登录', loginAction: 'submit', path: '/login', at: 1000 },
+    { type: 'navigation', path: '/profile', at: 1100 },
+    { type: 'login-state', status: 'authenticated', path: '/profile', at: 1150 },
+  ];
+  const profileState = fixture.scope.jm(sessionEvents, 'both');
+  assert.equal(profileState.stage, 'profile');
+  assert.equal(fixture.scope.Bm(profileState, 'auto').step, 2);
+  const checkinState = fixture.scope.jm(
+    [...sessionEvents, { type: 'navigation', path: '/check-in', at: 1200 }],
+    'both',
+  );
+  assert.equal(checkinState.stage, 'checkin');
+  assert.equal(fixture.scope.Bm(checkinState, 'auto').step, 3);
+});
+
+test('learning guide: recognized text cannot advance login until the page confirms it', () => {
+  const fixture = recorderFixture();
+  const guide = fixture.scope.Rg({ doc: fixture.document, canRender: () => true });
+  guide.begin({ kind: 'both', events: [] });
+  const host = fixture.body.children.find((element) =>
+    element.hasAttribute('data-checkin-learning-guide'),
+  );
+  const card = host.renderedShadow.children.find((element) => element.className === 'card');
+  const result = card.children.find((element) => element.className === 'identity-result');
+  const status = card.children.find((element) => element.className === 'identity-status');
+  const title = card.children.find((element) => element.className === 'title');
+  const recognized = '已识别 登录名「study104」，邮箱「330627052@qq.com」 · 读取位置：/profile';
+  guide.setIdentityStatus(recognized, null, recognized);
+  assert.equal(result.textContent, recognized);
+  assert.equal(status.textContent, '');
+  assert.match(title.textContent, /请登录/);
+  guide.push({ type: 'login-state', status: 'authenticated', path: '/profile', at: 1000 });
+  assert.doesNotMatch(title.textContent, /请登录/);
+  assert.equal(
+    card.children.find((element) => element.className === 'steps').children[1].className,
+    'step step-current',
+  );
+  guide.setIdentityStatus('点击页面中自己的邮箱', 'email', recognized);
+  assert.equal(result.textContent, recognized);
+  assert.equal(status.textContent, '点击页面中自己的邮箱');
+  assert.doesNotMatch(title.textContent, /请登录/);
+  guide.setIdentityStatus('已清除当前页面的身份识别结果', null, '');
+  assert.equal(result.textContent, '');
+  assert.equal(status.textContent, '已清除当前页面的身份识别结果');
+  guide.end();
+});
+
+test('learning guide: distinguish saved URLs from this recording and restore them after a page change', () => {
+  const fixture = recorderFixture();
+  const guide = fixture.scope.Rg({ doc: fixture.document, canRender: () => true });
+  const session = {
+    kind: 'both',
+    events: [],
+    identitySite: { loginUrl: 'https://site.test/login' },
+    savedPages: { profile: 'https://site.test/old' },
+  };
+  const pageText = () => {
+    const host = fixture.body.children.find((element) =>
+      element.hasAttribute('data-checkin-learning-guide'),
+    );
+    const card = host.renderedShadow.children.find((element) => element.className === 'card');
+    return card.children.find((element) => element.className === 'learning-pages').textContent;
+  };
+  guide.begin(session);
+  assert.match(pageText(), /个人信息页.*已保存.*site.test\/old/);
+  assert.match(pageText(), /签到页.*未记录/);
+  const recorded = {
+    recordedProfilePath: '/hub#/my-card',
+    recordedCheckinPath: '/daily?token=secret',
+  };
+  guide.showRecordedPages(recorded);
+  const displayed = pageText();
+  assert.match(displayed, /个人信息页.*本次记录.*https:\/\/site.test\/hub#\/my-card/);
+  assert.match(displayed, /签到页.*本次记录.*https:\/\/site.test\/daily/);
+  assert.doesNotMatch(displayed, /old|secret/);
+  guide.end();
+  guide.begin({ ...session, ...recorded });
+  assert.equal(pageText(), displayed);
+  guide.showRecordedPages({});
+  assert.match(pageText(), /已保存.*site.test\/old/);
+  assert.doesNotMatch(pageText(), /daily|my-card/);
+  guide.end();
+});
+
+test('learning guide: the card matches the extension academic style and exposes identity test and clear controls', () => {
+  const fixture = recorderFixture();
+  const guide = fixture.scope.Rg({ doc: fixture.document, canRender: () => true });
+  guide.begin({ kind: 'both', events: [] });
+  const host = fixture.body.children.find((element) =>
+    element.hasAttribute('data-checkin-learning-guide'),
+  );
+  const card = host.renderedShadow.children.find((element) => element.className === 'card');
+  const controls = card.children.find((element) => element.className === 'identity-controls');
+  assert.deepEqual(
+    controls.children.map((element) => element.textContent),
+    ['选择用户 ID', '选择登录名', '选择邮箱', '测试账号', '清除识别'],
+  );
+  const style = host.renderedShadow.children[0];
+  assert.match(style.textContent, /background: #fffefa/);
+  assert.match(style.textContent, /color: #293b2f/);
+  assert.match(style.textContent, /border: 1px solid #e0e6d9/);
+  assert.match(style.textContent, /step-current \{ color: #fffefa; background: #345b43/);
+  assert.doesNotMatch(style.textContent, /rgba\(15, 23, 42/);
   guide.end();
 });

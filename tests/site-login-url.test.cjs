@@ -87,7 +87,7 @@ async function siteEditorFixture(editing) {
     },
     selectCheckin(type) {
       const { form, checkin } = render();
-      checkin(scope.createSiteCheckinTypePatch(form, type));
+      checkin(scope.createSiteCheckinTypePatch(form, type), { replaceCheckin: true });
     },
     async finish(index, templateId) {
       const template = scope.dn.find((entry) => entry.id === templateId);
@@ -149,7 +149,7 @@ test('changing the host drops previous defaults and keeps explicit choices', asy
   editor.enter('https://anyrouter.top/custom');
   const { form } = editor.render();
   assert.equal(form.loginMethod, 'auto');
-  assert.deepEqual(form.checkin, { method: 'none' });
+  assert.deepEqual(form.checkin, { method: 'auto' });
   assert.equal(form.identitySource, undefined);
   assert.equal(form.oauthButtonSelector, undefined);
   editor.enter('https://other.test/login');
@@ -217,10 +217,10 @@ test('the latest probe supplies defaults and wins even when an earlier request f
   editor.enter('https://other.test/login');
   editor.blur();
   await editor.finish(1, 'anyrouter');
-  assert.equal(editor.render().form.checkin.method, 'none');
+  assert.equal(editor.render().form.checkin.method, 'auto');
   await editor.finish(0, 'agentrouter');
   assert.equal(editor.render().address.value, 'https://other.test/login');
-  assert.equal(editor.render().form.checkin.method, 'none');
+  assert.equal(editor.render().form.checkin.method, 'auto');
   assert.equal(editor.render().save[0].disabled, false);
 });
 
@@ -251,6 +251,55 @@ test('editing an existing site preserves its own settings when the address chang
   assert.deepEqual(editor.submissions[0], { ...saved, loginUrl: 'https://anyrouter.top/custom' });
 });
 
+test('editing an existing site replaces old check-in settings when the type changes', async () => {
+  const saved = {
+    loginUrl: 'https://other.test/login',
+    name: 'Other',
+    loginMethod: 'manual',
+    checkin: {
+      method: 'workflow',
+      url: '/rewards',
+      buttonSelector: '#reward',
+      logoutApiUrl: '/legacy/logout',
+      logoutMenuSelector: '#legacy-menu',
+      logoutSelector: '#legacy-sign-out',
+      logoutStorageKeys: ['legacy-user'],
+      learnedLoginAsCheckin: true,
+      learnedLoginAsCheckinSource: 'explicit',
+      workflow: {
+        identityPath: '/profile',
+        steps: [{ type: 'click', selector: '#claim' }],
+        route: ['/profile'],
+      },
+    },
+  };
+  const expectedByType = {
+    none: {
+      method: 'none',
+      learnedLoginAsCheckin: true,
+      learnedLoginAsCheckinSource: 'explicit',
+    },
+    button: { method: 'auto' },
+    relogin: {
+      method: 'relogin',
+      logoutApiUrl: '/legacy/logout',
+      logoutMenuSelector: '#legacy-menu',
+      logoutSelector: '#legacy-sign-out',
+      logoutStorageKeys: ['legacy-user'],
+    },
+  };
+  for (const [type, expectedCheckin] of Object.entries(expectedByType)) {
+    const editor = await siteEditorFixture(structuredClone(saved));
+    editor.selectCheckin(type);
+    editor.render().save[0].onClick();
+    assert.deepEqual(editor.submissions[0], {
+      ...saved,
+      checkin: expectedCheckin,
+      checkinConfigured: true,
+    });
+  }
+});
+
 async function siteStoreFixture(sites = []) {
   const scope = await siteAddressFixture();
   const { appRuntime } = await import('../src/modules/sites/view.js');
@@ -277,7 +326,7 @@ async function siteStoreFixture(sites = []) {
 for (const [host, loginPath, loginMethod, checkinMethod] of [
   ['agentrouter.org', '/login', 'github', 'relogin'],
   ['ps.air-outer.com', '/login', 'github', 'relogin'],
-  ['anyrouter.top', '/sign-in', 'auto', 'none'],
+  ['anyrouter.top', '/sign-in', 'auto', 'auto'],
 ]) {
   test(`${host} applies its default settings on add and keeps custom settings on edit`, async () => {
     const store = await siteStoreFixture();
@@ -293,9 +342,11 @@ for (const [host, loginPath, loginMethod, checkinMethod] of [
       checkin: { method: 'button', buttonSelector: '#reward' },
     };
     await store.updateSite(site.id, custom);
-    assert.deepEqual(store.data.sites[0], { ...site, ...custom });
+    const { checkinPath, checkin, ...adapter } = site.adapter;
+    const expected = { ...site, ...custom, adapter, checkinConfigured: true };
+    assert.deepEqual(store.data.sites[0], expected);
     await store.updateSite(site.id, { loginUrl: `${root}/` });
-    assert.deepEqual(store.data.sites[0], { ...site, ...custom, loginUrl: `${root}${loginPath}` });
+    assert.deepEqual(store.data.sites[0], { ...expected, loginUrl: `${root}${loginPath}` });
   });
 
   test(`${host} preserves the full address when reading and importing browser bookmarks`, async () => {
@@ -359,6 +410,19 @@ test('Agent Router drops only the former default identity endpoint on the manage
   }
 });
 
+test('reopening a site keeps its saved identity source separate from the initial preset', async () => {
+  const scope = await siteAddressFixture();
+  const site = { loginUrl: 'https://agentrouter.org/login', checkin: { method: 'relogin' } };
+  for (const identitySource of [
+    { endpoint: '/api/user/self' },
+    { pagePath: '/member#/profile', pageFields: { userId: '#account-id' } },
+  ]) {
+    const saved = scope.Ti({ ...site, identitySource });
+    const reopened = scope.Ti(structuredClone(saved));
+    assert.deepEqual(reopened.identitySource, identitySource);
+  }
+});
+
 test('a router name in a different URL does not replace the site configuration', async () => {
   const scope = await siteAddressFixture();
   for (const url of [
@@ -378,7 +442,7 @@ test('AnyRouter uses the sign-in page for a new root address and bookmarks', asy
     assert.equal(scope._n(url), 'https://anyrouter.top/sign-in');
     const site = scope.Eo({ name: 'AnyRouter', url });
     assert.equal(site.loginUrl, 'https://anyrouter.top/sign-in');
-    assert.equal(site.checkin.method, 'none');
+    assert.equal(site.checkin.method, 'auto');
   }
 });
 
@@ -415,30 +479,44 @@ for (const host of ['agentrouter.org', 'ps.air-outer.com']) {
   });
 }
 
-test('TaBiAI recognizes the same English and Chinese buttons before and after opening the profile', async () => {
+test('changing a new site check-in type keeps probe results from restoring old check-in paths', async () => {
+  const editor = await siteEditorFixture();
+  editor.enter('https://k40.shengqainbang.cn/login');
+  assert.equal(editor.render().form.checkin.method, 'button');
+  assert.equal(editor.render().form.adapter.checkinPath, '/check-in');
+  editor.blur();
+  editor.selectCheckin('button');
+  await editor.finish(0, 'linxi');
+  const { form, save } = editor.render();
+  assert.deepEqual(form.checkin, { method: 'auto' });
+  assert.equal(form.checkinConfigured, true);
+  assert.equal(Object.hasOwn(form.adapter, 'checkinPath'), false);
+  assert.equal(Object.hasOwn(form.adapter, 'checkin'), false);
+  assert.equal(form.adapter.family, 'sub2api');
+  save[0].onClick();
+  const [submitted] = editor.submissions;
+  assert.deepEqual(submitted.checkin, { method: 'auto' });
+  assert.equal(submitted.checkinConfigured, true);
+  assert.equal(Object.hasOwn(submitted.adapter, 'checkinPath'), false);
+  assert.equal(Object.hasOwn(submitted.adapter, 'checkin'), false);
+});
+
+test('TaBiAI has no check-in preset and loading never adds former button rules', async () => {
   const scope = await siteAddressFixture();
+  const template = scope.vn('https://tabitoken.com/');
   const site = scope.Eo({ name: 'TaBiAI', url: 'https://tabitoken.com/' });
-  const legacy = {
-    ...site.checkin,
-    buttonSelector: 'button >> text=立即签到, button >> text=签到',
+  assert.equal(Object.hasOwn(template.preset, 'checkin'), false);
+  assert.equal(Object.hasOwn(template.preset.adapter, 'checkinPath'), false);
+  assert.equal(Object.hasOwn(template.preset.adapter, 'checkin'), false);
+  assert.deepEqual(site.checkin, { method: 'auto' });
+  assert.deepEqual(scope.Ti(site).checkin, site.checkin);
+  const savedCheckin = {
+    method: 'button',
+    buttonSelector: 'button >> text=立即签到',
     alreadySelector: 'button >> text=已签到',
     alreadyText: ['已签到', '今日已签到'],
   };
-  for (const checkin of [
-    site.checkin,
-    scope.Ti({ ...site, checkin: legacy }).checkin,
-    scope.Ti({ ...site, checkin: { ...legacy, entry: undefined } }).checkin,
-  ]) {
-    for (const selector of ['button >> text=立即签到', 'button >> text=Check in now']) {
-      assert.ok(checkin.buttonSelector.includes(selector), selector);
-      assert.ok(checkin.entry.readySelector.includes(selector));
-    }
-    for (const selector of ['button >> text=已签到', 'button >> text=Checked in']) {
-      assert.ok(checkin.alreadySelector.includes(selector), selector);
-      assert.ok(checkin.entry.steps.at(-1).waitFor.includes(selector));
-    }
-    assert.ok(checkin.alreadyText.includes('Checked in'));
-  }
+  assert.deepEqual(scope.Ti({ ...site, checkin: savedCheckin }).checkin, savedCheckin);
 });
 
 test('TaBiAI preserves custom profile controls, completion text and navigation', async () => {

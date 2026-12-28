@@ -1,37 +1,42 @@
+import { validateLearnedWorkflow } from '../checkin/workflow-config.js';
 import { createUiModuleRuntime, createUiScope, initializeUiScope } from '../../shared/ui-scope.js';
 
-export let validateLearnedWorkflow,
-  LearnedCheckinSettings,
-  LearningSteps,
-  LearningSummary,
-  learningInstructions;
+function readWorkflowTargetText(step, selector = step.selector) {
+  for (const value of [step.label, step.fingerprint?.text, step.fingerprint?.aria]) {
+    if (typeof value == `string` && value.trim()) return value.replace(/\s+/g, ` `).trim();
+  }
+  if (typeof selector == `string` && selector.startsWith(`text=`)) return selector.slice(5).trim();
+}
+
+function readWorkflowTargetRole(step) {
+  const role = `${step.fingerprint?.role ?? ``} ${step.fingerprint?.tag ?? ``}`.toLowerCase();
+  if (step.control === `checkbox`) return `复选框`;
+  if (step.control === `radio`) return `单选框`;
+  if (step.control === `select`) return `选择框`;
+  if (role.includes(`button`)) return `按钮`;
+  if (role.includes(`link`) || /\ba\b/.test(role)) return `链接`;
+  if (role.includes(`checkbox`)) return `复选框`;
+  if (role.includes(`radio`)) return `单选框`;
+  if (role.includes(`select`)) return `选择框`;
+  if (role.includes(`input`) || role.includes(`textarea`)) return `输入框`;
+}
+
+function describeWorkflowTarget(step, fallback, selector = step.selector) {
+  const text = readWorkflowTargetText(step, selector);
+  if (text) return `「${text.slice(0, 80)}」`;
+  const role = readWorkflowTargetRole(step);
+  return role ? `页面上的${role}` : fallback;
+}
+
+function describeWorkflowDelay(milliseconds) {
+  const seconds = (milliseconds / 1000).toFixed(2).replace(/0+$/, ``).replace(/\.$/, ``);
+  return `约 ${seconds} 秒`;
+}
+
+export { validateLearnedWorkflow };
+export let LearnedCheckinSettings, LearningSteps, LearningSummary, learningInstructions;
 export const appRuntime = createUiModuleRuntime({
   bindingNames: [
-    'Tn',
-    'En',
-    'Dn',
-    'On',
-    'kn',
-    'An',
-    'jn',
-    'Mn',
-    'Nn',
-    'Pn',
-    'Fn',
-    'In',
-    'Ln',
-    'Rn',
-    'zn',
-    'Bn',
-    'Vn',
-    'Hn',
-    'Un',
-    'Wn',
-    'Gn',
-    'Kn',
-    'qn',
-    'Jn',
-    'Yn',
     'Xn',
     'ca',
     'la',
@@ -72,9 +77,6 @@ export const appRuntime = createUiModuleRuntime({
   ],
   publish(name, value) {
     switch (name) {
-      case 'Yn':
-        validateLearnedWorkflow = value;
-        break;
       case 'Mo':
         LearnedCheckinSettings = value;
         break;
@@ -90,285 +92,6 @@ export const appRuntime = createUiModuleRuntime({
     }
   },
   register(scope) {
-    scope.Fn = function Fn(e) {
-      return typeof e == `object` && !!e && !Array.isArray(e);
-    };
-    scope.In = function In(e, t = 0, n = scope.En) {
-      return typeof e == `number` && Number.isFinite(e) && e >= t && e <= n;
-    };
-    scope.Ln = function Ln(e) {
-      return (0, scope.In)(e, 0, 1);
-    };
-    scope.Rn = function Rn(e) {
-      return typeof e == `string` && e.trim().length > 0 && e.length <= scope.On;
-    };
-    scope.zn = function zn(e) {
-      return (0, scope.Rn)(e) && !e.includes(`text=`);
-    };
-    scope.Bn = function Bn(e) {
-      let t = e.trim();
-      return /^(?:https?:)?\/\//i.test(t)
-        ? !0
-        : /(?:^|[\s,>+~])(?:[a-z0-9-]+\.)+[a-z]{2,}\//i.test(t);
-    };
-    scope.Vn = function Vn(e, t, n) {
-      (e.scrollIntoView !== void 0 &&
-        typeof e.scrollIntoView != `boolean` &&
-        n.push(`${t}的 scrollIntoView 必须是布尔值`),
-        e.scrollContainer !== void 0 &&
-          (!(0, scope.zn)(e.scrollContainer) || e.scrollIntoView !== !0) &&
-          n.push(`${t}的 scrollContainer 必须是启用滚动定位的 CSS 选择器`));
-    };
-    scope.Hn = function Hn(e, t, n, r) {
-      let i = e[t];
-      typeof i != `string` || !i.trim()
-        ? r.push(`${n}缺少 ${t}`)
-        : i.length > scope.On
-          ? r.push(`${n}的 ${t} 过长`)
-          : (0, scope.Bn)(i) && r.push(`${n}的 ${t} 不能包含跨站地址`);
-    };
-    scope.Un = function Un(e, t, n, r) {
-      (!(0, scope.Fn)(e) || !(0, scope.Ln)(e.rx) || !(0, scope.Ln)(e.ry)) &&
-        r.push(`${n}的 ${t} 必须是 rx/ry 均在 0..1 的坐标`);
-    };
-    scope.Wn = function Wn(e, t, n) {
-      (e.anchor !== void 0 && (0, scope.Un)(e.anchor, `anchor`, t, n),
-        e.gesture !== void 0 &&
-          (typeof e.gesture != `string` || !scope.Nn.has(e.gesture)) &&
-          n.push(`${t}的 gesture 无效`),
-        e.key !== void 0 &&
-          (typeof e.key != `string` || !scope.Mn.has(e.key)) &&
-          n.push(`${t}的 key 只允许非打印功能键`));
-    };
-    scope.Gn = function Gn(e, t, n) {
-      (e.control !== void 0 &&
-        (typeof e.control != `string` || !scope.Pn.has(e.control)) &&
-        n.push(`${t}的 control 无效`),
-        e.choice !== void 0 &&
-          (!Number.isSafeInteger(e.choice) || e.choice < 0 || e.choice > scope.An) &&
-          n.push(`${t}的 choice 必须是 ${scope.An} 以内的非负整数`),
-        e.checked !== void 0 &&
-          typeof e.checked != `boolean` &&
-          n.push(`${t}的 checked 必须是布尔值`));
-      let r = typeof e.control == `string` ? e.control : void 0;
-      (e.choice !== void 0 &&
-        r !== `select` &&
-        n.push(`${t}的 choice 只能用于 control 为 select 的填写步骤`),
-        e.checked !== void 0 &&
-          r !== `checkbox` &&
-          r !== `radio` &&
-          n.push(`${t}的 checked 只能用于 control 为 checkbox/radio 的填写步骤`),
-        r === `select` && e.choice === void 0 && n.push(`${t}的 select 步骤必须指定 choice`),
-        (r === `checkbox` || r === `radio`) &&
-          e.checked === void 0 &&
-          n.push(`${t}的 ${r} 步骤必须指定 checked`));
-    };
-    scope.Kn = function Kn(e, t) {
-      try {
-        return new URL(t, e.loginUrl).origin === new URL(e.loginUrl).origin;
-      } catch {
-        return !1;
-      }
-    };
-    scope.qn = function qn(e, t) {
-      if (t === void 0) return [];
-      if (!Array.isArray(t)) return [`工作流学习路线必须是字符串数组`];
-      if (t.length > scope.jn) return [`工作流学习路线最多 ${scope.jn} 个页面`];
-      let n = [];
-      return (
-        t.forEach((t, r) => {
-          typeof t != `string` || !t.trim()
-            ? n.push(`工作流学习路线第 ${r + 1} 项必须是非空地址`)
-            : (0, scope.Kn)(e, t) || n.push(`工作流学习路线第 ${r + 1} 项必须与登录站点同源`);
-        }),
-        n
-      );
-    };
-    scope.Jn = function Jn(e, t, n) {
-      if (t === void 0) return [];
-      if (typeof t != `string` || !t.trim()) return [`工作流身份核验路径必须是非空字符串`];
-      if (t.length > 500) return [`工作流身份核验路径过长`];
-      if (!(0, scope.Kn)(e, t)) return [`工作流身份核验路径必须与登录站点同源`];
-      try {
-        let r = new URL(t, e.loginUrl);
-        if (
-          r.username ||
-          r.password ||
-          r.search ||
-          /(?:access_token|refresh_token|id_token|code|state|token|secret|password)=/i.test(r.hash)
-        )
-          return [`工作流身份核验路径不能包含查询参数或凭据`];
-        if (!Array.isArray(n) || n.length === 0) return [`工作流身份核验路径必须位于学习路线中`];
-        let i = `${r.pathname}${r.hash}`;
-        return n
-          .map((t) => {
-            if (typeof t != `string` || !t.trim()) return;
-            let n = new URL(t, e.loginUrl);
-            if (n.origin === r.origin) return `${n.pathname}${n.hash}`;
-          })
-          .indexOf(i) >= 0
-          ? []
-          : [`工作流身份核验路径必须位于学习路线中`];
-      } catch {
-        return [`工作流身份核验路径必须位于学习路线中`];
-      }
-    };
-    scope.Yn = function Yn(e, t) {
-      let n = [];
-      if (!t || !Array.isArray(t.steps) || t.steps.length === 0) return [`工作流至少需要一个步骤`];
-      (n.push(...(0, scope.qn)(e, t.route)), n.push(...(0, scope.Jn)(e, t.identityPath, t.route)));
-      let r = 0,
-        i = 0,
-        a = (t, o, s, c) => {
-          s > scope.Dn
-            ? n.push(`${o}条件嵌套超过 ${scope.Dn} 层`)
-            : ((r += t.length),
-              !(r > scope.Tn) &&
-                t.forEach((t, r) => {
-                  let l = `${o}${r + 1}`;
-                  if (!(0, scope.Fn)(t) || typeof t.type != `string`) n.push(`${l}格式无效`);
-                  else
-                    switch (t.type) {
-                      case `if`: {
-                        let e = t.condition;
-                        (!(0, scope.Fn)(e) || typeof e.type != `string`
-                          ? n.push(`${l}缺少有效 condition`)
-                          : e.type === `text`
-                            ? ((!Array.isArray(e.words) ||
-                                e.words.length === 0 ||
-                                e.words.some((e) => typeof e != `string` || !e.trim())) &&
-                                n.push(`${l}的 text 条件需要非空 words`),
-                              e.match !== void 0 &&
-                                e.match !== `any` &&
-                                e.match !== `all` &&
-                                n.push(`${l}的 text 条件 match 无效`))
-                            : e.type === `selector`
-                              ? (typeof e.selector != `string` || !e.selector.trim()) &&
-                                n.push(`${l}的 selector 条件缺少 selector`)
-                              : e.type === `path`
-                                ? (typeof e.pattern != `string` || !e.pattern.trim()) &&
-                                  n.push(`${l}的 path 条件缺少 pattern`)
-                                : n.push(`${l}包含不支持的 condition 类型`),
-                          !Array.isArray(t.then) || t.then.length === 0
-                            ? n.push(`${l}的 then 分支不能为空`)
-                            : a(t.then, `${l}.then.`, s + 1, !1),
-                          t.else !== void 0 &&
-                            (Array.isArray(t.else)
-                              ? a(t.else, `${l}.else.`, s + 1, !1)
-                              : n.push(`${l}的 else 分支格式无效`)));
-                        break;
-                      }
-                      case `navigate`:
-                        ((i += 1),
-                          (!c || r !== 0) && n.push(`${l}只能把 navigate 放在第一步`),
-                          typeof t.url != `string` || !t.url.trim()
-                            ? n.push(`${l}缺少 url`)
-                            : (0, scope.Kn)(e, t.url) || n.push(`${l}必须与登录站点同源`));
-                        break;
-                      case `click`:
-                        ((typeof t.selector != `string` || !t.selector.trim()) &&
-                          n.push(`${l}缺少 selector`),
-                          t.waitFor !== void 0 &&
-                            (typeof t.waitFor != `string` || !t.waitFor.trim()) &&
-                            n.push(`${l}的 waitFor 无效`),
-                          t.timeoutMs !== void 0 &&
-                            !(0, scope.In)(t.timeoutMs, 0) &&
-                            n.push(`${l}的 timeoutMs 超出范围`),
-                          (0, scope.Wn)(t, l, n),
-                          (0, scope.Vn)(t, l, n));
-                        break;
-                      case `fill`:
-                        ((typeof t.selector != `string` || !t.selector.trim()) &&
-                          n.push(`${l}缺少 selector`),
-                          typeof t.value != `string` && n.push(`${l}缺少 value`),
-                          t.timeoutMs !== void 0 &&
-                            !(0, scope.In)(t.timeoutMs, 0) &&
-                            n.push(`${l}的 timeoutMs 超出范围`),
-                          (0, scope.Gn)(t, l, n),
-                          (0, scope.Vn)(t, l, n));
-                        break;
-                      case `scroll`:
-                        ((0, scope.Ln)(t.ratio) || n.push(`${l}的 ratio 必须是 0..1 的数字`),
-                          t.container !== void 0 &&
-                            !(0, scope.zn)(t.container) &&
-                            n.push(`${l}的 container 必须是安全的 CSS 选择器`),
-                          t.settleMs !== void 0 &&
-                            !(0, scope.In)(t.settleMs, 0) &&
-                            n.push(`${l}的 settleMs 超出范围`),
-                          t.timeoutMs !== void 0 &&
-                            !(0, scope.In)(t.timeoutMs, 0) &&
-                            n.push(`${l}的 timeoutMs 超出范围`));
-                        break;
-                      case `drag`:
-                        ((0, scope.Hn)(t, `selector`, l, n),
-                          (0, scope.Hn)(t, `toSelector`, l, n),
-                          t.anchor !== void 0 && (0, scope.Un)(t.anchor, `anchor`, l, n),
-                          t.toAnchor !== void 0 && (0, scope.Un)(t.toAnchor, `toAnchor`, l, n),
-                          t.steps !== void 0 &&
-                            (!Number.isSafeInteger(t.steps) || t.steps < 0 || t.steps > scope.kn) &&
-                            n.push(`${l}的 steps 必须是 0-${scope.kn} 的整数`),
-                          t.timeoutMs !== void 0 &&
-                            !(0, scope.In)(t.timeoutMs, 0) &&
-                            n.push(`${l}的 timeoutMs 超出范围`),
-                          (0, scope.Vn)(t, l, n));
-                        break;
-                      case `wait`: {
-                        let e = typeof t.selector == `string` && t.selector.trim().length > 0,
-                          r = t.ms !== void 0;
-                        (e && r && n.push(`${l}只能设置 selector 或 ms 其中一个`),
-                          r && !(0, scope.In)(t.ms, 0) && n.push(`${l}的 ms 超出范围`),
-                          t.timeoutMs !== void 0 &&
-                            !(0, scope.In)(t.timeoutMs, 0) &&
-                            n.push(`${l}的 timeoutMs 超出范围`));
-                        break;
-                      }
-                      case `assert`: {
-                        let e = typeof t.selector == `string` && t.selector.trim().length > 0,
-                          r =
-                            Array.isArray(t.text) &&
-                            t.text.some((e) => typeof e == `string` && e.trim());
-                        (!e && !r && n.push(`${l}需要 selector 或 text`),
-                          t.text !== void 0 &&
-                            (!Array.isArray(t.text) || t.text.some((e) => typeof e != `string`)) &&
-                            n.push(`${l}的 text 必须是字符串数组`),
-                          t.result !== void 0 &&
-                            t.result !== `success` &&
-                            t.result !== `already` &&
-                            n.push(`${l}的 result 无效`),
-                          t.timeoutMs !== void 0 &&
-                            !(0, scope.In)(t.timeoutMs, 0) &&
-                            n.push(`${l}的 timeoutMs 超出范围`));
-                        break;
-                      }
-                      case `leilei-daily`: {
-                        let t = ``;
-                        try {
-                          t = new URL(e.loginUrl).hostname.toLowerCase();
-                        } catch {}
-                        let r = !1;
-                        try {
-                          let t = new URL(e.loginUrl);
-                          r =
-                            t.protocol === `https:` &&
-                            t.hostname.toLowerCase() === `fapi.leileihog.top` &&
-                            !t.port;
-                        } catch {}
-                        (t !== `fapi.leileihog.top` || !r) &&
-                          n.push(`${l}的 leilei-daily 仅允许用于 fapi.leileihog.top`);
-                        break;
-                      }
-                      default:
-                        n.push(`${l}包含不支持的步骤类型`);
-                    }
-                }));
-        };
-      return (
-        a(t.steps, `工作流第 `, 0, !0),
-        (t.steps.length > scope.Tn || r > scope.Tn) && n.push(`工作流最多支持 ${scope.Tn} 个步骤`),
-        i > 1 && n.push(`工作流当前只允许一个 navigate 步骤`),
-        n
-      );
-    };
     scope.Xn = function Xn(e) {
       let t = (0, scope.Zn)(e.loginUrl);
       return t ? new URL(t).origin : null;
@@ -377,12 +100,22 @@ export const appRuntime = createUiModuleRuntime({
       return !scope.sa.some((t) => t.test(e));
     };
     scope.la = function la(e, t = []) {
-      let lines = [
-        String(e ?? ``),
-        ...(Array.isArray(t) ? t : [])
-          .filter((line) => typeof line === `string` && (0, scope.ca)(line))
+      let logLines = (Array.isArray(t) ? t : [])
+          .filter((line) => typeof line === `string`)
           .reverse(),
-      ];
+        lines = [String(e ?? ``), ...logLines.filter((line) => (0, scope.ca)(line))];
+      if (/^未能识别登录表单(?:[，。；：]|$)/.test(lines[0])) {
+        const loginBlockagePattern = /(?:账密表单|第三方登录|登录)入口仍被[^\n]*遮挡/,
+          latestLoginBlockageState = logLines.find(
+            (line) =>
+              loginBlockagePattern.test(line) ||
+              /遮挡(?:已清除|解除)|已确认对应(?:公告|弹窗)消失|已确认必需条款弹窗消失|账密表单已可见|已定位账号和密码字段|登录结果已确认/.test(
+                line,
+              ),
+          );
+        if (loginBlockagePattern.test(latestLoginBlockageState)) return scope.Z.LOGIN_OBSCURED;
+        lines = lines.filter((line) => !loginBlockagePattern.test(line));
+      }
       for (let line of lines)
         for (let { code, patterns } of scope.oa)
           if (patterns.some((pattern) => pattern.test(line))) return code;
@@ -508,7 +241,7 @@ export const appRuntime = createUiModuleRuntime({
         i = [];
       for (let e of n) {
         let t = e.item.at;
-        if (typeof t != `number` || !Number.isFinite(t)) {
+        if (!Number.isFinite(t)) {
           i.push(e);
           continue;
         }
@@ -580,12 +313,12 @@ export const appRuntime = createUiModuleRuntime({
     };
     scope.Pa = function Pa(e, checkinMethod) {
       if (checkinMethod === `relogin`)
-        return `本站已有退出设置。已登录时先退出，再用本账号登录。登录成功后，打开个人资料页确认身份，再点「结束学习」。学习会更新登录步骤和账号识别。保存后保留「退出再登录」方式。不用找签到按钮。不会保存账号或密码内容。`;
+        return `本站已有退出设置。已登录时先退出，再用本账号登录。确认登录成功后，打开个人资料页确认身份，点「测试账号」。测试通过后点「结束学习」。学习只更新登录步骤和账号识别，保留「退出再登录」方式。不用找签到按钮，也不会保存账号或密码内容。`;
       if (checkinMethod === `none`)
-        return `本站采用「登录即签到」。请手动登录，打开个人资料页确认身份，并先核对今天是否已签到。只有本轮登录后出现签到成功提示或总额度增加，才记录签到成功；证据不足时不记成功，队列继续处理下一个账号。然后点「结束学习」保存本站共用登录步骤和账号识别。不需要寻找签到按钮。不会保存这次输入的账号或密码内容。`;
+        return `本站采用「登录即签到」。确认登录成功后，打开个人资料页确认身份并点「测试账号」。核对今天是否已签到，再点「结束学习」。不需要寻找签到按钮。只有本轮登录后出现签到成功提示或总额度增加才记成功；证据不足时不记成功，队列继续处理下一个账号。不会保存这次输入的账号或密码内容。`;
       return e === `login`
         ? `本次请手动完成登录，再点「结束学习」。保存后更新本站共用登录配置，现有和新增账号使用各自凭据登录；不会保存这次输入的账号或密码内容。`
-        : `本次请先手动登录，进入能显示当前账号的页面，再完成一次签到，最后点「结束学习」。保存后更新本站唯一的共用流程，现有和新增账号无需逐个学习；每个账号使用自己的凭据并确认自己的身份。`;
+        : `手动登录，确认登录成功后在个人资料页点「测试账号」。用户 ID、完整登录名或邮箱任一项核对通过，就会记住此页。再到签到页滚动并点击签到或领取，完成一次签到。点「结束学习」保存签到页和操作步骤，本站所有账号共用。`;
     };
     scope.Fa = function Fa({ guide: e }) {
       return !e || e.steps.length === 0
@@ -745,39 +478,64 @@ export const appRuntime = createUiModuleRuntime({
     scope.Ao = function Ao(e) {
       switch (e.type) {
         case `click`: {
-          let t = `「${(0, scope.jo)(e.selector)}」`;
-          return `${e.gesture === `double` ? `双击` : e.gesture === `right` ? `右键` : e.gesture === `long-press` ? `长按` : e.key ? `按 ${e.key} 键触发` : `点击`}${t}${e.anchor ? `（落点 ${Math.round(e.anchor.rx * 100)}%, ${Math.round(e.anchor.ry * 100)}%）` : ``}`;
+          const target = describeWorkflowTarget(e, `页面上的操作入口`);
+          if (e.key) return `按 ${e.key} 键操作${target}`;
+          const gesture =
+            e.gesture === `double`
+              ? `双击`
+              : e.gesture === `right`
+                ? `右键点击`
+                : e.gesture === `long-press`
+                  ? `长按`
+                  : `点击`;
+          return `${gesture}${target}`;
         }
-        case `fill`:
+        case `fill`: {
+          const target = describeWorkflowTarget(e, `页面上的输入框`);
           return e.control === `select`
-            ? `在「${(0, scope.jo)(e.selector)}」选择第 ${(e.choice ?? 0) + 1} 项`
+            ? `在${target}中选择一项`
             : e.control === `checkbox` || e.control === `radio`
-              ? `${e.checked ? `勾选` : `取消勾选`}「${(0, scope.jo)(e.selector)}」`
-              : `在「${(0, scope.jo)(e.selector)}」填写内容`;
-        case `scroll`: {
-          let t = Math.round(e.ratio * 100);
-          return e.container ? `「${(0, scope.jo)(e.container)}」滚动到 ${t}%` : `页面滚动到 ${t}%`;
+              ? `${e.checked ? `勾选` : `取消勾选`}${target}`
+              : `填写${target}`;
         }
-        case `drag`:
-          return `把「${(0, scope.jo)(e.selector)}」拖到「${(0, scope.jo)(e.toSelector)}」`;
+        case `scroll`: {
+          const position = Math.round(e.ratio * 100);
+          return e.container
+            ? `滚动当前区域到 ${position}% 的位置，继续当前操作`
+            : `滚动页面到 ${position}% 的位置，继续当前操作`;
+        }
+        case `drag`: {
+          const source = describeWorkflowTarget(e, `起点控件`);
+          const destination = describeWorkflowTarget({ selector: e.toSelector }, `目标位置`);
+          return `把${source}拖到${destination}`;
+        }
         case `navigate`:
-          return `进入页面 ${e.url}`;
+          return `打开本站页面 ${e.url}`;
         case `wait`:
-          return e.selector
-            ? `等待「${(0, scope.jo)(e.selector)}」出现`
-            : `等待 ${e.ms ?? 500} 毫秒`;
+          if (!e.selector) return `等待${describeWorkflowDelay(e.ms ?? 500)}，让页面完成更新`;
+          {
+            const target = describeWorkflowTarget(e, ``);
+            return target ? `等待页面出现${target}` : `等待页面目标出现`;
+          }
         case `assert`: {
-          let t = e.selector
-            ? `「${(0, scope.jo)(e.selector)}」`
-            : `文字 ${(e.text ?? []).join(` / `)}`;
-          return e.result === `success`
-            ? `确认签到成功：${t}`
-            : e.result === `already`
-              ? `确认今日已完成：${t}`
-              : `检查 ${t}`;
+          const target = e.selector
+            ? describeWorkflowTarget(e, ``)
+            : `「${(e.text ?? []).join(`、`)}」`;
+          if (e.result === `success`)
+            return target ? `确认页面显示签到成功提示${target}` : `确认页面显示签到成功提示`;
+          if (e.result === `already`)
+            return target ? `确认页面显示今日已完成提示${target}` : `确认页面显示今日已完成提示`;
+          return target ? `检查页面是否显示${target}` : `检查页面目标是否出现`;
         }
         case `if`:
-          return `如果 ${e.condition.type === `text` ? `页面出现 ${e.condition.words.join(` / `)}` : e.condition.type === `selector` ? `存在「${(0, scope.jo)(e.condition.selector)}」` : `路径匹配 ${e.condition.pattern}`}`;
+          return e.condition.type === `text`
+            ? `如果页面出现「${e.condition.words.join(`、`)}」`
+            : e.condition.type === `selector`
+              ? `如果页面存在${describeWorkflowTarget(
+                  { selector: e.condition.selector },
+                  `目标控件`,
+                )}`
+              : `如果当前页面匹配 ${e.condition.pattern}`;
         case `leilei-daily`:
           return `执行一梦五千年的每日签到与抽奖`;
         default:
@@ -794,37 +552,30 @@ export const appRuntime = createUiModuleRuntime({
           method: `none`,
           learnedLoginAsCheckin: !0,
           learnedLoginAsCheckinSource: `explicit`,
-          workflowReplayDisabled: !0,
         };
       if (selectedType === `relogin`) {
         const savedCheckin = site.checkin ?? {},
           sitePreset = (0, scope.vn)(site.loginUrl)?.preset.checkin,
-          reloginPreset = sitePreset?.method === `relogin` ? sitePreset : {};
-        return {
-          ...reloginPreset,
-          ...savedCheckin,
-          method: `relogin`,
-          logoutApiUrl: savedCheckin.logoutApiUrl || reloginPreset.logoutApiUrl,
-          logoutMenuSelector: savedCheckin.logoutMenuSelector || reloginPreset.logoutMenuSelector,
-          logoutSelector: savedCheckin.logoutSelector || reloginPreset.logoutSelector,
-          logoutStorageKeys: savedCheckin.logoutStorageKeys ?? reloginPreset.logoutStorageKeys,
-          workflowReplayDisabled: !0,
-          learnedLoginAsCheckin: void 0,
-          learnedLoginAsCheckinSource: void 0,
-        };
+          reloginPreset = sitePreset?.method === `relogin` ? sitePreset : {},
+          patch = { method: `relogin` },
+          logoutStorageKeys = [
+            savedCheckin.logoutStorageKeys,
+            reloginPreset.logoutStorageKeys,
+          ].find((keys) => Array.isArray(keys) && keys.length > 0);
+        for (const field of [`logoutApiUrl`, `logoutMenuSelector`, `logoutSelector`]) {
+          const value = savedCheckin[field] || reloginPreset[field];
+          if (value) patch[field] = value;
+        }
+        if (logoutStorageKeys) patch.logoutStorageKeys = [...logoutStorageKeys];
+        return patch;
       }
-      return {
-        method: `auto`,
-        workflowReplayDisabled: !0,
-        learnedLoginAsCheckin: void 0,
-        learnedLoginAsCheckinSource: void 0,
-      };
+      return { method: `auto` };
     };
     scope.Mo = function Mo({ form: e, onChange: n, checkinTypeEditingDisabled = !1 }) {
       let r = (0, scope.mn)(e),
         i = e.checkin?.workflow,
         a = i !== void 0,
-        o = a || r ? (0, scope.Yn)(e, i) : [],
+        o = r ? validateLearnedWorkflow(e, i) : [],
         s = Array.isArray(i?.steps) ? i.steps : [],
         c = Array.isArray(i?.route) ? i.route : [],
         l = !r && e.checkin?.method === `none`,
@@ -851,7 +602,10 @@ export const appRuntime = createUiModuleRuntime({
               className: scope.$,
               disabled: checkinTypeEditingDisabled,
               value: selectedCheckinType,
-              onChange: (event) => n((0, scope.createSiteCheckinTypePatch)(e, event.target.value)),
+              onChange: (event) =>
+                n((0, scope.createSiteCheckinTypePatch)(e, event.target.value), {
+                  replaceCheckin: !0,
+                }),
               children: [
                 (0, scope.W.jsx)(`option`, { value: `button`, children: `点击签到按钮` }),
                 (0, scope.W.jsx)(`option`, { value: `none`, children: `登录即签到` }),
@@ -933,7 +687,7 @@ export const appRuntime = createUiModuleRuntime({
                   (0, scope.W.jsx)(`p`, {
                     className: `mt-1.5 text-[11px] leading-relaxed text-ink-800/70 dark:text-ink-100/60`,
                     children: r
-                      ? `按学习时记录的页面路线与操作顺序执行，遇到页面改版会自动兜底查找。`
+                      ? `先打开学到的个人资料页核对账号，再打开学到的签到页，按记录的步骤操作。`
                       : reloginCheckin
                         ? `使用本站退出设置退出，再重新登录并确认账号。不需要寻找签到按钮。`
                         : l
@@ -952,7 +706,7 @@ export const appRuntime = createUiModuleRuntime({
                             children: `① 登录并确认账号`,
                           }),
                           (0, scope.W.jsx)(`br`, {}),
-                          `按登录设置进入站点，确认当前要签到的账号。`,
+                          `确认登录成功后，核对个人资料中的用户 ID、完整登录名或邮箱。任一项符合即可。`,
                         ],
                       }),
                       (0, scope.W.jsxs)(`li`, {
@@ -963,14 +717,14 @@ export const appRuntime = createUiModuleRuntime({
                           }),
                           (0, scope.W.jsx)(`br`, {}),
                           r
-                            ? `按本站保存的页面路线与操作顺序执行，不使用其它站点的流程。`
+                            ? `按学习时记录的个人资料页、签到页和操作步骤执行。`
                             : reloginCheckin
                               ? `使用本站退出设置退出，再重新登录并确认账号。`
                               : l
                                 ? `先核对今天是否已签到。本轮登录后出现签到成功提示或总额度增加才记录成功；证据不足时本次不记成功，队列继续处理下一个账号。不执行额外的签到按钮或接口操作。`
                                 : u
                                   ? `沿用本站已有的按钮、接口或专用签到适配；不会自动套用学习记录。`
-                                  : `按本站适配和当前页面寻找签到入口、按钮及今日状态，不执行旧学习记录。`,
+                                  : `按本站适配和当前页面寻找签到入口、按钮及今日状态。`,
                         ],
                       }),
                     ],
@@ -978,10 +732,10 @@ export const appRuntime = createUiModuleRuntime({
                   (0, scope.W.jsx)(`p`, {
                     className: `mt-2 text-[11px] leading-relaxed text-ink-800/50 dark:text-ink-100/40`,
                     children: reloginCheckin
-                      ? `学习时先退出，再用本账号登录。打开个人资料页确认身份，最后点「结束学习」。退出动作沿用上面的设置。`
+                      ? `学习时先退出，再用本账号登录。打开个人资料页点「测试账号」，通过后点「结束学习」。退出动作沿用上面的设置。`
                       : l
-                        ? `学习时完成登录，打开个人资料页确认身份，并核对今天是否已签到。只有本轮登录后出现签到成功提示或总额度增加，才记录成功；证据不足时不记成功。最后点「结束学习」。不需要点击签到按钮。`
-                        : `找不到入口时会滚动查找，遇到验证时先处理验证，当天已签到则按已完成收尾。「登录即签到」由你明确选择，未找到按钮不会自行切换。要更新本站共用流程，在任一账号旁点「学习本站流程」再演示一次即可。`,
+                        ? `登录后打开个人资料页确认身份并点「测试账号」，通过后核对今天是否已签到。只有本轮登录后出现签到成功提示或总额度增加，才记录成功；证据不足时不记成功，队列继续处理下一个账号。最后点「结束学习」。不需要点击签到按钮。`
+                        : `学习时，确认登录成功后在个人资料页点「测试账号」。测试通过会记住此页。再到签到页滚动并点击签到或领取，扩展会记住签到页和操作步骤。`,
                   }),
                 ],
               }),
@@ -994,19 +748,13 @@ export const appRuntime = createUiModuleRuntime({
                 className: `flex items-center gap-1.5 text-xs font-medium text-ink-900 dark:text-ink-50`,
                 children: [
                   (0, scope.W.jsx)(scope.pe, { className: `size-3.5 shrink-0` }),
-                  a || r
+                  r
                     ? `已保存签到流程`
                     : reloginCheckin
                       ? `退出再登录的学习内容`
                       : l
                         ? `登录即签到的学习内容`
                         : `还没有学习签到流程`,
-                  a &&
-                    !r &&
-                    (0, scope.W.jsx)(`span`, {
-                      className: `text-[10px] text-amber-700 dark:text-amber-400`,
-                      children: `（未启用，仅保留记录）`,
-                    }),
                 ],
               }),
               (0, scope.W.jsx)(`p`, {
@@ -1015,34 +763,21 @@ export const appRuntime = createUiModuleRuntime({
               }),
               (0, scope.W.jsx)(`p`, {
                 className: `mt-1.5 text-[11px] leading-relaxed text-ink-800/60 dark:text-ink-100/50`,
-                children: a
-                  ? `任一账号重新学习都会更新本站共用流程，其他账号下次执行直接使用新流程。新增账号只需使用自己的凭据正常登录并确认身份，无需重新学习；也可切回自动识别，保留记录但不执行。`
+                children: r
+                  ? `任一账号重新学习都会更新本站共用流程，其他账号下次执行直接使用新流程。新增账号只需使用自己的凭据正常登录并确认身份，无需重新学习。切换签到类型会清除已保存的流程，再次换回需要重新学习。`
                   : reloginCheckin
-                    ? `在任一账号旁点「学习本站流程」。先退出，再登录并确认账号，最后点「结束学习」。学习只更新登录步骤和账号识别，保留退出设置。`
+                    ? `在任一账号旁点「学习本站流程」。先退出，再登录；打开个人资料页点「测试账号」，通过后点「结束学习」。学习只更新登录步骤和账号识别，保留退出设置。`
                     : l
-                      ? `在任一账号旁点「学习本站流程」。登录成功后确认账号，再点「结束学习」。本站其他账号共用登录步骤，各自使用自己的凭据。`
-                      : `本站尚未录制时可以使用自动识别。需要录制时，在任一账号旁点「学习本站流程」，手动登录并完成一次签到后保存；本站其他账号无需重复学习。`,
+                      ? `在任一账号旁点「学习本站流程」。登录后打开个人资料页点「测试账号」，通过后核对今天是否已签到，再点「结束学习」。本站其他账号共用登录步骤，各自使用自己的凭据。`
+                      : `在任一账号旁点「学习本站流程」。完成签到后点「结束学习」保存。切换签到类型后需要重新学习。`,
               }),
               a &&
-                (0, scope.W.jsx)(`div`, {
-                  className: `mt-2 flex flex-wrap gap-2`,
-                  children: r
-                    ? (0, scope.W.jsx)(`button`, {
-                        type: `button`,
-                        className: `rounded-md px-2 py-1 text-[11px] font-medium text-ink-800/80 ring-1 ring-black/10 hover:bg-black/5 dark:text-ink-100/80 dark:ring-white/15 dark:hover:bg-white/10`,
-                        onClick: () => n({ method: `auto`, workflowReplayDisabled: !0 }),
-                        children: `自动识别（自主签到）`,
-                      })
-                    : o.length === 0
-                      ? (0, scope.W.jsx)(`button`, {
-                          type: `button`,
-                          className: `rounded-md px-2 py-1 text-[11px] font-medium text-brand-700 ring-1 ring-brand-500/30 hover:bg-brand-500/10 dark:text-brand-300`,
-                          onClick: () => n({ method: `workflow`, workflowReplayDisabled: !1 }),
-                          children: `重新启用学习流程回放`,
-                        })
-                      : null,
+                !r &&
+                (0, scope.W.jsx)(`p`, {
+                  className: `mt-1.5 text-[11px] leading-relaxed text-amber-700 dark:text-amber-400`,
+                  children: `旧的学习流程已不再使用。请重新学习本站流程以固定新流程，或用上方的「签到类型」切换签到方式。`,
                 }),
-              (a || r) &&
+              r &&
                 (0, scope.W.jsxs)(`details`, {
                   className: `mt-3 rounded-lg border border-black/5 p-2.5 dark:border-white/10`,
                   children: [
@@ -1064,7 +799,7 @@ export const appRuntime = createUiModuleRuntime({
                           children: [
                             `已保存的流程需要修正后才能回放：`,
                             o.join(`；`),
-                            `。可重新学习；选择自动识别时不执行此记录，也不受此错误影响。`,
+                            `。请重新学习本站流程。`,
                           ],
                         })
                       : (0, scope.W.jsxs)(`div`, {
@@ -1176,62 +911,6 @@ export const appRuntime = createUiModuleRuntime({
   },
   initialize(scope, step, modules) {
     switch (step) {
-      case 0: {
-        scope.Tn = 30;
-        break;
-      }
-      case 1: {
-        scope.En = 3e4;
-        break;
-      }
-      case 2: {
-        scope.Dn = 4;
-        break;
-      }
-      case 3: {
-        scope.On = 300;
-        break;
-      }
-      case 4: {
-        scope.kn = 200;
-        break;
-      }
-      case 5: {
-        scope.An = 1e4;
-        break;
-      }
-      case 6: {
-        scope.jn = 12;
-        break;
-      }
-      case 7: {
-        scope.Mn = new Set([
-          `Enter`,
-          `Space`,
-          `Escape`,
-          `Tab`,
-          `ArrowUp`,
-          `ArrowDown`,
-          `ArrowLeft`,
-          `ArrowRight`,
-        ]);
-        break;
-      }
-      case 8: {
-        scope.Nn = new Set([`click`, `double`, `right`, `long-press`]);
-        break;
-      }
-      case 9: {
-        scope.Pn = new Set([`text`, `select`, `checkbox`, `radio`]);
-        break;
-      }
-      case 10: {
-        (scope.Z.SITE_UNAVAILABLE,
-          scope.Z.NETWORK_FAILURE,
-          scope.Z.PAGE_TIMEOUT,
-          scope.Z.AUTH_EXPIRED);
-        break;
-      }
       case 11: {
         scope.pa = {
           complete: `完整性自检：已录全`,

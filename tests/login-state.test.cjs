@@ -50,7 +50,7 @@ test('login state: OAuth returning to the same page confirms two fresh server id
   const fixture = resolver({
     identities: [user('42'), user('42')],
     onRead(options) {
-      assert.equal(options.timeoutMs, 1500);
+      assert.equal(options.timeoutMs, 8000 - fixture.now());
       assert.equal(options.discover, true);
     },
   });
@@ -60,6 +60,261 @@ test('login state: OAuth returning to the same page confirms two fresh server id
   assert.equal(fixture.identityReads(), 2);
   assert.equal(fixture.now(), 300);
 });
+
+test('login state: a saved profile and empty identity reads cannot confirm an account shell', async () => {
+  const fixture = resolver({
+    identities: [null],
+    pages: [{ sameOrigin: true, accountShellVisible: true }],
+  });
+  const state = await fixture.reader.wait(
+    { checkin: { workflow: { identityPath: '/profile' } } },
+    { timeoutMs: 600 },
+  );
+  assert.equal(state.reason, 'account_shell_unverified');
+  assert.equal(state.status, 'pending');
+  assert.equal(fixture.identityReads(), 2);
+  assert.equal(fixture.now(), 600);
+});
+
+test('login state: a saved current-user API confirms before entering a learned check-in page', async () => {
+  const fixture = resolver({
+    identities: [user('3693'), user('3693')],
+    pages: [{ sameOrigin: true, accountShellVisible: true }],
+  });
+  const state = await fixture.reader.wait({
+    loginUrl: 'https://gogogo.aiqingxiang.xyz/login',
+    identitySource: { endpoint: '/api/v1/auth/me' },
+    checkin: { workflow: { identityPath: '/check-in' } },
+  });
+  assert.equal(state.status, 'authenticated');
+  assert.equal(state.reason, 'stable_api_identity');
+  assert.equal(state.identity.userId, '3693');
+  assert.equal(fixture.identityReads(), 2);
+});
+
+test('login state: a saved profile waits for real login evidence on the original page', async () => {
+  const fixture = resolver({
+    identities: [user('3693'), user('3693')],
+    pages: [
+      { sameOrigin: true, loginForm: true, logoutControl: true },
+      { sameOrigin: true, accountShellVisible: true },
+      { sameOrigin: true, logoutControl: true },
+    ],
+  });
+  const state = await fixture.reader.wait(
+    { loginUrl: 'https://site.test/login', identitySource: { pagePath: '/profile' } },
+    { readAccountIdentity: false },
+  );
+  assert.equal(state.status, 'authenticated');
+  assert.equal(state.reason, 'logout_control');
+  assert.equal(state.identity, undefined);
+  assert.equal(fixture.identityReads(), 0);
+  assert.equal(fixture.now(), 600);
+});
+
+test('login state: page checks return immediately on login controls or verification without an identity request', async () => {
+  for (const [page, status, reason] of [
+    ...pageSuccessControls.map(([control, reason]) => [
+      { [control]: true },
+      'authenticated',
+      reason,
+    ]),
+    ...pageSuccessControls.map(([control]) => [
+      { [control]: true, loginEntry: true },
+      'pending',
+      'login_entry_visible',
+    ]),
+    [{ loginForm: true }, 'pending', 'login_form_visible'],
+    [{ loginForm: true, logoutControl: true }, 'pending', 'login_form_visible'],
+    [{ loginEntry: true }, 'pending', 'login_entry_visible'],
+    [{ accountShellVisible: true, loginEntry: true }, 'pending', 'login_entry_visible'],
+    [{ secondFactor: '短信验证码', logoutControl: true }, 'blocked', 'second_factor_pending'],
+  ]) {
+    for (const options of [{ readAccountIdentity: false }, { preferPageControls: true }]) {
+      const fixture = resolver({ pages: [{ sameOrigin: true, ...page }] });
+      const state = await fixture.reader.wait(
+        {},
+        { ...options, stopOnLoginForm: true, timeoutMs: 600 },
+      );
+      assert.equal(state.status, status);
+      assert.equal(state.reason, reason);
+      assert.equal(state.identity, undefined);
+      assert.equal(fixture.identityReads(), 0);
+      assert.equal(fixture.now(), 0);
+    }
+  }
+});
+
+test('login state: OAuth with a remaining login entry needs stable identity despite a stale logout control', async () => {
+  const pages = [{ sameOrigin: true, loginEntry: true, logoutControl: true }];
+  const options = { preferPageControls: true, serverOnly: true, timeoutMs: 600 };
+  const waiting = resolver({ pages, identities: [null] });
+  const pending = await waiting.reader.wait({}, options);
+  assert.equal(pending.status, 'pending');
+  assert.equal(pending.reason, 'login_entry_visible');
+  assert.equal(waiting.now(), 600);
+
+  const returned = resolver({ pages, identities: [user('42'), user('42')] });
+  const confirmed = await returned.reader.wait({}, options);
+  assert.equal(confirmed.reason, 'stable_api_identity');
+  assert.equal(confirmed.identity.userId, '42');
+  assert.equal(returned.identityReads(), 2);
+});
+
+test('login state: a real login entry outranks stale page controls during an identity read', async () => {
+  for (const [control] of pageSuccessControls) {
+    const fixture = resolver({
+      pages: [{ sameOrigin: true, loginEntry: true, [control]: true }],
+      identities: [null],
+    });
+    const state = await fixture.reader.wait({}, { stopOnLoginForm: true, timeoutMs: 600 });
+    assert.equal(state.reason, 'login_entry_visible', control);
+    assert.equal(state.identity, undefined);
+    assert.equal(fixture.identityReads(), 1);
+  }
+});
+
+test('login state: a real login entry prevents old profile fields from proving login', async () => {
+  const fixture = resolver({
+    pages: [{ sameOrigin: true, loginEntry: true, accountShellVisible: true }],
+    identities: [user('42', 'visible')],
+  });
+  const state = await fixture.reader.wait(
+    { identitySource: { pagePath: '/profile' } },
+    { stopOnLoginForm: true, timeoutMs: 600 },
+  );
+  assert.equal(state.reason, 'login_entry_visible');
+  assert.equal(state.identity, undefined);
+  assert.equal(fixture.identityReads(), 1);
+});
+
+test('login state: a login form blocks saved identity reads until the form disappears', async () => {
+  const fixture = resolver({
+    pages: [
+      { sameOrigin: true, loginForm: true, logoutControl: true },
+      { sameOrigin: true, logoutControl: true },
+    ],
+    identities: [user('old-account')],
+  });
+  const state = await fixture.reader.wait({}, { preferPageControls: true });
+  assert.equal(state.reason, 'logout_control');
+  assert.equal(fixture.identityReads(), 0);
+  assert.equal(fixture.now(), 300);
+});
+
+test('login state: learned page navigation cannot replace unstable or conflicting current identities', async () => {
+  const disagreement = '网站接口返回的当前账号与页面个人资料不同，等待页面更新';
+  for (const [identities, reason] of [
+    [[user('3693'), user('3694'), user('3695')], 'identity_unstable'],
+    [[{ source: 'api', identityPending: disagreement }], 'identity_sources_disagree'],
+    [[{ source: 'api', identityConflict: '两个不同的当前用户 ID' }], 'identity_conflict'],
+  ]) {
+    const fixture = resolver({
+      identities,
+      pages: [{ sameOrigin: true, accountShellVisible: true }],
+    });
+    const state = await fixture.reader.wait(
+      {
+        loginUrl: 'https://gogogo.aiqingxiang.xyz/login',
+        identitySource: { endpoint: '/api/v1/auth/me' },
+        checkin: { workflow: { identityPath: '/check-in' } },
+      },
+      { timeoutMs: 600 },
+    );
+    assert.equal(state.reason, reason);
+    assert.equal(state.status, reason === 'identity_conflict' ? 'failed' : 'pending');
+    assert.ok(fixture.identityReads() > 0);
+  }
+});
+
+test('login state: a refused current session keeps its cause before learned page navigation', async () => {
+  for (const identity of [null, { source: 'api', sessionRejected: true }]) {
+    const fixture = resolver({
+      identities: [identity],
+      pages: [{ sameOrigin: true, accountShellVisible: true }],
+      onRead(options) {
+        options.diagnostics.push('身份接口 /api/v1/auth/me（当前会话）：HTTP 401');
+      },
+    });
+    const state = await fixture.reader.wait(
+      {
+        loginUrl: 'https://gogogo.aiqingxiang.xyz/login',
+        identitySource: { endpoint: '/api/v1/auth/me' },
+        checkin: { workflow: { identityPath: '/check-in' } },
+      },
+      { timeoutMs: 600 },
+    );
+    assert.equal(state.status, 'pending');
+    assert.equal(state.reason, 'session_probe_rejected');
+    assert.equal(state.identity, undefined);
+    assert.ok(fixture.identityReads() > 0);
+  }
+});
+
+test('login state: a missing later read preserves identity disagreement before learned page navigation', async () => {
+  const disagreement = '网站接口返回的当前账号与页面个人资料不同，等待页面更新';
+  const fixture = resolver({
+    identities: [{ source: 'api', identityPending: disagreement }, null],
+    pages: [{ sameOrigin: true, accountShellVisible: true }],
+  });
+  const state = await fixture.reader.wait(
+    {
+      loginUrl: 'https://site.test/login',
+      identitySource: { endpoint: '/api/v1/auth/me' },
+      checkin: { workflow: { identityPath: '/check-in' } },
+    },
+    { timeoutMs: 600 },
+  );
+  assert.equal(state.status, 'pending');
+  assert.equal(state.reason, 'identity_sources_disagree');
+  assert.equal(state.detail, disagreement);
+  assert.equal(fixture.identityReads(), 2);
+});
+
+test('login state: login errors and verification cannot advance to a learned profile', async () => {
+  for (const [pageState, reason] of [
+    [{ loginError: '密码错误' }, 'login_rejected'],
+    [{ challenge: { kind: '安全验证' } }, 'challenge_pending'],
+    [{ secondFactor: '二次验证' }, 'second_factor_pending'],
+  ]) {
+    const fixture = resolver({ pages: [{ sameOrigin: true, ...pageState }] });
+    const state = await fixture.reader.wait({
+      checkin: { workflow: { identityPath: '/profile' } },
+    });
+    assert.equal(state.reason, reason);
+    assert.equal(fixture.identityReads(), 0);
+  }
+});
+
+for (const [method, identitySource, source, reason] of [
+  [
+    'button',
+    { pagePath: '/profile', pageFields: { userId: '#user-id' } },
+    'visible',
+    'stable_page_identity',
+  ],
+  ['relogin', { pagePath: '/console/personal' }, 'visible', 'stable_page_identity'],
+  ['none', { pagePath: '/member/preferences' }, 'visible', 'stable_page_identity'],
+  ['relogin', { pagePath: '/console/personal', endpoint: '/api/me' }, 'api', 'stable_api_identity'],
+]) {
+  test(`login state: ${method} uses ${source} identity for the saved profile`, async () => {
+    const serverOnlyReads = [];
+    const fixture = resolver({
+      identities: [user('42', source), user('42', source)],
+      pages: [{ sameOrigin: true, accountShellVisible: true }],
+      onRead(options) {
+        serverOnlyReads.push(options.serverOnly);
+      },
+    });
+    const state = await fixture.reader.wait(
+      { identitySource, checkin: { method } },
+      { serverOnly: true },
+    );
+    assert.deepEqual(serverOnlyReads, [source === 'api', source === 'api']);
+    assert.equal(state.reason, reason);
+    assert.equal(fixture.now(), 300);
+  });
+}
 
 test('login state: rejected samples without a message cannot confirm the previous profile', () => {
   const page = { sameOrigin: true, logoutControl: true };
@@ -436,6 +691,155 @@ test('login state: every site reads the live session even when a real login entr
   }
 });
 
+test('login state: a visible login entry includes its matched label and same-origin path', () => {
+  const state = classifyLoginState({
+    sameOrigin: true,
+    loginEntry: true,
+    loginEntrySource: '登录 /auth/login',
+  });
+  assert.equal(state.status, 'pending');
+  assert.equal(state.reason, 'login_entry_visible');
+  assert.equal(state.detail, '页面仍显示登录入口，等待本站更新登录状态（登录 /auth/login）');
+});
+
+test('login state: a visible login entry without a source preserves its original detail', () => {
+  for (const source of [{}, { loginEntrySource: '' }]) {
+    const state = classifyLoginState({ sameOrigin: true, loginEntry: true, ...source });
+    assert.equal(state.status, 'pending');
+    assert.equal(state.reason, 'login_entry_visible');
+    assert.equal(state.detail, '页面仍显示登录入口，等待本站更新登录状态');
+  }
+});
+
+test('login state: personal navigation without identity reports the remaining login entry source', () => {
+  const state = classifyLoginState({
+    sameOrigin: true,
+    accountShellVisible: true,
+    accountShellSource: '本站个人资料导航',
+    loginEntry: true,
+    loginEntrySource: '登录 /auth/login',
+  });
+  assert.equal(state.status, 'pending');
+  assert.equal(state.reason, 'account_shell_unverified');
+  assert.equal(
+    state.detail,
+    '本站个人资料导航已显示，但尚未读取当前账号，仍需核验当前会话和账号身份；页面同时显示登录入口（登录 /auth/login）',
+  );
+  assert.equal(state.identity, undefined);
+});
+
+test('login state: account shell diagnostics support missing sources and no remaining login entry', () => {
+  for (const sources of [{}, { loginEntrySource: '' }]) {
+    const state = classifyLoginState({
+      sameOrigin: true,
+      accountShellVisible: true,
+      loginEntry: true,
+      ...sources,
+    });
+    assert.equal(state.status, 'pending');
+    assert.equal(state.reason, 'account_shell_unverified');
+    assert.equal(
+      state.detail,
+      '当前账号区域已显示，但尚未读取当前账号，仍需核验当前会话和账号身份；页面同时显示登录入口',
+    );
+  }
+  const state = classifyLoginState({
+    sameOrigin: true,
+    accountShellVisible: true,
+    accountShellSource: '本站个人资料导航',
+    loginEntrySource: '登录 /auth/login',
+  });
+  assert.equal(state.reason, 'account_shell_unverified');
+  assert.equal(
+    state.detail,
+    '本站个人资料导航已显示，但尚未读取当前账号，仍需核验当前会话和账号身份',
+  );
+});
+
+test('login state: account shell and remaining login entry cannot replace rejected identity samples', () => {
+  const detail = '当前用户接口拒绝当前会话；不采用页面保留的旧身份';
+  const state = classifyLoginState(
+    {
+      sameOrigin: true,
+      accountShellVisible: true,
+      accountShellSource: '本站个人资料导航',
+      loginEntry: true,
+      loginEntrySource: '登录 /auth/login',
+    },
+    [user('42'), { source: 'api', sessionRejected: true, identityPending: detail }],
+  );
+  assert.equal(state.status, 'pending');
+  assert.equal(state.reason, 'session_probe_rejected');
+  assert.equal(state.detail, detail);
+  assert.equal(state.identity, undefined);
+});
+
+test('login state: remaining login entries cannot replace the configured interface failure cause', async () => {
+  for (const accountShellVisible of [true, false]) {
+    for (const [diagnostic, reason] of [
+      ['HTTP 401', 'session_probe_rejected'],
+      ['HTTP 403', 'session_probe_rejected'],
+      ['HTTP 503', 'identity_api_unavailable'],
+    ]) {
+      const fixture = resolver({
+        identities: [null],
+        pages: [
+          {
+            sameOrigin: true,
+            accountShellVisible,
+            accountShellSource: '本站个人资料导航',
+            loginEntry: true,
+            loginEntrySource: '登录 /auth/login',
+          },
+        ],
+        onRead(options) {
+          options.diagnostics.push(`身份接口 /api/user/me（当前会话）：${diagnostic}`);
+        },
+      });
+      const state = await fixture.reader.wait(
+        {
+          loginUrl: 'https://site.test/login',
+          identitySource: { endpoint: '/api/user/me' },
+        },
+        { stopOnLoginForm: true, timeoutMs: 600 },
+      );
+      assert.equal(state.status, 'pending', diagnostic);
+      assert.equal(state.reason, reason, diagnostic);
+      assert.ok(state.detail.includes(diagnostic));
+      assert.equal(state.identity, undefined);
+      if (accountShellVisible && diagnostic === 'HTTP 503') {
+        assert.match(state.detail, /本站个人资料导航已显示，但尚未读取当前账号/);
+        assert.match(state.detail, /登录 \/auth\/login/);
+      }
+    }
+  }
+});
+
+test('login state: a real login form still interrupts after an identity interface timeout', async () => {
+  const fixture = resolver({
+    identities: [null],
+    pages: [
+      { sameOrigin: true, accountShellVisible: true, loginEntry: true },
+      { sameOrigin: true, loginForm: true },
+    ],
+    onRead(options) {
+      options.diagnostics.push('身份接口 /api/user/me（当前会话）：请求超时');
+    },
+  });
+  const state = await fixture.reader.wait(
+    {
+      loginUrl: 'https://site.test/login',
+      identitySource: { endpoint: '/api/user/me' },
+    },
+    { stopOnLoginForm: true, timeoutMs: 600 },
+  );
+  assert.equal(state.status, 'pending');
+  assert.equal(state.reason, 'login_form_visible');
+  assert.equal(state.detail, '页面仍显示登录表单，尚未完成登录');
+  assert.equal(fixture.identityReads(), 1);
+  assert.equal(fixture.now(), 0);
+});
+
 test('login state: a real login entry is actionable only after reading a session with no current identity', async () => {
   const fixture = resolver({
     identities: [null],
@@ -488,6 +892,7 @@ test('login state: configured identity endpoint failures preserve their cause an
     ['当前页面没有可用的会话 Token（存储键 auth-token）', 'session_token_missing'],
     ['HTTP 401', 'session_probe_rejected'],
     ['HTTP 403', 'session_probe_rejected'],
+    ['HTTP 403；返回 HTML 页面，可能是访问验证或登录页', 'identity_api_unavailable'],
     ['HTTP 503', 'identity_api_unavailable'],
     ['返回 HTML 页面，可能是访问验证或登录页', 'identity_api_unavailable'],
     ['请求失败或被站点访问校验拦截', 'identity_api_unavailable'],

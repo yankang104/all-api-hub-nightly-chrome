@@ -6,10 +6,11 @@ import { createSliderAutoContent } from '../modules/slider/content.js';
 import { createSessionEvidenceClient } from '../shared/session-observation.js';
 export function createAutoLoginRuntime() {
   const __contentScope = Object.create(null);
+  const sessionEvidence = createSessionEvidenceClient(window);
   const modules = {
     shared: createSharedAutoContent(__contentScope),
-    learning: createLearningAutoContent(__contentScope),
-    checkin: createCheckinAutoContent(__contentScope, createSessionEvidenceClient(window)),
+    learning: createLearningAutoContent(__contentScope, sessionEvidence),
+    checkin: createCheckinAutoContent(__contentScope, sessionEvidence),
     slider: createSliderAutoContent(__contentScope),
   };
   let initialized = false;

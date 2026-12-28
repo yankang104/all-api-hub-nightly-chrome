@@ -1,5 +1,16 @@
 (() => {
   // src/shared/account-identity.js
+  function normalizeIdentityFieldValue(field, value) {
+    if (typeof value !== "string") return void 0;
+    const text = value.trim();
+    if (!text || text.length > 128 || /[\r\n*•●]/.test(text)) return void 0;
+    if (field === "userId") return /^[\w.:-]{1,128}$/.test(text) ? text : void 0;
+    if (field === "email")
+      return /^[\p{L}\p{N}._+%-]+@[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)+$/u.test(text) ? text : void 0;
+    if (field === "username")
+      return /^[\p{L}\p{N}@][\p{L}\p{N}._+@'-]{1,79}$/u.test(text) ? text : void 0;
+    return field === "displayName" ? text : void 0;
+  }
   function discoverIdentityEndpoints(entries, origin) {
     const result = [];
     for (const entry of entries ?? []) {
@@ -36,7 +47,7 @@
     };
     const scalar = (value) => {
       if (typeof value === "string" && value.trim()) return value.trim();
-      if (typeof value === "number" && Number.isFinite(value)) return String(value);
+      if (Number.isFinite(value)) return String(value);
     };
     const identifier = (value) => {
       if (typeof value === "number")
@@ -116,7 +127,10 @@
       return { identityConflict: `身份接口同时返回不同用户 ID（${[...ids].join("、")}）` };
     const result = {};
     for (const field of ["userId", "username", "email", "displayName"]) {
-      const values = [...new Set(candidates.map((identity) => identity[field]).filter(Boolean))];
+      const identifiers = candidates.map(
+        (identity) => field === "username" || field === "email" ? normalizeIdentityFieldValue(field, identity[field]) : identity[field]
+      );
+      const values = [...new Set(identifiers.filter(Boolean))];
       if (values.length === 1) result[field] = values[0];
       else if (values.length > 1 && field !== "displayName")
         return { identityConflict: `身份接口同时返回不同${field === "email" ? "邮箱" : "用户名"}` };
@@ -196,6 +210,25 @@
     const authorization = new Headers(headers).get("Authorization");
     return /^Bearer\s+\S+$/i.test(authorization) ? authorization : null;
   }
+  function authenticationBundle(body, rejected) {
+    if (rejected || !body || typeof body !== "object" || Array.isArray(body)) return null;
+    if (body.success === true)
+      return body.data && typeof body.data === "object" && !Array.isArray(body.data) ? body.data : null;
+    if (/^(?:0|200)$/.test(String(body.code ?? "").trim()))
+      return body.data && typeof body.data === "object" && !Array.isArray(body.data) ? body.data : null;
+    return null;
+  }
+  function bearerSessionToken(bundle) {
+    if (!bundle || typeof bundle.access_token !== "string" || !/^\S+$/.test(bundle.access_token))
+      return null;
+    const tokenType = bundle.token_type;
+    if (tokenType != null && !/^Bearer$/i.test(String(tokenType).trim())) return null;
+    return bundle.access_token;
+  }
+  function loginIdentityEndpoint(url) {
+    const match = url.pathname.match(/^(.*\/auth)\/login(?:\/2fa)?\/?$/i);
+    return match ? `${match[1]}/me` : null;
+  }
   var SessionObservationStore = class {
     constructor(origin, now = () => Date.now(), getBaseUrl = () => origin) {
       this.origin = origin;
@@ -203,19 +236,19 @@
       this.getBaseUrl = getBaseUrl;
       this.generation = 0;
       this.sequence = 0;
-      this.invalidatedThrough = 0;
       this.entries = /* @__PURE__ */ new Map();
       this.inFlight = /* @__PURE__ */ new Map();
       this.authorization = null;
+      this.loginIdentity = null;
       this.authenticationRejected = false;
       this.waiters = /* @__PURE__ */ new Set();
     }
     reset() {
       this.generation += 1;
-      this.invalidatedThrough = 0;
       this.entries.clear();
       this.inFlight.clear();
       this.authorization = null;
+      this.loginIdentity = null;
       this.authenticationRejected = false;
       this.notify();
     }
@@ -231,7 +264,7 @@
     candidates() {
       const entries = new Map(this.snapshot().map((entry) => [entry.endpoint, entry]));
       for (const request of this.inFlight.values())
-        if (this.shouldObserve(request) && request.sequence >= this.invalidatedThrough)
+        if (this.shouldObserve(request))
           entries.set(`${request.url.origin}${request.url.pathname}`, {
             endpoint: `${request.url.origin}${request.url.pathname}`,
             method: request.method,
@@ -248,9 +281,9 @@
         ...this.authorization ? { authorization: this.authorization.value } : {}
       }));
     }
-    waitingForSession() {
+    waitingForSession(statusOnly) {
       if (!this.inFlight.size) return false;
-      if (!this.candidates().some((entry) => entry.authorization)) return true;
+      if (statusOnly || !this.candidates().some((entry) => entry.authorization)) return true;
       return [...this.inFlight.values()].some(
         (request) => this.authenticationRequest(request) && request.sequence > (this.authorization?.sequence ?? 0)
       );
@@ -258,8 +291,8 @@
     notify() {
       for (const waiter of this.waiters) waiter();
     }
-    waitForSession(timeoutMs) {
-      if (!this.waitingForSession() || timeoutMs <= 0) return Promise.resolve();
+    waitForSession(timeoutMs, statusOnly) {
+      if (timeoutMs <= 0) return Promise.resolve();
       const generation = this.generation;
       return new Promise((resolve) => {
         const finish = () => {
@@ -268,7 +301,7 @@
           resolve();
         };
         const changed = () => {
-          if (generation !== this.generation || !this.waitingForSession()) finish();
+          if (generation !== this.generation || !this.waitingForSession(statusOnly)) finish();
         };
         const timer = setTimeout(finish, timeoutMs);
         this.waiters.add(changed);
@@ -283,7 +316,6 @@
         url,
         method,
         authorization,
-        generation: this.generation,
         sequence: ++this.sequence
       };
       if (this.shouldReadResponse(request)) this.inFlight.set(request.sequence, request);
@@ -292,26 +324,43 @@
       this.notify();
       return request;
     }
-    receive(request, status, body, responseUrl = request.url.href) {
-      this.inFlight.delete(request.sequence);
-      if (request.generation !== this.generation || request.sequence < this.invalidatedThrough || !this.shouldReadResponse(request)) {
-        this.notify();
-        return;
-      }
+    discardOlderRequests(sequence) {
+      for (const pendingSequence of this.inFlight.keys())
+        if (pendingSequence < sequence) this.inFlight.delete(pendingSequence);
+    }
+    receive(request, status, body, responseUrl = request.url.href, jsonResponse = body !== null) {
+      if (!this.inFlight.delete(request.sequence)) return;
+      const rejected = status === 401 || status === 403 && jsonResponse || isIdentitySessionRejected(body);
       if (this.authenticationRequest(request)) {
-        const rejected = status === 401 || isIdentitySessionRejected(body);
-        const bundle = body?.success === true && !rejected ? body.data : null;
-        if (status >= 200 && status < 300 && responseUrl === request.url.href && bundle?.token_type === "Bearer" && typeof bundle.access_token === "string" && /^\S+$/.test(bundle.access_token) && request.sequence >= (this.authorization?.sequence ?? 0)) {
+        const bundle = authenticationBundle(body, rejected);
+        const accessToken = bearerSessionToken(bundle);
+        const acknowledged = status >= 200 && status < 300 && responseUrl === request.url.href && request.sequence >= (this.authorization?.sequence ?? 0);
+        if (acknowledged && accessToken) {
           this.authorization = {
-            value: `Bearer ${bundle.access_token}`,
+            value: `Bearer ${accessToken}`,
             sequence: request.sequence
           };
           this.authenticationRejected = false;
+          const endpoint = loginIdentityEndpoint(request.url);
+          const identity2 = endpoint ? parseIdentityResponse(body) : null;
+          if (endpoint && identity2 && !identity2.identityConflict)
+            this.loginIdentity = {
+              endpoint,
+              authorization: `Bearer ${accessToken}`,
+              identity: {
+                ...identity2.userId ? { userId: identity2.userId } : {},
+                ...identity2.username ? { username: identity2.username } : {},
+                ...identity2.email ? { email: identity2.email } : {}
+              },
+              sequence: request.sequence,
+              observedAt: this.now()
+            };
         }
         if (rejected && request.sequence >= (this.authorization?.sequence ?? 0)) {
           this.authorization = null;
+          this.loginIdentity = null;
           this.authenticationRejected = true;
-          this.invalidatedThrough = request.sequence;
+          this.discardOlderRequests(request.sequence);
           for (const [endpoint, entry] of this.entries)
             this.entries.set(endpoint, {
               endpoint,
@@ -326,17 +375,16 @@
       }
       const { url, method } = request;
       const key = `${url.origin}${url.pathname}`;
-      const previous = this.entries.get(key);
-      if (previous && previous.sequence > request.sequence) {
-        this.notify();
-        return;
-      }
+      this.discardOlderRequests(request.sequence);
       const identity = status >= 200 && status < 300 && responseUrl === url.href ? discoverIdentityResponse(body).identity : null;
       if (identity) this.authenticationRejected = false;
-      if (!identity) {
-        this.invalidatedThrough = request.sequence;
+      else {
+        if (rejected && request.sequence >= (this.authorization?.sequence ?? 0))
+          this.authenticationRejected = true;
         for (const [endpoint, entry] of this.entries)
           if (entry.sequence <= request.sequence) this.entries.delete(endpoint);
+        if (this.loginIdentity && this.loginIdentity.sequence <= request.sequence)
+          this.loginIdentity = null;
         if (request.authorization === this.authorization?.value && request.sequence >= this.authorization.sequence)
           this.authorization = null;
       }
@@ -357,6 +405,18 @@
       return [...this.entries.values()].filter(
         (entry) => !entry.replayable || entry.authorization || this.authorization || this.now() - entry.observedAt <= lifetimeMs
       );
+    }
+    loginIdentityHint() {
+      if (!this.loginIdentity) return null;
+      if (this.now() - this.loginIdentity.observedAt > lifetimeMs) {
+        this.loginIdentity = null;
+        return null;
+      }
+      return {
+        endpoint: this.loginIdentity.endpoint,
+        authorization: this.loginIdentity.authorization,
+        identity: { ...this.loginIdentity.identity }
+      };
     }
   };
   async function readJsonCopy(response) {
@@ -406,9 +466,9 @@
       }
       void operation.then((response) => {
         if (!store.shouldReadResponse(request)) return;
-        const type = (response.headers.get("content-type") ?? "").toLowerCase();
-        if (!response.ok || !type.includes("json") || !response.body) {
-          store.receive(request, response.status, null, response.url);
+        const jsonResponse = (response.headers.get("content-type") ?? "").toLowerCase().includes("json");
+        if (!response.ok || !jsonResponse || !response.body) {
+          store.receive(request, response.status, null, response.url, jsonResponse);
           return;
         }
         void readJsonCopy(response.clone()).then((body) => store.receive(request, response.status, body, response.url)).catch(() => store.receive(request, response.status, null, response.url));
@@ -449,9 +509,9 @@
         "loadend",
         () => {
           if (!store.shouldReadResponse(request)) return;
-          const type = (this.getResponseHeader("content-type") ?? "").toLowerCase();
-          if (this.status < 200 || this.status >= 300 || !type.includes("json")) {
-            store.receive(request, this.status, null, this.responseURL);
+          const jsonResponse = (this.getResponseHeader("content-type") ?? "").toLowerCase().includes("json");
+          if (this.status < 200 || this.status >= 300 || !jsonResponse) {
+            store.receive(request, this.status, null, this.responseURL, jsonResponse);
             return;
           }
           try {
@@ -470,22 +530,27 @@
         return;
       if (event.data.action === "reset") store.reset();
       if (event.data.action === "read") {
-        const reply = (pending) => window2.postMessage(
-          {
+        const { requestId, statusOnly, timeoutMs } = event.data;
+        const reply = (pending) => {
+          const snapshot = {
             channel,
             action: "snapshot",
-            requestId: event.data.requestId,
-            entries: store.candidates(),
-            ...store.authorization ? { authorization: store.authorization.value } : {},
+            requestId,
             sessionRejected: store.authenticationRejected,
-            pendingSession: store.waitingForSession(),
+            pendingSession: store.waitingForSession(statusOnly),
             ...pending ? { pending: true } : {}
-          },
-          window2.location.origin
-        );
-        if (store.waitingForSession()) {
+          };
+          if (!statusOnly) {
+            snapshot.entries = store.candidates();
+            if (store.authorization) snapshot.authorization = store.authorization.value;
+            const loginIdentity = store.loginIdentityHint();
+            if (loginIdentity) snapshot.loginIdentity = loginIdentity;
+          }
+          window2.postMessage(snapshot, window2.location.origin);
+        };
+        if (store.waitingForSession(statusOnly)) {
           reply(true);
-          void store.waitForSession(Math.min(event.data.timeoutMs ?? 1500, 1500)).then(() => reply(false));
+          void store.waitForSession(Math.min(timeoutMs ?? 1500, 1500), statusOnly).then(() => reply(false));
         } else reply(false);
       }
     });

@@ -1,14 +1,10 @@
+import { findNextSchedule, normalizeSchedule, retainScheduleAccounts } from './schedule-rules.js';
 import { createUiModuleRuntime, createUiScope, initializeUiScope } from '../../shared/ui-scope.js';
 
 export let ScheduleEditor, LiveTaskPanel, CheckinQueuePanel;
 export const appRuntime = createUiModuleRuntime({
   bindingNames: [
-    'fr',
     'pr',
-    'mr',
-    'hr',
-    'gr',
-    '_r',
     'Hi',
     'Wi',
     'Gi',
@@ -42,54 +38,6 @@ export const appRuntime = createUiModuleRuntime({
     }
   },
   register(scope) {
-    scope.hr = function hr(e) {
-      if (!e || typeof e != `object`) return { ...scope.fr };
-      let t = e,
-        n = t.time !== void 0,
-        r = typeof t.time == `string` && scope.mr.test(t.time),
-        i = t.weekdays !== void 0,
-        a = t.accountIds !== void 0,
-        o =
-          Array.isArray(t.accountIds) &&
-          t.accountIds.every((e) => typeof e == `string` && e.length > 0),
-        s = Array.isArray(t.weekdays)
-          ? [...new Set(t.weekdays.filter((e) => Number.isInteger(e) && e >= 0 && e <= 6))].sort(
-              (e, t) => e - t,
-            )
-          : [],
-        c = Array.isArray(t.accountIds)
-          ? [...new Set(t.accountIds.filter((e) => typeof e == `string` && e.length > 0))].sort()
-          : [],
-        l = (t.enabled === !0 && (!n || !i)) || (n && !r) || (i && s.length === 0) || (a && !o),
-        u = {
-          enabled: t.enabled === !0 && !l,
-          time: r ? t.time : scope.fr.time,
-          weekdays: s.length ? s : [...scope.fr.weekdays],
-        };
-      return (a && (u.accountIds = c), u);
-    };
-    scope.gr = function gr(e, t) {
-      let n = (0, scope.hr)(e);
-      if (n.accountIds === void 0) return n;
-      let r = new Set(t);
-      return { ...n, accountIds: n.accountIds.filter((e) => r.has(e)) };
-    };
-    scope._r = function _r(e, t = new Date()) {
-      let n = (0, scope.hr)(e);
-      if (!n.enabled || n.weekdays.length === 0) return null;
-      let [r = 0, i = 0] = n.time.split(`:`).map(Number),
-        a = new Set(n.weekdays);
-      for (let e = 0; e <= 7; e += 1) {
-        let n = new Date(t);
-        if (
-          (n.setDate(t.getDate() + e),
-          n.setHours(r, i, 0, 0),
-          a.has(n.getDay()) && n.getTime() > t.getTime())
-        )
-          return n;
-      }
-      return null;
-    };
     scope.Hi = async function Hi() {
       try {
         let e = await (0, scope.H)({ type: `GET_LIVE_TASKS` });
@@ -120,6 +68,10 @@ export const appRuntime = createUiModuleRuntime({
           return `正在领取签到奖励`;
         case `checkin-result`:
           return `正在读取签到结果`;
+        case 'logout':
+          return '正在退出本站账号';
+        case 'verify-logout':
+          return '正在确认已退出';
         case `github-logout`:
           return `正在切换 GitHub 账号`;
         case `relogin`:
@@ -165,12 +117,16 @@ export const appRuntime = createUiModuleRuntime({
         ],
       });
     };
-    scope.Js = function Js(e) {
-      let t = (0, scope._r)(e);
-      if (!t) return `未安排`;
-      let n = scope.pr[t.getDay()],
-        r = new Date();
-      return `${t.toDateString() === r.toDateString() ? `今天` : `${t.getMonth() + 1}/${t.getDate()} 周${n}`} ${e.time}`;
+    scope.Js = function describeNextSchedule(schedule) {
+      const now = new Date();
+      const nextRun = findNextSchedule(normalizeSchedule(schedule), now);
+      if (!nextRun) return '未安排';
+      const weekday = scope.pr[nextRun.getDay()];
+      const day =
+        nextRun.toDateString() === now.toDateString()
+          ? '今天'
+          : `${nextRun.getMonth() + 1}/${nextRun.getDate()} 周${weekday}`;
+      return `${day} ${schedule.time}`;
     };
     scope.Ys = function Ys(e, t, n) {
       return e.accountIds === void 0
@@ -211,11 +167,11 @@ export const appRuntime = createUiModuleRuntime({
             e.filter((e) => e.accounts.length > 0)
           );
         }, [r, n]),
-        [f, p] = (0, scope.G.useState)(() => (0, scope.gr)((0, scope.hr)(t), s)),
+        [f, p] = (0, scope.G.useState)(() => retainScheduleAccounts(t, s)),
         [m, h] = (0, scope.G.useState)(!1),
         [g, _] = (0, scope.G.useState)();
       (0, scope.G.useEffect)(() => {
-        e && (p((0, scope.gr)((0, scope.hr)(t), s)), _(void 0));
+        e && (p(retainScheduleAccounts(t, s)), _(void 0));
       }, [s, e, t]);
       let v = /^\d{2}:\d{2}$/.test(f.time) && f.weekdays.length > 0,
         y = (0, scope.G.useMemo)(
@@ -260,13 +216,8 @@ export const appRuntime = createUiModuleRuntime({
         if (v && !m) {
           (h(!0), _(void 0));
           try {
-            (await a(
-              (0, scope.gr)(
-                { ...f, time: f.time, weekdays: [...new Set(f.weekdays)].sort((e, t) => e - t) },
-                s,
-              ),
-            ),
-              i());
+            await a(retainScheduleAccounts(f, s));
+            i();
           } catch (e) {
             _(e instanceof Error ? e.message : `保存失败，请重试`);
           } finally {
@@ -1054,7 +1005,6 @@ export const appRuntime = createUiModuleRuntime({
           e.eventCount !== r.eventCount ||
           e.kind !== r.kind ||
           (e.guide?.step ?? 0) !== (r.guide?.step ?? 0) ||
-          (e.loginAsCheckinAvailable ?? !1) !== (r.loginAsCheckinAvailable ?? !1) ||
           (e.preview?.length ?? 0) !== (r.preview?.length ?? 0)
         )
           return !1;
@@ -1105,16 +1055,8 @@ export const appRuntime = createUiModuleRuntime({
   },
   initialize(scope, step, modules) {
     switch (step) {
-      case 0: {
-        scope.fr = { enabled: !1, time: `09:00`, weekdays: [1, 2, 3, 4, 5] };
-        break;
-      }
       case 1: {
         scope.pr = [`日`, `一`, `二`, `三`, `四`, `五`, `六`];
-        break;
-      }
-      case 2: {
-        scope.mr = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
         break;
       }
       case 3: {
@@ -1156,7 +1098,7 @@ export const appRuntime = createUiModuleRuntime({
       return {
         updateSchedule(e) {
           return (0, scope.X)(async () => {
-            await scope.z.set(scope.M.schedule, (0, scope.hr)(e));
+            await scope.z.set(scope.M.schedule, normalizeSchedule(e));
           });
         },
       };

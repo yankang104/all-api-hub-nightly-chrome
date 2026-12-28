@@ -8,7 +8,10 @@ const esbuild = require('esbuild');
 const workspace = path.resolve(__dirname, '..');
 const backgroundSource = esbuild.buildSync({
   stdin: {
-    contents: `export { bgEntryState } from './src/entries/background.js';`,
+    contents: `
+      import './src/entries/background-entry.js';
+      export { checkinService } from './src/modules/checkin/service.js';
+    `,
     resolveDir: workspace,
   },
   bundle: true,
@@ -125,7 +128,7 @@ async function learningNavigationFixture() {
     clearInterval,
   });
   vm.runInContext(backgroundSource, context, { timeout: 10000 });
-  await module.exports.bgEntryState.Qp;
+  await module.exports.checkinService.waitForRecovery();
   session['learn:1'] = {
     tabId: 1,
     runId: 'learn-navigation',

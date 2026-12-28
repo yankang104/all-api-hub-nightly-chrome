@@ -14,6 +14,13 @@ const runtimeBundle = esbuild.buildSync({
       import { createCheckinAutoContent } from './src/modules/checkin/content.js';
       import { createLearningAutoContent } from './src/modules/learning/content.js';
       import { createSliderAutoContent } from './src/modules/slider/content.js';
+      export {
+        describeIdentityField,
+        readIdentityField,
+        readVisibleAccountIdentity,
+        resolveIdentityPage,
+        stableIdentitySamples,
+      } from './src/shared/account-identity.js';
       export function createRuntime(sessionEvidence) {
         const scope = Object.create(null);
         const modules = {
@@ -202,13 +209,15 @@ function fixture({
           get: (name) => (name === 'content-type' ? (response.type ?? 'application/json') : null),
         },
         json: async () => response.body,
+        text: async () => JSON.stringify(response.body),
         arrayBuffer: async () => Uint8Array.from(response.bytes ?? []).buffer,
       };
     },
   });
   vm.runInContext(runtimeBundle.outputFiles[0].text, context);
   const runtime = module.exports.createRuntime({
-    read: async (site) => (typeof observed === 'function' ? observed(site) : observed),
+    read: async (site, options) =>
+      typeof observed === 'function' ? observed(site, options) : observed,
     reset() {},
   });
   const site = {
@@ -218,7 +227,14 @@ function fixture({
     identitySource,
     adapter: { family: 'new-api', siteType: 'new-api', userId: '299' },
   };
-  return { ...runtime, site, requests, context };
+  return {
+    ...runtime,
+    site,
+    requests,
+    context,
+    identity: module.exports,
+    resolveIdentityPage: module.exports.resolveIdentityPage,
+  };
 }
 
 test('identity evidence: fresh cookie API and matching profile win over stale storage and tokens', async () => {
@@ -524,6 +540,23 @@ test('identity evidence: a successful name-only Token response is not discarded 
   assert.equal(runtime.requests[1].credentials, 'omit');
 });
 
+test('identity evidence: a complete email or login name ends each read without requesting an ID', async () => {
+  for (const identifier of [{ email: 'alice@example.test' }, { username: 'alice' }]) {
+    const runtime = fixture({
+      identitySource: { endpoint: '/whoami', tokenKey: 'page-token' },
+      local: { user: JSON.stringify({ id: 300 }), 'page-token': 'test-token' },
+      reply: () => ({ body: { data: identifier } }),
+    });
+    const first = await runtime.api.readIdentity(runtime.site);
+    const second = await runtime.api.readIdentity(runtime.site);
+    assert.equal(runtime.identity.stableIdentitySamples(first, second), true);
+    assert.deepEqual(
+      runtime.requests.map((request) => request.credentials),
+      ['include', 'include'],
+    );
+  }
+});
+
 test('identity evidence: saved adapter and storage IDs alone never confirm a browser session', async () => {
   const runtime = fixture({ local: { user: JSON.stringify({ id: 299, username: '3306' }) } });
   assert.ok((await runtime.api.readIdentity(runtime.site)).identityPending);
@@ -689,6 +722,20 @@ test('identity evidence: conflicting structured API user IDs cannot confirm an a
   assert.equal(aliases.userId, undefined);
 });
 
+test('identity evidence: masked names and emails cannot overwrite complete profile identifiers', () => {
+  const { scope } = fixture();
+  assert.equal(scope.Si({ username: 'm***', email: 'm•••@example.test' }), null);
+  const identity = scope.Si({
+    user: { id: 304, username: 'member', email: 'member@example.test' },
+    profile: { id: 304, username: 'm***', email: 'm•••@example.test' },
+  });
+  assert.deepEqual(plain(identity), {
+    userId: '304',
+    username: 'member',
+    email: 'member@example.test',
+  });
+});
+
 test('identity evidence: unsafe or malformed API IDs cannot become a stored account key', () => {
   const runtime = fixture();
   for (const id of [
@@ -739,6 +786,145 @@ test('identity evidence: hidden, list, invitation and login controls cannot cont
   assert.equal(identity.identityConflict, undefined);
 });
 
+test('identity evidence: password form account controls use the shared field exclusion rule', () => {
+  for (const tag of ['input', 'textarea']) {
+    for (const state of ['readonly', 'disabled']) {
+      for (const presentation of ['label', 'aria-label']) {
+        const control = element(tag, {
+          id: 'profile-name',
+          value: 'other-account',
+          [state]: '',
+          ...(presentation === 'aria-label' ? { 'aria-label': '用户名' } : {}),
+        });
+        control.inPasswordForm = true;
+        const document = page({
+          fields: [{ label: presentation === 'label' ? '用户名' : '', control }],
+        });
+        const runtime = fixture({ document });
+        const scenario = `${tag} ${state} ${presentation}`;
+        assert.equal(runtime.api.readPageIdentity(), null, scenario);
+        assert.equal(runtime.identity.readIdentityField(control, 'username'), undefined, scenario);
+        assert.equal(
+          runtime.identity.describeIdentityField(control, 'username', document),
+          null,
+          scenario,
+        );
+      }
+    }
+  }
+});
+
+test('identity evidence: static profile text remains readable beside and inside a password form', () => {
+  for (const placement of ['same-page', 'same-form']) {
+    const username = element('span', { 'data-testid': 'current-user-name' }, '用户名: study104');
+    const email = element('p', { 'data-testid': 'current-user-email' }, '邮箱: 330627052@qq.com');
+    const password = element('input', { type: 'password' });
+    const form = element('form');
+    const credential = element(
+      'textarea',
+      { readonly: '', value: 'other-account' },
+      '用户名: other-account',
+    );
+    form.querySelector = (selector) => (selector === 'input[type="password"]' ? password : null);
+    credential.closest = (selector) =>
+      selector === 'form' ? form : selector.split(', ').includes('textarea') ? credential : null;
+    const document = page({
+      nodes: {
+        'span[data-testid="current-user-name"]': [username],
+        'p[data-testid="current-user-email"]': [email],
+      },
+    });
+    form.parentElement = document.body;
+    credential.parentElement = form;
+    for (const node of [username, email]) {
+      node.inPasswordForm = placement === 'same-form';
+      node.parentElement = placement === 'same-form' ? form : document.body;
+    }
+    document.querySelector = form.querySelector;
+    document.createTreeWalker = () => {
+      const textNodes = [username, email, credential].map((parentElement) => ({
+        parentElement,
+        textContent: parentElement.textContent,
+      }));
+      return { nextNode: () => textNodes.shift() ?? null };
+    };
+    const runtime = fixture({ document });
+    const identity = runtime.api.readPageIdentity();
+    assert.equal(identity.username, 'study104', placement);
+    assert.equal(identity.email, '330627052@qq.com', placement);
+    for (const [field, node, expected] of [
+      ['username', username, 'study104'],
+      ['email', email, '330627052@qq.com'],
+    ]) {
+      const descriptor = runtime.identity.describeIdentityField(node, field, document);
+      assert.equal(descriptor.value, expected, `${placement} ${field}`);
+      assert.equal(
+        runtime.identity.readIdentityField(node, field, descriptor.rule),
+        expected,
+        `${placement} ${field}`,
+      );
+    }
+  }
+});
+
+test('identity evidence: Hiyo profile cards retain reusable username and email rules on password pages', () => {
+  const documentFor = (usernameText, emailText) => {
+    const username = element('h2', { 'data-testid': 'profile-name' }, usernameText);
+    const email = element('p', { 'data-testid': 'profile-email' }, emailText);
+    const card = element('div', { class: 'profile-card' });
+    const password = element('input', { type: 'password' });
+    const form = element('form');
+    form.querySelector = (selector) => (selector === 'input[type="password"]' ? password : null);
+    card.parentElement = form;
+    card.children = [username, email];
+    card.querySelectorAll = () => [username];
+    for (const node of [username, email]) {
+      node.parentElement = card;
+      node.children = [];
+      node.inPasswordForm = true;
+    }
+    const document = page({
+      nodes: {
+        'div, span, p': [card, email],
+        'h2[data-testid="profile-name"]': [username],
+        'p[data-testid="profile-email"]': [email],
+      },
+    });
+    form.parentElement = document.body;
+    document.querySelector = form.querySelector;
+    return document;
+  };
+  const runtime = fixture({
+    identitySource: null,
+    document: documentFor('study104', '330627052@qq.com'),
+  });
+  const first = runtime.identity.readVisibleAccountIdentity(
+    runtime.context.document,
+    runtime.context.location,
+    {},
+    { collectSource: true },
+  );
+  assert.equal(first.username, 'study104');
+  assert.equal(first.email, '330627052@qq.com');
+  assert.deepEqual(plain(first.identitySource), {
+    pagePath: '/profile',
+    pageFields: {
+      email: 'p[data-testid="profile-email"]',
+      username: 'h2[data-testid="profile-name"]',
+    },
+    pageFieldRules: { email: { kind: 'text' }, username: { kind: 'text' } },
+  });
+  assert.doesNotMatch(JSON.stringify(first.identitySource), /study104|330627052|qq\.com/);
+  const next = runtime.identity.readVisibleAccountIdentity(
+    documentFor('river209', 'river209@example.test'),
+    runtime.context.location,
+    first.identitySource,
+  );
+  assert.equal(next.username, 'river209');
+  assert.equal(next.email, 'river209@example.test');
+  assert.equal(next.identityConflict, undefined);
+});
+
 test('identity evidence: editable login names and duplicate visible IDs are not confirmation', () => {
   const editable = {
     label: '用户名',
@@ -759,6 +945,137 @@ test('identity evidence: editable login names and duplicate visible IDs are not 
   assert.ok(text.api.readPageIdentity().identityConflict);
 });
 
+test('shared identity: Any Router personal navigation resolves from each supported account shell', async () => {
+  const navigationSelector =
+    'header, nav, aside, [role="banner"], [role="navigation"], .semi-navigation';
+  for (const containerSelector of navigationSelector.split(', ')) {
+    const link = element('a', { href: '/console/personal' }, '个人资料');
+    link.closest = (selector) =>
+      selector.split(', ').includes(containerSelector) ? element('div') : null;
+    const runtime = fixture({
+      origin: 'https://anyrouter.top',
+      pathname: '/console',
+      identitySource: null,
+      document: page({ nodes: { 'a[href]': [link] } }),
+    });
+    runtime.site.loginUrl = 'https://anyrouter.top/login';
+    assert.equal(
+      runtime.resolveIdentityPage(runtime.site, runtime.context.document, runtime.context.location),
+      'https://anyrouter.top/console/personal',
+      containerSelector,
+    );
+    assert.equal(await runtime.api.readIdentity(runtime.site), null, containerSelector);
+    assert.equal(runtime.requests.length, 0, containerSelector);
+  }
+});
+
+test('shared identity: personal navigation skips hidden, unrelated and credential-bearing links', () => {
+  const links = [
+    element('a', { href: '/console/hidden', hidden: '' }, '个人资料'),
+    element('a', { href: '/console/unrelated' }, '个人资料'),
+    element('a', { href: 'https://foreign.test/profile' }, '个人资料'),
+    element('a', { href: '/console/personal?access_token=private-token' }, '个人资料'),
+    element('a', { href: '/console/personal' }, '个人资料'),
+  ];
+  for (const link of links) link.closest = () => element('aside');
+  links[1].closest = () => null;
+  const runtime = fixture({
+    pathname: '/console',
+    identitySource: null,
+    document: page({ nodes: { 'a[href]': links } }),
+  });
+  assert.equal(
+    runtime.resolveIdentityPage(runtime.site, runtime.context.document, runtime.context.location),
+    'https://site.test/console/personal',
+  );
+});
+
+test('shared identity: a custom div sidebar personal link needs an exact label and profile path', () => {
+  const customSidebar = element('div', { class: 'custom-sidebar' });
+  const links = [
+    element('a', { href: '/news/personal' }, '个人资料新闻'),
+    element('a', { href: '/help/profile' }, '个人资料帮助'),
+    element('a', { href: '/console/profile/other-user' }, '个人资料'),
+    element('a', { href: 'https://foreign.test/console/personal' }, '个人资料'),
+    element('a', { href: '/console/personal?token=private-token' }, '个人资料'),
+    element('a', { href: '/console/personal' }, '个人资料'),
+  ];
+  for (const link of links) {
+    link.parentElement = customSidebar;
+    link.closest = () => null;
+  }
+  const runtime = fixture({
+    origin: 'https://anyrouter.top',
+    pathname: '/console',
+    identitySource: null,
+    document: page({ nodes: { 'a[href]': links } }),
+  });
+  runtime.site.loginUrl = 'https://anyrouter.top/login';
+  assert.equal(
+    runtime.resolveIdentityPage(runtime.site, runtime.context.document, runtime.context.location),
+    'https://anyrouter.top/console/personal',
+  );
+});
+
+test('shared identity: Any Router personal fields and cards reread the visible account without guessing APIs', async () => {
+  for (const presentation of ['structured-fields', 'profile-card']) {
+    const documentFor = (id, username) =>
+      presentation === 'structured-fields'
+        ? page({
+            fields: [field('用户 ID', 'profile-id', id), field('用户名', 'profile-name', username)],
+          })
+        : page({ cards: [profileCard(id, username)] });
+    const runtime = fixture({
+      origin: 'https://anyrouter.top',
+      pathname: '/console/personal',
+      identitySource: null,
+      local: { user: JSON.stringify({ id: 998, username: 'stale-user' }) },
+      document: documentFor('299', 'github_3306'),
+    });
+    runtime.site.loginUrl = 'https://anyrouter.top/login';
+    const first = await runtime.api.readIdentity(runtime.site);
+    assert.equal(first.userId, '299', presentation);
+    assert.equal(first.username, 'github_3306', presentation);
+    assert.equal(first.evidence, presentation);
+    assert.equal(first.source, 'visible');
+    assert.equal(runtime.api.compareIdentity(first, '3306', '299').match, 'confirmed');
+    runtime.context.document = documentFor('300', 'other-account');
+    const second = await runtime.api.readIdentity(runtime.site);
+    assert.equal(second.userId, '300', presentation);
+    assert.equal(runtime.api.compareIdentity(second, '3306', '299').match, 'mismatch');
+    assert.equal(
+      await runtime.api.readIdentity(runtime.site, undefined, { serverOnly: true }),
+      null,
+    );
+    assert.equal(runtime.requests.length, 0, presentation);
+  }
+});
+
+test('shared identity: initial observation and retry write diagnostics to the same caller log', async () => {
+  const diagnostics = [];
+  const observedOptions = [];
+  const runtime = fixture({
+    identitySource: null,
+    observed: (site, options) => {
+      observedOptions.push(options);
+      options.diagnostics.push(`网页请求观察 ${observedOptions.length}`);
+      return {
+        source: 'observed-candidate',
+        identitySource: { endpoint: '/api/user/self' },
+      };
+    },
+  });
+  const identity = await runtime.api.readIdentity(runtime.site, undefined, { diagnostics });
+  assert.equal(identity.sessionRejected, true);
+  assert.equal(observedOptions.length, 2);
+  for (const options of observedOptions) {
+    assert.equal(options.diagnostics, diagnostics);
+    assert.ok(options.timeoutMs >= 0);
+  }
+  assert.ok(diagnostics.includes('网页请求观察 1'));
+  assert.ok(diagnostics.includes('网页请求观察 2'));
+});
+
 test('shared identity: Agent Router personal card exposes its plain ID when APIs return challenge HTML', async () => {
   const runtime = fixture({
     pathname: '/console/personal',
@@ -775,6 +1092,126 @@ test('shared identity: Agent Router personal card exposes its plain ID when APIs
     runtime.api.compareIdentity(identity, '3306@example.test', '299', {}).match,
     'confirmed',
   );
+});
+
+test('saved profile: the card ID works independently of a missing or masked login name', async () => {
+  const runtime = fixture({
+    pathname: '/console/personal',
+    identitySource: { pagePath: '/console/personal' },
+  });
+  for (const username of ['github_194515', 'gh***', '']) {
+    const card = profileCard('194516', username);
+    if (!username) card.tag.parentElement.previousElementSibling = null;
+    runtime.context.document = page({ cards: [card] });
+    const identity = await runtime.api.readIdentity(runtime.site);
+    assert.equal(identity.userId, '194516');
+    assert.equal(identity.username, username === 'github_194515' ? username : undefined);
+    assert.equal(runtime.api.compareIdentity(identity, 'member', '194516').match, 'confirmed');
+    assert.equal(runtime.api.compareIdentity(identity, 'member', '194515').match, 'mismatch');
+  }
+  assert.deepEqual(runtime.requests, []);
+});
+
+test('saved profile: a masked login name cannot hide a conflicting card ID', async () => {
+  const runtime = fixture({
+    pathname: '/console/personal',
+    identitySource: { pagePath: '/console/personal' },
+    document: page({
+      cards: [profileCard('194516', 'github_194515'), profileCard('194517', 'gh***')],
+    }),
+  });
+  const identity = await runtime.api.readIdentity(runtime.site);
+  assert.match(identity.identityConflict, /194516.*194517/);
+  assert.equal(runtime.api.compareIdentity(identity, 'github_194515', '194516').match, 'unknown');
+});
+
+test('saved profile: a visible masked login name never confirms its unmasked prefix', async () => {
+  const runtime = fixture({
+    pathname: '/console/personal',
+    identitySource: { pagePath: '/console/personal' },
+  });
+  for (const username of ['github_194515***', 'github_194515••', 'github_194515…']) {
+    runtime.context.document = page({ text: `用户名: ${username}` });
+    const identity = await runtime.api.readIdentity(runtime.site);
+    const verdict = runtime.api.compareIdentity(identity, 'account', '194516', {
+      expectedIdentity: { username: 'github_194515' },
+    });
+    assert.equal(verdict.match, 'unknown', username);
+  }
+});
+
+test('saved profile: email text must contain a complete unmasked address', () => {
+  const runtime = fixture();
+  for (const address of [
+    'aa••alice@example.com',
+    'alice@example.com***',
+    'aa…alice@example.com',
+    'alice@example.com…',
+    'aa...alice@example.com',
+    'aa***alice@example.com',
+    'alice@exa••mple.com',
+  ]) {
+    runtime.context.document = page({ text: `邮箱: ${address}` });
+    assert.equal(runtime.api.readPageIdentity(), null, address);
+  }
+  runtime.context.document = page({ text: '邮箱：alice+work@example.com，用户名：alice' });
+  assert.equal(runtime.api.readPageIdentity().email, 'alice+work@example.com');
+});
+
+test('saved profile: conflicting text identifiers prevent confirmation by another text field', () => {
+  const runtime = fixture();
+  for (const otherField of ['用户名: bob', '邮箱: other@example.com']) {
+    runtime.context.document = page({
+      text: `用户名: alice\n邮箱: alice@example.com\n${otherField}`,
+    });
+    const identity = runtime.api.readPageIdentity();
+    assert.ok(identity.identityConflict, otherField);
+    assert.equal(runtime.api.compareIdentity(identity, 'alice@example.com').match, 'unknown');
+  }
+});
+
+test('saved profile: a learned email and a structured username take priority over ambiguous text', async () => {
+  const runtime = fixture({
+    identitySource: { pagePath: '/profile', pageFields: { email: '#my-email' } },
+    document: page({
+      text: '用户名: bob\n用户名: carol\n邮箱: bob@example.com\n邮箱: carol@example.com',
+      fields: [
+        field('用户名', 'profile-name', 'alice'),
+        field('邮箱', 'public-email', 'help@example.com'),
+      ],
+      nodes: { '#my-email': [element('span', {}, 'alice@example.com')] },
+    }),
+  });
+  const identity = await runtime.api.readIdentity(runtime.site);
+  assert.equal(identity.username, 'alice');
+  assert.equal(identity.email, 'alice@example.com');
+  assert.equal(runtime.api.compareIdentity(identity, 'alice@example.com').match, 'confirmed');
+});
+
+test('saved profile: a matching field cannot override conflicting read-only account fields', async () => {
+  const expectedIdentity = { username: 'github_194515', email: 'member@example.test' };
+  const runtime = fixture({
+    pathname: '/console/personal',
+    identitySource: { pagePath: '/console/personal' },
+  });
+  for (const conflictingField of [
+    field('用户名', 'other-name', 'another-member'),
+    field('邮箱', 'other-email', 'other@example.test'),
+  ]) {
+    runtime.context.document = page({
+      fields: [
+        field('用户名', 'profile-name', expectedIdentity.username),
+        field('邮箱', 'profile-email', expectedIdentity.email),
+        conflictingField,
+      ],
+    });
+    const identity = await runtime.api.readIdentity(runtime.site);
+    assert.ok(identity.identityConflict);
+    const verdict = runtime.api.compareIdentity(identity, 'account', '194516', {
+      expectedIdentity,
+    });
+    assert.equal(verdict.match, 'unknown');
+  }
 });
 
 test('shared identity: an API and personal-card disagreement remains pending until the profile updates', async () => {
@@ -995,6 +1432,131 @@ test('shared identity: configured visible identity fields work on unfamiliar pro
   assert.equal(identity.evidence, 'structured-fields');
 });
 
+function learnedProfileWithEndpoint(response) {
+  const runtime = fixture({
+    identitySource: {
+      endpoint: '/account/current',
+      pagePath: '/profile',
+      pageFields: { userId: '#member-id' },
+    },
+    document: page({ nodes: { '#member-id': [element('span', { 'data-user-id': '304' })] } }),
+    reply: () => response,
+  });
+  runtime.site.checkin = { method: 'workflow', workflow: { identityPath: '/profile' } };
+  return runtime;
+}
+
+for (const [scenario, response] of [
+  ['HTTP 503', { status: 503 }],
+  ['empty JSON', { body: {} }],
+]) {
+  test(`learned profile with API: ${scenario} permits the visible ID only for the browser account`, async () => {
+    const { site, api, requests } = learnedProfileWithEndpoint(response);
+    const identity = await api.readIdentity(site);
+    assert.equal(identity.source, 'visible');
+    assert.equal(identity.userId, '304');
+    assert.equal(api.compareIdentity(identity, 'member', '304', {}).match, 'confirmed');
+    assert.equal(await api.readIdentity(site, 'test-only-token'), null);
+    assert.deepEqual(
+      requests.map(({ url, credentials }) => [new URL(url).pathname, credentials]),
+      [
+        ['/account/current', 'include'],
+        ['/account/current', 'omit'],
+      ],
+    );
+  });
+}
+
+test('learned profile with API: a visible ID and an unrelated API username stay separate', async () => {
+  const { site, api } = learnedProfileWithEndpoint({ body: { data: { username: 'api-member' } } });
+  const browserIdentity = await api.readIdentity(site);
+  assert.equal(browserIdentity.source, 'visible');
+  assert.equal(browserIdentity.userId, '304');
+  assert.equal(browserIdentity.username, undefined);
+  const serverIdentity = await api.readIdentity(site, undefined, { serverOnly: true });
+  assert.equal(serverIdentity.source, 'api');
+  assert.equal(serverIdentity.username, 'api-member');
+  assert.equal(serverIdentity.userId, undefined);
+});
+
+test('learned profile with API: an HTTP 401 cannot confirm a visible ID', async () => {
+  const { site, api } = learnedProfileWithEndpoint({ status: 401 });
+  const identity = await api.readIdentity(site);
+  assert.equal(identity.sessionRejected, true);
+  assert.equal(identity.userId, undefined);
+  assert.equal(api.compareIdentity(identity, 'member', '304', {}).match, 'unknown');
+});
+
+test('learned profile with API: a rejected Token or a rejection observed on the website blocks visible fields', async () => {
+  for (const websiteRejected of [false, true]) {
+    const runtime = fixture({
+      identitySource: { endpoint: '/member/current', tokenKey: 'session', pagePath: '/profile' },
+      local: { session: 'test-only-session' },
+      observed: websiteRejected ? { sessionRejected: true } : null,
+      document: page({ fields: [field('用户 ID', 'user-id', '299')] }),
+      reply: ({ headers }) => {
+        if (headers.Authorization && websiteRejected)
+          throw new DOMException('Timed out', 'AbortError');
+        return { status: 401 };
+      },
+    });
+    const identity = await runtime.api.readIdentity(runtime.site);
+    assert.equal(runtime.requests.length, 2);
+    assert.equal(identity.sessionRejected, true);
+    assert.equal(identity.userId, undefined);
+  }
+});
+
+test('learned profile with API: a visible ID cannot resolve conflicting API IDs', async () => {
+  const { site, api } = learnedProfileWithEndpoint({ body: { data: { id: 304, user_id: 305 } } });
+  const identity = await api.readIdentity(site);
+  assert.match(identity.identityConflict, /304.*305/);
+  assert.equal(identity.userId, undefined);
+  assert.equal(api.compareIdentity(identity, 'member', '304', {}).match, 'unknown');
+});
+
+test('shared identity: learned page fields check login status without discovering or requesting APIs', async () => {
+  const memberId = element('span', { 'data-user-id': '303' });
+  const memberName = element('span', {}, 'first-user');
+  const runtime = fixture({
+    identitySource: {
+      pagePath: '/profile',
+      pageFields: { userId: '#member-id', username: '#member-name' },
+    },
+    document: page({ nodes: { '#member-id': [memberId], '#member-name': [memberName] } }),
+    observed: (site, options) => assert.equal(options.statusOnly, true),
+  });
+  for (const username of ['first-user', 'second-user', 'new-user']) {
+    memberName.innerText = username;
+    memberName.textContent = username;
+    const diagnostics = [];
+    const identity = await runtime.api.readIdentity(runtime.site, undefined, {
+      serverOnly: true,
+      diagnostics,
+    });
+    assert.equal(identity.username, username);
+    assert.equal(identity.userId, '303');
+    assert.equal(identity.source, 'visible');
+    assert.deepEqual(diagnostics, []);
+  }
+  assert.deepEqual(runtime.requests, []);
+});
+
+test('shared identity: an existing workflow identity page does not rediscover an unavailable API', async () => {
+  const runtime = fixture({
+    identitySource: undefined,
+    pathname: '/profile',
+    document: page({ text: '个人资料\n用户 ID: 304\n用户名: second-user' }),
+    observed: (site, options) => assert.equal(options.statusOnly, true),
+  });
+  runtime.site.identitySource = undefined;
+  runtime.site.checkin = { method: 'workflow', workflow: { identityPath: '/profile' } };
+  const identity = await runtime.api.readIdentity(runtime.site, undefined, { serverOnly: true });
+  assert.equal(identity.userId, '304');
+  assert.equal(identity.source, 'visible');
+  assert.deepEqual(runtime.requests, []);
+});
+
 test('shared identity: only exact login names or complete emails confirm name-only accounts', () => {
   const runtime = fixture();
   for (const identity of [
@@ -1043,6 +1605,102 @@ test('shared identity: a matching name cannot hide a different bound email, or v
   }
 });
 
+test('shared identity: a bound account can use its ID, login name or full email independently', () => {
+  const { api } = fixture();
+  const expectedIdentity = { username: 'member', email: 'member@example.test' };
+  for (const fields of [
+    { userId: '304' },
+    { username: 'MEMBER' },
+    { email: 'member@example.test' },
+    { username: 'member', email: 'm***@example.test' },
+    { userId: '304', ...expectedIdentity },
+    { userId: '304', username: 'renamed-member' },
+  ]) {
+    const verdict = api.compareIdentity({ source: 'visible', ...fields }, 'account', '304', {
+      expectedIdentity,
+    });
+    assert.equal(verdict.match, 'confirmed', verdict.detail);
+    if (!fields.userId) assert.doesNotMatch(verdict.detail, /用户 ID|undefined/);
+  }
+  for (const fields of [{ username: 'member' }, { email: 'member@example.test' }]) {
+    const current = { source: 'api', ...fields };
+    const login = fields.username ?? fields.email;
+    assert.equal(api.compareIdentity(current, login, '304').match, 'confirmed');
+    const other = { userId: '305', ...fields, label: 'other' };
+    const verdict = api.compareIdentity(current, login, '304', { knownIdentities: [other] });
+    assert.equal(verdict.match, 'mismatch');
+    assert.match(verdict.detail, /other/);
+  }
+  for (const fields of [
+    { userId: '305', ...expectedIdentity },
+    { username: 'member', email: 'different@example.test' },
+    { username: 'different', email: 'member@example.test' },
+  ]) {
+    const verdict = api.compareIdentity({ source: 'api', ...fields }, 'member', '304', {
+      expectedIdentity,
+    });
+    assert.equal(verdict.match, 'mismatch');
+  }
+});
+
+test('shared identity: a different account note alone does not prove a switch from the bound ID', () => {
+  const { api } = fixture();
+  for (const source of ['api', 'visible']) {
+    const current = { source, username: '3914' };
+    assert.equal(api.compareIdentity(current, '3914认识', '304').match, 'unknown');
+    assert.equal(api.compareIdentity(current, '3914', '304').match, 'confirmed');
+    assert.equal(api.compareIdentity(current, 'different-login').match, 'mismatch');
+    assert.equal(
+      api.compareIdentity(current, '3914认识', '304', {
+        expectedIdentity: { username: 'verified-login' },
+      }).match,
+      'mismatch',
+    );
+    const loginEmail = '3914@example.test';
+    assert.equal(api.compareIdentity(current, loginEmail, '304').match, 'unknown');
+    for (const field of ['username', 'email']) {
+      const otherEmail = { source, [field]: 'other@example.test' };
+      assert.equal(api.compareIdentity(otherEmail, loginEmail, '304').match, 'mismatch');
+    }
+  }
+});
+
+test('shared identity: consecutive readings need a shared reliable identifier and no conflict', () => {
+  const { stableIdentitySamples } = fixture().identity;
+  const full = { source: 'api', userId: '304', username: 'member', email: 'member@example.test' };
+  for (const fields of [
+    { userId: '304', username: 'renamed-member' },
+    { username: 'member' },
+    { email: 'member@example.test' },
+  ]) {
+    const partial = { source: 'api', ...fields };
+    assert.equal(stableIdentitySamples(full, partial), true);
+    assert.equal(stableIdentitySamples(partial, full), true);
+  }
+  for (const changed of [
+    { ...full, userId: '305' },
+    { source: 'api', username: 'member', email: 'different@example.test' },
+    { ...full, source: 'visible' },
+  ])
+    assert.equal(stableIdentitySamples(full, changed), false);
+  assert.equal(
+    stableIdentitySamples(
+      { source: 'api', username: 'member' },
+      { source: 'api', email: 'member@example.test' },
+    ),
+    false,
+  );
+  for (const fields of [
+    { username: 'm***' },
+    { email: 'm***@example.test' },
+    { email: 'member@' },
+    { displayName: 'member' },
+  ]) {
+    const sample = { source: 'api', ...fields };
+    assert.equal(stableIdentitySamples(sample, sample), false);
+  }
+});
+
 test('shared identity: pending or rejected observations cannot confirm even a matching ID', () => {
   const { api } = fixture();
   for (const state of [{ identityPending: '等待资料更新' }, { sessionRejected: true }]) {
@@ -1061,7 +1719,7 @@ test('shared identity: another saved name-only account cannot supply this accoun
   );
 });
 
-test('shared identity: a saved site login name remains authoritative over a changed account label', () => {
+test('shared identity: a saved login name blocks a different name but permits the full login email', () => {
   const runtime = fixture();
   assert.equal(
     runtime.api.compareIdentity({ username: 'new-label', source: 'api' }, 'new-label', undefined, {
@@ -1078,7 +1736,7 @@ test('shared identity: a saved site login name remains authoritative over a chan
         expectedIdentity: { username: 'original-user' },
       },
     ).match,
-    'unknown',
+    'confirmed',
   );
 });
 
@@ -1104,7 +1762,7 @@ test('shared identity: even a single unbound account requires actual identity ev
   const runtime = fixture();
   for (const loginMethod of ['form', 'github', 'auto', 'manual']) {
     assert.notEqual(
-      runtime.scope.Qp({
+      runtime.scope.resolveCheckinIdentityAction({
         loginMethod,
         verdict: 'unknown',
         siteAccountCount: 1,
@@ -1126,10 +1784,18 @@ test('identity evidence: having one account cannot replace confirmation of its b
     checkinPageAvailable: false,
     canSwitchAccount: false,
   };
-  assert.notEqual(runtime.scope.Qp(options).action, 'proceed');
-  assert.equal(runtime.scope.Qp({ ...options, identityConfirmedThisRun: true }).action, 'proceed');
+  assert.notEqual(runtime.scope.resolveCheckinIdentityAction(options).action, 'proceed');
+  assert.equal(
+    runtime.scope.resolveCheckinIdentityAction({ ...options, identityConfirmedThisRun: true })
+      .action,
+    'proceed',
+  );
   assert.notEqual(
-    runtime.scope.Qp({ ...options, verdict: 'mismatch', identityConfirmedThisRun: true }).action,
+    runtime.scope.resolveCheckinIdentityAction({
+      ...options,
+      verdict: 'mismatch',
+      identityConfirmedThisRun: true,
+    }).action,
     'proceed',
   );
 });
@@ -1290,11 +1956,14 @@ test('login performance: visible login forms and established sessions do not wai
   runtime.scope.Nu = () => null;
   runtime.scope.nr = () => null;
   runtime.scope.On = () => false;
-  assert.equal(await runtime.scope.br(runtime.site, [], 6000), true);
+  const options = { timeoutMs: 6000, stopOnLoginForm: true };
+  const loggedIn = await runtime.api.readLoginState(runtime.site, options);
+  assert.equal(loggedIn.status, 'authenticated');
   runtime.context.location.pathname = '/login';
   runtime.context.location.href = 'https://site.test/login';
   runtime.scope.On = () => true;
-  assert.equal(await runtime.scope.br(runtime.site, [], 6000), false);
+  const loggedOut = await runtime.api.readLoginState(runtime.site, options);
+  assert.equal(loggedOut.reason, 'login_form_visible');
   assert.deepEqual(waits, []);
 });
 
@@ -1317,7 +1986,11 @@ test('login performance: a loading page still waits for actual login evidence', 
       ? [element('button', {}, '退出登录')]
       : [];
   runtime.scope.qi = async () => null;
-  assert.equal(await runtime.scope.br(runtime.site, [], 6000), true);
+  const state = await runtime.api.readLoginState(runtime.site, {
+    timeoutMs: 6000,
+    stopOnLoginForm: true,
+  });
+  assert.equal(state.reason, 'logout_control');
   assert.equal(now, 600);
 });
 
@@ -1394,6 +2067,198 @@ function appearanceFixture(options) {
   runtime.scope.x = () => 'current-test-task';
   return { ...runtime, now: () => now };
 }
+
+for (const stage of ['login', 'checkin']) {
+  test(`profile performance: ${stage} reads matching visible fields twice without requesting the configured API`, async () => {
+    let statusReads = 0;
+    const runtime = appearanceFixture({
+      identitySource: { endpoint: '/account/current', pagePath: '/profile' },
+      document: page({ cards: [profileCard('299', 'current-account')] }),
+      observed: (site, options) => {
+        assert.equal(options.statusOnly, true);
+        statusReads += 1;
+        return { sessionRejected: false, pending: false };
+      },
+    });
+    runtime.site.checkin = {
+      method: 'workflow',
+      workflow: { route: ['/profile'], identityPath: '/profile', steps: [] },
+    };
+    runtime.scope.readLoginSnapshot = () => ({ sameOrigin: true, accountShellVisible: true });
+    runtime.scope.U = async () => {};
+    runtime.scope.Lu = async () => ({ resolved: true, detected: false });
+    runtime.scope.An = () => false;
+    const actions = [];
+    runtime.scope.executeSiteCheckin = async () => {
+      actions.push('checkin');
+      return { status: 'already', message: '今日已签到' };
+    };
+    const result = await runtime.api.runTask(
+      {
+        accountId: 'profile-account',
+        username: 'current-account',
+        accountIdentityUserId: '299',
+        effectiveLoginMethod: 'form',
+        stage,
+        site: runtime.site,
+        steps: [],
+      },
+      {
+        async confirmIdentity() {
+          actions.push('confirmed');
+        },
+        async saveWorkflowRouteIndex() {},
+        async markStage() {},
+      },
+    );
+    assert.equal(result?.ok, true, result?.message);
+    assert.deepEqual(actions, ['confirmed', 'checkin']);
+    assert.equal(statusReads, 2);
+    assert.deepEqual(runtime.requests, []);
+    assert.equal(runtime.now(), 300);
+  });
+}
+
+test('preferred page identity: a rejected session or a pending request blocks confirmation', async () => {
+  for (const status of [{ sessionRejected: true }, { pending: true }]) {
+    const runtime = fixture({
+      document: page({ cards: [profileCard('299', 'current-account')] }),
+      observed: status,
+    });
+    const identity = await runtime.api.readIdentity(runtime.site, undefined, {
+      preferPageIdentity: true,
+      compare: (page) => runtime.api.compareIdentity(page, 'current-account', '299', {}),
+    });
+    assert.ok(identity.identityPending);
+    assert.equal(identity.userId, undefined);
+    assert.deepEqual(runtime.requests, []);
+  }
+});
+
+test('saved profile: relogin verifies the account card beside a Discord invite before comparing balances', async () => {
+  const profilePath = '/console/personal';
+  const quotaPerUnit = 500000;
+  const loginControls =
+    'button, a[href], [role="button"], input[type="button"], input[type="submit"]';
+  const dashboard = page({ nodes: { '#account-data': [element('div', {}, '账户数据')] } });
+  const runtime = appearanceFixture({
+    pathname: '/console',
+    document: dashboard,
+    identitySource: { storageKey: 'user', storageType: 'localStorage', pagePath: profilePath },
+    observed: { source: 'observed-candidate', identitySource: { endpoint: '/api/user/self' } },
+    reply: ({ url }) =>
+      url.endsWith('/api/user/logout') ? { body: { success: true } } : { status: 401 },
+  });
+  runtime.site.name = 'Profile card';
+  runtime.site.successIndicator = '#account-data';
+  runtime.site.checkin = { method: 'relogin', logoutApiUrl: '/api/user/logout' };
+  runtime.site.adapter = { family: 'new-api', quotaPerUnit };
+  runtime.context.HTMLAnchorElement = class {};
+  runtime.context.HTMLButtonElement = class {};
+  runtime.context.HTMLInputElement = class {};
+  const href = 'https://discord.gg/HgekCyHJqB';
+  const invite = Object.assign(
+    new runtime.context.HTMLAnchorElement(),
+    element('a', { href }, 'Discord'),
+    { href },
+  );
+  const github = Object.assign(
+    new runtime.context.HTMLButtonElement(),
+    element('button', {}, '使用 GitHub 登录'),
+  );
+  const login = page({ nodes: { [loginControls]: [invite, github], 'a[href]': [invite] } });
+  const profile = (balance) => {
+    const document = page({
+      text: `个人设置\ngithub_194515\n普通用户\nID: 194516\n当前余额\n$${balance}\n历史消耗\n$3539.61\n请求次数\n15706`,
+      cards: [profileCard('194516', 'github_194515')],
+      nodes: { [loginControls]: [invite], 'a[href]': [invite] },
+    });
+    document.body.querySelectorAll = () => [];
+    return document;
+  };
+  const showPage = (pathname, document) => {
+    runtime.context.location.pathname = pathname;
+    runtime.context.location.href = `https://site.test${pathname}`;
+    runtime.context.document = document;
+  };
+  const task = {
+    accountId: 'profile-account',
+    username: 'member@example.test',
+    accountIdentityUserId: '194516',
+    effectiveLoginMethod: 'github',
+    stage: 'login',
+    site: runtime.site,
+    unattended: true,
+    steps: [],
+    context: {},
+  };
+  const events = [];
+  runtime.scope.U = async () => {};
+  runtime.scope.Lu = async () => ({ resolved: true, detected: false });
+  runtime.scope.B = async () => null;
+  runtime.scope.M = async (control) => {
+    assert.equal(control, github);
+    events.push('github');
+    showPage('/console', dashboard);
+  };
+  const actions = {
+    async navigate(url, steps, stage) {
+      const pathname = new URL(url).pathname;
+      events.push(`${stage}:${pathname}`);
+      task.stage = stage;
+      task.steps = [...steps];
+      showPage(
+        pathname,
+        pathname === '/login' ? login : profile(stage === 'checkin' ? '241.53' : '242.53'),
+      );
+    },
+    async markStage(stage) {
+      assert.equal(stage, 'relogin-verify');
+    },
+    async confirmIdentity() {
+      assert.equal(runtime.context.location.pathname, profilePath);
+      const account = runtime.api.readPageIdentity();
+      assert.equal(account.userId, '194516');
+      assert.equal(account.username, 'github_194515');
+      task.identityConfirmed = true;
+      events.push(`confirmed:${task.stage}`);
+    },
+    async saveReloginBalanceBefore(balance) {
+      task.context.balanceBefore = balance;
+      events.push(`before:${balance.quota / quotaPerUnit}`);
+    },
+    async saveBalance(balance) {
+      events.push(`after:${balance.quota / quotaPerUnit}`);
+    },
+    async needsUser(message) {
+      assert.fail(message);
+    },
+  };
+  for (const stage of ['login', 'checkin', 'relogin']) {
+    assert.equal(task.stage, stage);
+    const pending = await runtime.api.runTask(task, actions);
+    assert.equal(pending, null, pending?.message);
+  }
+  assert.equal(task.stage, 'relogin-verify');
+  const outcome = await runtime.api.runTask(task, actions);
+  assert.equal(outcome?.ok, true, outcome?.message);
+  assert.equal(outcome.metrics.verdict, 'rewarded');
+  assert.equal(outcome.metrics.reward, quotaPerUnit);
+  assert.deepEqual(events, [
+    'checkin:/console/personal',
+    'confirmed:checkin',
+    'before:241.53',
+    'relogin:/login',
+    'github',
+    'relogin-verify:/console/personal',
+    'confirmed:relogin-verify',
+    'after:242.53',
+  ]);
+  assert.deepEqual(
+    runtime.requests.map(({ url }) => url),
+    ['https://site.test/api/user/logout'],
+  );
+});
 
 test('challenge performance: explicit success ends an empty appearance window but missing evidence retains it', async () => {
   const ready = appearanceFixture();
@@ -1493,7 +2358,13 @@ test('challenge performance: post-click success avoids empty iframe discovery wi
   assert.equal(challenge.now(), 500);
 });
 
-for (const scenario of ['fresh-result', 'no-result', 'old-result-with-late-challenge']) {
+for (const scenario of [
+  'fresh-result',
+  'no-result',
+  'old-result-with-late-challenge',
+  'next-control',
+  'next-control-with-challenge',
+]) {
   test(`workflow performance: ${scenario} preserves actual click and challenge guards`, async () => {
     const runtime = appearanceFixture();
     runtime.site.checkin = {
@@ -1518,7 +2389,7 @@ for (const scenario of ['fresh-result', 'no-result', 'old-result-with-late-chall
     });
     runtime.scope.Uu = () => result;
     runtime.scope.Nu = () =>
-      scenario === 'old-result-with-late-challenge' &&
+      ['old-result-with-late-challenge', 'next-control-with-challenge'].includes(scenario) &&
       clickedAt !== undefined &&
       runtime.now() - clickedAt >= 500 &&
       !handled
@@ -1528,13 +2399,16 @@ for (const scenario of ['fresh-result', 'no-result', 'old-result-with-late-chall
       handled += 1;
       return true;
     };
-    runtime.scope.Nf = async (site, log, callbacks) => {
+    runtime.scope.executeSiteCheckin = async (site, log, callbacks) => {
       const beforeGuard = runtime.now();
       assert.equal(await callbacks.beforeCheckinClick(), true);
       clickGuardDelay = runtime.now() - beforeGuard;
       clickedAt = runtime.now();
       if (scenario === 'fresh-result') result = { kind: 'success', words: ['签到成功'] };
-      assert.equal(await callbacks.afterCheckinClick({ checkinAction: true }), true);
+      const action = scenario.startsWith('next-control')
+        ? { checkinAction: false, pageReady: () => runtime.now() - clickedAt >= 500 }
+        : { checkinAction: true };
+      assert.equal(await callbacks.afterCheckinClick(action), true);
       afterClickDelay = runtime.now() - clickedAt;
       return { status: 'already', message: '已验证工作流完成' };
     };
@@ -1571,13 +2445,14 @@ for (const scenario of ['fresh-result', 'no-result', 'old-result-with-late-chall
     else if (scenario === 'no-result') assert.equal(afterClickDelay, 2500);
     else {
       assert.equal(afterClickDelay, 500);
-      assert.equal(handled, 1);
+      assert.equal(handled, scenario === 'next-control' ? 0 : 1);
     }
   });
 }
 
 for (const scenario of [
   'login-entry',
+  'stable-api-only',
   'visible-logout',
   'hidden-logout',
   'visible-success',
@@ -1586,10 +2461,21 @@ for (const scenario of [
   'logout-with-verification-code',
 ]) {
   test(`login completion performance: ${scenario} uses actual after-click evidence`, async () => {
-    const runtime = appearanceFixture({ pathname: '/login' });
+    const missingEvidence = ['login-entry', 'hidden-logout', 'hidden-success'].includes(scenario);
+    const loginIdentityReads = scenario === 'stable-api-only' ? 2 : 0;
+    const runtime = appearanceFixture({
+      pathname: '/login',
+      identitySource: missingEvidence ? { pagePath: '/profile' } : { endpoint: '/api/user/self' },
+    });
+    runtime.context.HTMLAnchorElement = class {};
     runtime.site.checkin = {
       method: 'workflow',
-      workflow: { route: ['/profile'], identityPath: '/profile', steps: [] },
+      workflow: {
+        route: ['/profile', '/checkins'],
+        identityPath: '/profile',
+        checkinPath: '/checkins',
+        steps: [],
+      },
     };
     const logout = element(
       'button',
@@ -1605,29 +2491,37 @@ for (const scenario of [
     if (scenario.includes('success')) runtime.site.successIndicator = '#logged-in';
     runtime.context.document.querySelectorAll = (selector) => {
       if (selector === '#logged-in') return [success];
-      if (selector === 'button, a, [role="button"]')
-        return scenario === 'login-entry'
-          ? [loginEntry]
-          : scenario.includes('logout')
-            ? [logout]
-            : [];
+      if (selector === 'button, [role="button"]' && scenario === 'login-entry') return [loginEntry];
+      if (selector === 'button, a, [role="button"]' && scenario.includes('logout')) return [logout];
       return [];
     };
     runtime.scope.U = async () => {};
     runtime.scope.Lu = async () => ({ resolved: true, detected: false });
     runtime.scope.pr = async () => {};
     runtime.scope.hr = async () => true;
-    runtime.scope.qi = async () => ({
-      source: 'api',
-      userId: '299',
-      username: '3306',
-      endpoint: '/api/user/self',
-    });
-    runtime.scope.Nf = async () => ({ status: 'already', message: '已核验当前账号' });
     let submitted = false;
+    let freshIdentityReads = 0;
+    let identityConfirmations = 0;
+    let checkins = 0;
+    runtime.scope.qi = async () => {
+      if (submitted) freshIdentityReads += 1;
+      return {
+        source: 'api',
+        userId: '299',
+        username: '3306',
+        endpoint: '/api/user/self',
+      };
+    };
+    runtime.scope.executeSiteCheckin = async () => {
+      assert.equal(identityConfirmations, 1);
+      assert.equal(runtime.context.location.pathname, '/checkins');
+      checkins += 1;
+      return { status: 'already', message: '已核验当前账号' };
+    };
     let checkingAfterClick = false;
     let handled = 0;
     let afterClickDelay;
+    const navigations = [];
     runtime.scope.On = () => !submitted;
     runtime.scope.An = () => !submitted;
     runtime.scope.ar = () => submitted;
@@ -1652,37 +2546,80 @@ for (const scenario of [
       checkingAfterClick = false;
       return true;
     };
-    const outcome = await runtime.api.runTask(
-      {
-        accountId: 'current-account',
-        username: '3306',
-        password: 'test-only',
-        accountIdentityUserId: '299',
-        siteAccountCount: 2,
-        siteAccountUserIds: { 300: 'another-account' },
-        effectiveLoginMethod: 'form',
-        stage: 'login',
-        site: runtime.site,
-        steps: [],
+    const task = {
+      accountId: 'current-account',
+      username: '3306',
+      password: 'test-only',
+      accountIdentityUserId: '299',
+      siteAccountCount: 2,
+      siteAccountUserIds: { 300: 'another-account' },
+      effectiveLoginMethod: 'form',
+      stage: 'login',
+      site: runtime.site,
+      steps: [],
+    };
+    const callbacks = {
+      async confirmIdentity() {
+        assert.ok(freshIdentityReads >= 2);
+        assert.equal(runtime.context.location.pathname, '/profile');
+        identityConfirmations += 1;
+        task.identityConfirmed = true;
       },
-      {
-        async confirmIdentity() {},
-        async saveIdentity() {},
-        async recordFormCredentialsSubmitted() {},
-        async markStage() {},
-        async needsUser(message) {
-          assert.fail(message);
-        },
-        async navigate() {
-          assert.fail('The after-click test should retain its controlled page');
-        },
+      async saveIdentity() {},
+      async recordFormCredentialsSubmitted() {
+        task.formCredentialsSubmitted = true;
       },
-    );
-    assert.equal(outcome?.ok, true, outcome?.message);
+      async markStage() {},
+      async needsUser(message) {
+        assert.fail(message);
+      },
+      async navigate(url, steps, stage) {
+        navigations.push({ url, stage });
+        task.steps = [...steps];
+        task.stage = stage;
+      },
+      async saveWorkflowRouteIndex(index) {
+        task.workflowRouteIndex = index;
+      },
+    };
+    const pending = await runtime.api.runTask(task, callbacks);
     if (['visible-logout', 'visible-success', 'logout-with-challenge'].includes(scenario))
       assert.equal(afterClickDelay, 0);
     else assert.equal(afterClickDelay, 2500);
     assert.equal(handled, scenario === 'logout-with-challenge' ? 1 : 0);
+    assert.equal(identityConfirmations, 0);
+    assert.equal(checkins, 0);
+    assert.equal(freshIdentityReads, loginIdentityReads);
+    if (missingEvidence) {
+      assert.equal(pending.ok, false);
+      assert.match(pending.message, /登录结果未确认/);
+      assert.deepEqual(navigations, []);
+      return;
+    }
+    assert.equal(pending, null);
+    assert.deepEqual(navigations, [{ url: 'https://site.test/profile', stage: 'checkin' }]);
+    runtime.context.location.pathname = '/profile';
+    runtime.context.location.href = 'https://site.test/profile';
+    runtime.context.document = page({ cards: [profileCard('299', '3306')] });
+    const identified = await runtime.api.runTask(task, callbacks);
+    assert.equal(identified, null);
+    assert.equal(identityConfirmations, 1);
+    assert.equal(checkins, 0);
+    assert.equal(freshIdentityReads, loginIdentityReads + 2);
+    assert.deepEqual(navigations, [
+      { url: 'https://site.test/profile', stage: 'checkin' },
+      { url: 'https://site.test/checkins', stage: 'checkin' },
+    ]);
+    runtime.context.location.pathname = '/checkins';
+    runtime.context.location.href = 'https://site.test/checkins';
+    runtime.context.document = page({ text: '签到' });
+    const outcome = await runtime.api.runTask(task, callbacks);
+    assert.equal(outcome?.ok, true, outcome?.message);
+    assert.equal(navigations.length, 2);
+    assert.equal(identityConfirmations, 1);
+    assert.equal(checkins, 1);
+    assert.equal(freshIdentityReads, loginIdentityReads + 2);
+    assert.match(outcome.steps.join('\n'), /已确认当前登录账号.*299/);
   });
 }
 
@@ -1864,6 +2801,140 @@ test('Orevx login: validated defaults preserve site configuration and never matc
   assert.equal(runtime.requests.length, 0);
 });
 
+function orevxLearnedWorkflow(stage, pathname, options) {
+  const runtime = orevxFixture(options);
+  const site = {
+    ...runtime.site,
+    loginUrl: 'https://orevx.ai/login',
+    checkin: {
+      method: 'workflow',
+      workflow: {
+        route: ['/user', '/user/checkins'],
+        identityPath: '/user',
+        checkinPath: '/user/checkins',
+        steps: [{ type: 'click', selector: '#checkin' }],
+      },
+    },
+  };
+  site.identitySource = runtime.scope.Mr(site);
+  assert.equal(site.identitySource.pagePath, '/user');
+  const task = {
+    accountId: 'orevx-account',
+    username: 'googkang',
+    accountIdentityUserId: '299',
+    siteAccountCount: 1,
+    effectiveLoginMethod: 'oauth',
+    stage,
+    site,
+    steps: [],
+  };
+  const openPage = (path) => {
+    runtime.context.location.pathname = path;
+    runtime.context.location.href = 'https://orevx.ai' + path;
+  };
+  openPage(pathname);
+  const events = [];
+  const callbacks = {
+    async navigate(url, steps, stage) {
+      events.push(url);
+      task.steps = [...steps];
+      task.stage = stage;
+    },
+    async confirmIdentity() {
+      assert.equal(runtime.context.location.pathname, '/user');
+      task.identityConfirmed = true;
+      events.push('confirmed');
+    },
+    async saveWorkflowRouteIndex(index) {
+      task.workflowRouteIndex = index;
+    },
+    async needsUser(message) {
+      events.push(message);
+    },
+    async readProfileScreenshot() {
+      assert.equal(runtime.context.location.pathname, '/user');
+      events.push('screenshot');
+      return { ok: true, identity: { source: 'visible', evidence: 'screenshot', userId: '299' } };
+    },
+    async markStage() {},
+  };
+  runtime.scope.executeSiteCheckin = async () => {
+    assert.equal(runtime.context.location.pathname, '/user/checkins');
+    assert.equal(task.identityConfirmed, true);
+    events.push('checkin');
+    return { status: 'already', message: '今日已签到' };
+  };
+  return { runtime, task, events, openPage, run: () => runtime.api.runTask(task, callbacks) };
+}
+
+for (const stage of ['login', 'verify-oauth', 'checkin']) {
+  test(`Orevx login: ${stage} without auth-token uses the learned user page before check-in`, async () => {
+    const { runtime, task, events, openPage, run } = orevxLearnedWorkflow(stage, '/login');
+    runtime.context.localStorage.removeItem('auth-token');
+    assert.equal(await run(), null);
+    assert.match(task.steps.join('\n'), /登录状态核验\[session_token_missing\]/);
+    assert.deepEqual(events, ['https://orevx.ai/user']);
+    openPage('/user');
+    runtime.context.document = page({ cards: [profileCard('299', 'googkang')] });
+    assert.equal(await run(), null);
+    assert.deepEqual(events, [
+      'https://orevx.ai/user',
+      'confirmed',
+      'https://orevx.ai/user/checkins',
+    ]);
+    openPage('/user/checkins');
+    runtime.context.document = page({ text: '签到' });
+    const result = await run();
+    assert.equal(result?.ok, true, result?.message);
+    assert.equal(events.at(-1), 'checkin');
+    assert.equal(runtime.requests.length, 0);
+  });
+}
+
+test('Orevx login: missing token on the saved page uses two matching screenshot readings in place', async () => {
+  const { runtime, events, run } = orevxLearnedWorkflow('login', '/user');
+  runtime.context.localStorage.removeItem('auth-token');
+  assert.equal(await run(), null);
+  assert.deepEqual(events, [
+    'screenshot',
+    'screenshot',
+    'confirmed',
+    'https://orevx.ai/user/checkins',
+  ]);
+});
+
+test('Orevx login: a custom endpoint or token key uses the same learned profile when the token is missing', async () => {
+  for (const settings of [
+    { endpoint: 'https://server.orevx.ai/custom/current-user' },
+    { tokenKey: 'custom-session-key' },
+  ]) {
+    const { runtime, task, events, run } = orevxLearnedWorkflow('login', '/login');
+    runtime.context.localStorage.removeItem('auth-token');
+    Object.assign(task.site.identitySource, settings);
+    await run();
+    assert.deepEqual(events, ['https://orevx.ai/user']);
+    assert.match(task.steps.join('\n'), /没有可用的会话 Token/);
+    assert.equal(task.identityConfirmed, undefined);
+  }
+});
+
+test('Orevx login: a redirect back to the tokenless landing page stops without another visit', async () => {
+  const { runtime, events, run } = orevxLearnedWorkflow('login', '/login');
+  runtime.context.localStorage.removeItem('auth-token');
+  await run();
+  await run();
+  assert.equal(events.length, 2);
+  assert.equal(events[0], 'https://orevx.ai/user');
+  assert.match(events[1], /登录状态尚未确认/);
+});
+
+test('Orevx login: an explicit rejection cannot use a saved page or its screenshot', async () => {
+  const { events, run } = orevxLearnedWorkflow('login', '/login', { status: 401 });
+  await run();
+  assert.equal(events.length, 1);
+  assert.match(events[0], /401|拒绝/);
+});
+
 test('Orevx login: account token changes are read again rather than reusing the previous session', async () => {
   const runtime = orevxFixture();
   await runtime.api.readIdentity(runtime.site);
@@ -1973,7 +3044,7 @@ for (const [boundId, expectedCheckins] of [
     let checkins = 0;
     const handoffs = [];
     const saved = [];
-    runtime.scope.Nf = async () => {
+    runtime.scope.executeSiteCheckin = async () => {
       checkins += 1;
       return { status: 'already', message: '已核验账号并确认今日已签到' };
     };
@@ -2016,7 +3087,7 @@ for (const [boundId, expectedCheckins] of [
 }
 
 for (const initialStage of ['login', 'verify']) {
-  test(`login success: a learned workflow in ${initialStage} obtains profile evidence through a read-only handoff before confirming login`, async () => {
+  test(`login success: a learned workflow in ${initialStage} waits for login before opening the saved profile`, async () => {
     const runtime = appearanceFixture({ pathname: '/dashboard' });
     runtime.site = {
       ...runtime.site,
@@ -2035,21 +3106,30 @@ for (const initialStage of ['login', 'verify']) {
     let checkins = 0;
     const navigations = [];
     const saved = [];
-    runtime.scope.Nf = async () => {
+    const requests = [];
+    runtime.scope.executeSiteCheckin = async () => {
       checkins += 1;
       return { status: 'already', message: '已核验资料页账号' };
     };
     const callbacks = {
-      async confirmIdentity() {},
+      async confirmIdentity() {
+        assert.equal(runtime.context.location.pathname, '/profile');
+        task.identityConfirmed = true;
+      },
       async saveIdentity(identity) {
         saved.push(plain(identity));
       },
       async markStage() {},
       async needsUser(message) {
-        assert.fail(message);
+        requests.push(message);
       },
       async navigate(url, steps, stage) {
         navigations.push({ url, stage, steps: [...steps] });
+        task.steps = [...steps];
+        task.stage = stage;
+      },
+      async saveWorkflowRouteIndex(index) {
+        task.workflowRouteIndex = index;
       },
     };
     const task = {
@@ -2065,26 +3145,55 @@ for (const initialStage of ['login', 'verify']) {
       steps: [],
     };
     const pending = await runtime.api.runTask(task, callbacks);
-    assert.equal(pending, null);
+    if (initialStage === 'login') {
+      assert.equal(pending, null);
+      assert.equal(requests.length, 1);
+      assert.match(requests[0], /当前登录状态尚未确认/);
+    } else {
+      assert.equal(pending.ok, false);
+      assert.match(pending.message, /未找到明确的登录成功证据/);
+    }
+    assert.equal(navigations.length, 0);
+    assert.equal(task.identityConfirmed, undefined);
     assert.equal(checkins, 0);
     assert.equal(saved.length, 0);
+    runtime.context.document = page({
+      nodes: { 'button, a, [role="button"]': [element('button', {}, '退出登录')] },
+    });
+    const confirmed = await runtime.api.runTask(task, callbacks);
+    assert.equal(confirmed, null);
+    assert.equal(task.identityConfirmed, undefined);
+    assert.equal(checkins, 0);
     assert.equal(navigations.length, 1);
     assert.equal(navigations[0].url, 'https://site.test/profile');
-    assert.equal(navigations[0].stage, initialStage);
-    assert.equal(
-      navigations[0].steps.some((step) => /登录结果已确认|OAuth 授权完成/.test(step)),
-      false,
+    assert.equal(navigations[0].stage, 'checkin');
+    assert.match(navigations[0].steps.join('\n'), /登录状态核验\[logout_control\]/);
+    assert.deepEqual(
+      navigations[0].steps.filter((step) => step.includes('/profile')),
+      ['进入个人信息页: /profile'],
     );
     runtime.context.location.pathname = '/profile';
     runtime.context.location.href = 'https://site.test/profile';
     runtime.context.document = page({ cards: [profileCard('299', '3306')] });
-    const outcome = await runtime.api.runTask(
-      { ...task, stage: navigations[0].stage, steps: navigations[0].steps },
-      callbacks,
+    const identified = await runtime.api.runTask(task, callbacks);
+    assert.equal(identified, null);
+    assert.equal(task.identityConfirmed, true);
+    assert.equal(checkins, 0);
+    assert.equal(navigations.length, 2);
+    assert.equal(navigations[1].url, 'https://site.test/checkins');
+    assert.equal(navigations[1].stage, 'checkin');
+    assert.match(navigations[1].steps.join('\n'), /个人资料身份已核验/);
+    assert.deepEqual(
+      navigations[1].steps.filter((step) => step.includes('/checkins')),
+      ['进入签到页: /checkins'],
     );
+    runtime.context.location.pathname = '/checkins';
+    runtime.context.location.href = 'https://site.test/checkins';
+    runtime.context.document = page({ text: '签到' });
+    const outcome = await runtime.api.runTask(task, callbacks);
     assert.equal(outcome?.ok, true, outcome?.message);
     assert.equal(checkins, 1);
-    assert.equal(navigations.length, 1);
+    assert.equal(navigations.length, 2);
   });
 }
 
@@ -2105,7 +3214,7 @@ test('login success: an unanswered OAuth opener never navigates away merely beca
   runtime.scope.Lu = async () => ({ resolved: true, detected: false });
   let navigations = 0;
   let checkins = 0;
-  runtime.scope.Nf = async () => {
+  runtime.scope.executeSiteCheckin = async () => {
     checkins += 1;
     return { status: 'already', message: 'must not be reached' };
   };
@@ -2134,4 +3243,25 @@ test('login success: an unanswered OAuth opener never navigates away merely beca
   assert.equal(outcome?.ok, false);
   assert.equal(navigations, 0);
   assert.equal(checkins, 0);
+});
+
+test('diagnostics: login request detection recognizes legacy and Sub2API auth login paths', () => {
+  for (const path of [
+    '/api/user/login',
+    '/api/v1/auth/login',
+    '/api/v1/auth/login/2fa',
+    '/auth/login',
+  ]) {
+    const runtime = fixture({ resources: [`https://site.test${path}`] });
+    assert.equal(runtime.scope.Wn(), true, path);
+  }
+  for (const path of [
+    '/api/products',
+    '/api/v1/auth/logout',
+    '/api/v1/auth/login-history',
+    '/api/v1/user/self',
+  ]) {
+    const runtime = fixture({ resources: [`https://site.test${path}`] });
+    assert.equal(runtime.scope.Wn(), false, path);
+  }
 });

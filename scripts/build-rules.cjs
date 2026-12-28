@@ -6,11 +6,31 @@ const path = require('node:path');
 const source = path.resolve(__dirname, '../src/shared/checkin-rules.rs');
 const directory = path.resolve(__dirname, '../output/rust');
 const entry = path.join(directory, 'checkin-rules.js');
+const workspace = path.resolve(__dirname, '..');
+
+function rustSourceFiles(filename, visited = new Set()) {
+  if (visited.has(filename)) return visited;
+  visited.add(filename);
+  const content = fs.readFileSync(filename, 'utf8');
+  for (const match of content.matchAll(/#\[path\s*=\s*"([^"]+)"\]\s*mod\s+\w+\s*;/g)) {
+    rustSourceFiles(path.resolve(path.dirname(filename), match[1]), visited);
+  }
+  return visited;
+}
+
+function rulesSourceDigest() {
+  const digest = createHash('sha256');
+  for (const filename of [...rustSourceFiles(source)].sort()) {
+    digest.update(path.relative(workspace, filename).replaceAll('\\', '/'));
+    digest.update('\0');
+    digest.update(fs.readFileSync(filename, 'utf8').replaceAll('\r\n', '\n'));
+    digest.update('\0');
+  }
+  return digest.digest('hex');
+}
 
 function buildRules(force = false) {
-  const digest = createHash('sha256')
-    .update(fs.readFileSync(source, 'utf8').replaceAll('\r\n', '\n'))
-    .digest('hex');
+  const digest = rulesSourceDigest();
   const header = `export const sourceDigest = '${digest}';`;
   if (!force && fs.existsSync(entry) && fs.readFileSync(entry, 'utf8').startsWith(header)) return;
   fs.mkdirSync(directory, { recursive: true });
@@ -41,3 +61,4 @@ export function checkinRules() {
 
 if (require.main === module) buildRules(true);
 module.exports = buildRules;
+module.exports.rulesSourceDigest = rulesSourceDigest;

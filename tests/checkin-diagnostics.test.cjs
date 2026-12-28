@@ -84,6 +84,90 @@ test('diagnostics: a genuine terminal missing-control failure remains a selector
   assert.match(result.title, /控件/);
 });
 
+test('diagnostics: unfinished terms identify the blocked login step instead of a selector problem', async () => {
+  const scope = await classifier();
+  for (const title of ['条款更新通知', '條款更新通知']) {
+    const failure = `${title}尚未完成：点击「同意並繼續」后条款弹窗仍未消失，已停止当前账号登录`;
+    const result = scope.ua(failure, ['找不到控件: text=密码登录']);
+    assert.equal(result.code, scope.Z.TERMS_PENDING);
+    assert.equal(result.message, failure);
+    assert.match(result.title, /条款更新通知/);
+    assert.match(result.detail, /尚未进入登录表单/);
+    assert.match(result.detail, /失败.*继续处理下一个账号/);
+    assert.match(result.nextActions.join(''), /阅读.*本人意愿.*重新执行/);
+    assert.doesNotMatch(result.nextActions.join(''), /学习|重录|选择器|等待|点.*继续/);
+  }
+});
+
+test('diagnostics: an explicit obscured login entry takes precedence over generic missing-control advice', async () => {
+  const scope = await classifier();
+  const failure =
+    '登录入口被弹窗遮挡：账密表单入口仍被 div.grid.grid-cols-1 遮挡，已停止当前账号登录；找不到登录表单';
+  for (const message of [failure, '本轮执行失败']) {
+    const result = scope.ua(message, ['找不到控件: #old-login', failure]);
+    assert.equal(result.code, scope.Z.LOGIN_OBSCURED);
+    assert.match(result.title, /登录入口.*弹窗/);
+    assert.match(result.detail, /失败.*继续处理下一个账号/);
+    assert.match(result.nextActions.join(''), /遮挡弹窗.*处理该弹窗.*重新执行/);
+    assert.doesNotMatch(result.nextActions.join(''), /学习|重录|选择器|等待/);
+  }
+});
+
+const oldLoginBlockageLogs = [
+  '找不到控件: text=密码登录',
+  '当前遮挡层没有可安全点击的公告关闭按钮，未对归属不明的浮层按 Esc',
+  '账密表单入口仍被 div.grid.grid-cols-1 遮挡，改用 DOM 点击',
+];
+
+test('diagnostics: an old unrecognized login form points to the last unresolved entry blockage', async () => {
+  const scope = await classifier();
+  const result = scope.ua('未能识别登录表单', oldLoginBlockageLogs);
+  assert.equal(result.code, scope.Z.LOGIN_OBSCURED);
+  assert.match(result.title, /登录入口.*弹窗/);
+  assert.doesNotMatch(result.nextActions.join(''), /学习|重录/);
+});
+
+test('diagnostics: resolved old login blockage does not mask a later unrecognized form', async () => {
+  const scope = await classifier();
+  for (const resolved of [
+    '遮挡已清除，继续点击',
+    '已确认对应公告消失或目标遮挡解除：关闭',
+    '公告关闭点击回执未确认，但已确认对应弹窗消失或目标遮挡解除：关闭',
+    '已确认必需条款弹窗消失，继续登录',
+    '账密表单已可见，无需前置点击',
+    '已定位账号和密码字段',
+    '登录结果已确认(/dashboard)',
+  ]) {
+    const result = scope.ua('未能识别登录表单', [...oldLoginBlockageLogs, resolved]);
+    assert.equal(result.code, scope.Z.SELECTOR_MISMATCH, resolved);
+  }
+});
+
+test('diagnostics: a new login blockage after a resolved one remains actionable', async () => {
+  const scope = await classifier();
+  for (const resolved of ['遮挡已清除，继续点击', '已确认必需条款弹窗消失，继续登录']) {
+    const result = scope.ua('未能识别登录表单', [
+      ...oldLoginBlockageLogs,
+      resolved,
+      '登录入口仍被 div.modal 遮挡，改用 DOM 点击',
+    ]);
+    assert.equal(result.code, scope.Z.LOGIN_OBSCURED, resolved);
+  }
+});
+
+test('diagnostics: a terminal missing control stays authoritative after old or explicit login blockage', async () => {
+  const scope = await classifier();
+  for (const logs of [
+    oldLoginBlockageLogs,
+    [...oldLoginBlockageLogs, '账密表单已可见，无需前置点击'],
+    [...oldLoginBlockageLogs, '已确认必需条款弹窗消失，继续登录'],
+    ['登录入口被弹窗遮挡：登录入口仍被 div.modal 遮挡，已停止当前账号登录'],
+  ]) {
+    const result = scope.ua('找不到控件: #checkin-submit', logs);
+    assert.equal(result.code, scope.Z.SELECTOR_MISMATCH);
+  }
+});
+
 test('diagnostics: conflicting identity evidence outranks stale route and selector failures', async () => {
   const scope = await classifier();
   const failure =
@@ -170,6 +254,47 @@ test('diagnostics: latest missing login evidence outranks an earlier login form 
   assert.equal(result.code, scope.Z.LOGIN_UNCONFIRMED);
 });
 
+const ambiguousCheckinTargetFailure =
+  '工作流页面控件快照命中 8 个签到候选，无法确定唯一目标，已停止';
+const ambiguousCheckinTargetLogs = [
+  '登录状态核验[login_form_visible]：页面仍显示登录表单，尚未完成登录',
+  '身份接口 /api/v1/auth/me（当前会话）：HTTP 401',
+  '登录状态核验[stable_api_identity]：连续两次返回一致的用户 ID 3693',
+  '已确认当前登录账号：用户 ID 3693 一致',
+  ambiguousCheckinTargetFailure,
+  '身份接口 /api/v1/auth/me（当前会话）：HTTP 401',
+  '退出前已核对当前账号',
+  '已清除本站浏览器登录信息',
+  '登录状态核验[login_form_visible]：页面仍显示登录表单，尚未完成登录',
+  '已确认本站显示登录入口',
+];
+
+test('diagnostics: an ambiguous check-in target is not reported as an unconfirmed login after logout', async () => {
+  const scope = await classifier();
+  const result = scope.ua(
+    `${ambiguousCheckinTargetFailure} · 已确认本站显示登录入口`,
+    ambiguousCheckinTargetLogs,
+  );
+  assert.equal(result.code, 'checkin-target-ambiguous');
+  assert.match(result.title, /签到控件/);
+  assert.match(result.detail, /未点击/);
+  assert.doesNotMatch(result.detail, /尚未成功读取当前账号|保留当前登录状态/);
+});
+
+test('diagnostics: content keeps ambiguous check-in targets final despite earlier identity reads', async () => {
+  const scope = await contentClassifier();
+  const code = scope.Jp(ambiguousCheckinTargetFailure, [
+    ...ambiguousCheckinTargetLogs,
+    '工作流已跳过今日已完成的前置奖励',
+  ]);
+  assert.equal(code, 'checkin-target-ambiguous');
+  assert.equal(scope.Xp(code, 0).retry, false);
+  assert.equal(
+    scope.Jp('登录状态已失效，请重新登录', [ambiguousCheckinTargetFailure]),
+    scope.Q.AUTH_EXPIRED,
+  );
+});
+
 test('diagnostics: rejected current-account reads preserve the login state and suggest refreshing the profile', async () => {
   const scope = await classifier();
   for (const message of [
@@ -247,6 +372,43 @@ test('diagnostics: content classifies rejected current-account reads as unconfir
       message,
     );
   }
+});
+
+test('diagnostics: a missing browser click response is not a network failure or a retry', async () => {
+  const view = await classifier();
+  const content = await contentClassifier();
+  for (const message of [
+    '工作流点击失败: 浏览器级鼠标点击失败：可信点击阶段「CDP Input.dispatchMouseEvent」超时（点击结果可能未知） · 已确认本站显示登录入口',
+    '浏览器未确认点击，未能确认本次签到结果，未重复点击',
+  ]) {
+    const result = view.ua(message, []);
+    assert.equal(result.title, '浏览器未确认点击');
+    const code = content.Jp(message, []);
+    assert.equal(code, result.code);
+    assert.equal(content.Xp(code, 0).retry, false);
+  }
+  assert.equal(view.ua('网络连接超时', []).code, view.Z.NETWORK_FAILURE);
+});
+
+test('diagnostics: content keeps a missing workflow receipt final after normal identity reuse', async () => {
+  const scope = await contentClassifier();
+  const identityReuseLog =
+    '当前学习步骤页不提供身份字段，沿用本轮身份页核验结果；发现账号变化或登录失效仍停止';
+  const code = scope.Jp('工作流步骤已执行完，未读到签到结果证据', [identityReuseLog]);
+  assert.equal(code, scope.Q.CHECKIN_UNVERIFIED);
+  assert.equal(scope.Xp(code, 0).retry, false);
+});
+
+test('diagnostics: content excludes normal identity reuse from expired-session evidence', async () => {
+  const scope = await contentClassifier();
+  const identityReuseLog =
+    '当前学习步骤页不提供身份字段，沿用本轮身份页核验结果；发现账号变化或登录失效仍停止';
+  const genericFailure = scope.Jp('本轮执行失败', [identityReuseLog]);
+  assert.notEqual(genericFailure, scope.Q.AUTH_EXPIRED);
+  assert.equal(scope.Xp(genericFailure, 0).retry, false);
+  const expiredSession = scope.Jp('登录状态已失效，请重新登录', [identityReuseLog]);
+  assert.equal(expiredSession, scope.Q.AUTH_EXPIRED);
+  assert.equal(scope.Xp(expiredSession, 0).retry, true);
 });
 
 test('diagnostics: content keeps explicit login rejection and expired-session failures after rejected identity reads', async () => {
@@ -390,6 +552,49 @@ test('records: balance comparisons follow shared reward rules', async () => {
   const rewarded = scope.jr({ quota: 100, usedQuota: 0 }, { quota: 110, usedQuota: 0 });
   assert.equal(rewarded.verdict, 'rewarded');
   assert.equal(rewarded.reward, 10);
+});
+
+test('records: daily and previous-day changes omit missing lifetime usage but keep true zero', async () => {
+  const [, records] = await runtimes;
+  const scope = Object.create(null);
+  records.appRuntime.register(scope);
+  const profile = { quota: 241.53, usedQuota: null, source: 'visible', at: 1 };
+  const api = { quota: 241.53, usedQuota: 3539.61, source: 'api', at: 3 };
+  const [latest, previous] = scope.Or({
+    daily: {
+      '2026-12-23': { first: profile, latest: profile },
+      '2026-12-24': { first: { ...profile, at: 2 }, latest: api },
+      '2026-12-25': {
+        first: { quota: 10, usedQuota: 0, at: 4 },
+        latest: { quota: 9, usedQuota: 1, at: 5 },
+      },
+    },
+  });
+  assert.equal(previous.withinDayDelta, 0);
+  assert.equal(previous.previousDayDelta, 0);
+  assert.equal(latest.withinDayDelta, 0);
+});
+
+test('records: history omits a change between incomparable pages', async () => {
+  const [, records] = await runtimes;
+  const scope = Object.create(null);
+  records.appRuntime.register(scope);
+  const profile = {
+    quota: 50,
+    usedQuota: null,
+    fromVisibleText: true,
+    visiblePath: '/profile',
+    at: 1,
+  };
+  const otherPage = { ...profile, quota: 500, visiblePath: '/points', at: 3 };
+  const [latest] = scope.Or({
+    daily: {
+      '2026-12-24': { first: profile, latest: profile },
+      '2026-12-25': { first: { ...profile, at: 2 }, latest: otherPage },
+    },
+  });
+  assert.equal(latest.withinDayDelta, undefined);
+  assert.equal(latest.previousDayDelta, undefined);
 });
 
 test('records: the failure filter and totals exclude older tasks needing attention', async () => {

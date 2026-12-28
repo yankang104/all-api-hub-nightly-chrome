@@ -12,16 +12,33 @@ const plain = (value) => JSON.parse(JSON.stringify(value));
 const backgroundBundle = esbuild.buildSync({
   stdin: {
     contents: `
-      import { handleEntryMutation } from './src/entries/background.js';
-      export { handleEntryMutation };
+      export { handleEntryMutation, startBackground } from './src/entries/background.js';
       export { accountService } from './src/modules/accounts/service.js';
       export { siteService, bgSitesState } from './src/modules/sites/service.js';
       export { proxyService } from './src/modules/proxies/service.js';
       export { recordService } from './src/modules/records/service.js';
       export { checkinService } from './src/modules/checkin/service.js';
-      export { bgCheckinState } from './src/modules/checkin/service.js';
+      export {
+        bgCheckinState,
+        navigateTaskTab,
+        launchCheckin,
+        finishCheckin,
+        expireStalledTasks,
+        runDirectCheckin,
+        parseDirectResponse,
+        getSiteResultWords,
+      } from './src/modules/checkin/service.js';
       export { learningService } from './src/modules/learning/service.js';
-      export { bgLearningState } from './src/modules/learning/service.js';
+      export {
+        bgLearningState,
+        checkinEvidence,
+        summarizeLearning,
+        mergeLearningEvents,
+        buildLearnedWorkflow,
+        buildLearnedLogin,
+        normalizeLearningEvent,
+        latestLearningLogin,
+      } from './src/modules/learning/service.js';
     `,
     resolveDir: workspace,
   },
@@ -31,16 +48,37 @@ const backgroundBundle = esbuild.buildSync({
   write: false,
 });
 
-function browserFixture(seed = {}, { checkinControlSeen = true, clock = Date } = {}) {
+test('records: displayed daily reward accepts multiline US dollars and excludes unconfirmed totals', () => {
+  const { services } = browserFixture();
+  const readReward = services.recordService.readRewardText;
+  assert.deepEqual(plain(readReward('今日已获得\nUS$6.50\n已连续签到7天\n今日已签到', 1)), {
+    reward: 6.5,
+    symbol: '$',
+  });
+  assert.equal(readReward('今日已获得\nUS$6.50\n未签到', 1), null);
+  assert.equal(readReward('昨日已获得\nUS$6.50\n今日已签到', 1), null);
+});
+
+function browserFixture(
+  seed = {},
+  { checkinControlSeen = true, clock = Date, autoStart = true } = {},
+) {
   const local = structuredClone(seed);
   const session = {};
   const tabs = new Set([1, 2]);
   const tabUrls = new Map();
   const messages = [];
   let onAlarm;
+  let onMessage;
+  let registeredListeners = 0;
   let nextTabId = 10;
   const proxy = { value: { mode: 'system' }, clears: 0, rejectControl: false };
-  const event = () => ({ addListener() {}, removeListener() {} });
+  const event = () => ({
+    addListener() {
+      registeredListeners++;
+    },
+    removeListener() {},
+  });
   function storageArea(data) {
     return {
       async get(keys) {
@@ -68,7 +106,12 @@ function browserFixture(seed = {}, { checkinControlSeen = true, clock = Date } =
       sendMessage: async () => ({ ok: true }),
       onInstalled: event(),
       onStartup: event(),
-      onMessage: event(),
+      onMessage: {
+        addListener(listener) {
+          registeredListeners++;
+          onMessage = listener;
+        },
+      },
       openOptionsPage: async () => {},
     },
     alarms: {
@@ -166,8 +209,16 @@ function browserFixture(seed = {}, { checkinControlSeen = true, clock = Date } =
     },
   });
   vm.runInContext(backgroundBundle.outputFiles[0].text, context, { timeout: 10000 });
+  if (autoStart) module.exports.startBackground();
   return {
     services: module.exports,
+    registeredListeners: () => registeredListeners,
+    sendManagementMessage(message) {
+      const sender = { id: chrome.runtime.id, url: chrome.runtime.getURL('options.html') };
+      return new Promise((resolve) => {
+        assert.equal(onMessage(message, sender, resolve), true);
+      });
+    },
     local,
     session,
     proxy,
@@ -178,6 +229,39 @@ function browserFixture(seed = {}, { checkinControlSeen = true, clock = Date } =
     chrome,
   };
 }
+
+test('service imports do not start the background, and explicit startup registers listeners once', () => {
+  const fixture = browserFixture({}, { autoStart: false });
+  assert.equal(typeof fixture.services.recordService.getBalances, 'function');
+  assert.equal(fixture.registeredListeners(), 0);
+  fixture.services.startBackground();
+  const firstStartupListenerCount = fixture.registeredListeners();
+  assert.ok(firstStartupListenerCount > 0);
+  fixture.services.startBackground();
+  assert.equal(fixture.registeredListeners(), firstStartupListenerCount);
+});
+
+test('startup: the first management message waits for the running recovery', async () => {
+  const fixture = browserFixture({}, { autoStart: false });
+  const recovery = Promise.withResolvers();
+  const read = fixture.chrome.storage.local.get;
+  fixture.chrome.storage.local.get = async (keys) => {
+    if (keys === 'launchMode') await recovery.promise;
+    return read(keys);
+  };
+  fixture.services.startBackground();
+  let responded = false;
+  const reply = fixture.sendManagementMessage({ type: 'GET_LIVE_TASKS' }).then((response) => {
+    responded = true;
+    return response;
+  });
+  await new Promise(setImmediate);
+  assert.equal(responded, false);
+  recovery.resolve();
+  const response = await reply;
+  assert.equal(response.ok, true, response.error);
+  assert.deepEqual(plain(response.feature.queue.pending), []);
+});
 
 test('check-in and learning do not restart a login page while Chrome is still loading it', async () => {
   const { chrome, services } = browserFixture();
@@ -191,7 +275,7 @@ test('check-in and learning do not restart a login page while Chrome is still lo
     pendingUrl: opened.at(-1),
     status: opened.length ? 'loading' : 'complete',
   });
-  await services.bgCheckinState.kh(1, loginUrl);
+  await services.navigateTaskTab(1, loginUrl);
   assert.deepEqual(opened, [loginUrl]);
 });
 
@@ -300,7 +384,7 @@ test('schedule: a background restart keeps the live task and its queue intact', 
   const fixture = scheduledBrowser(9, { accounts: scheduledAccounts('alice', 'bob') });
   await new Promise(setImmediate);
   const task = fixture.session['task:10'];
-  await fixture.services.bgCheckinState.pm();
+  await fixture.services.checkinService.recover();
   assert.equal(fixture.session['task:10'].runId, task.runId);
   assert.equal(fixture.local.status['alice:2026-12-14'], 'running');
   assert.deepEqual(fixture.session.checkinQueue.pendingAccountIds, ['bob']);
@@ -446,7 +530,7 @@ test('schedule: early startup and delayed alarms do not run on the wrong day', a
   assert.equal(fixture.session.checkinQueue?.active, undefined);
   fixture.advanceTo(15, 9);
   await fixture.alarm('checkin-schedule', new Date(2026, 11, 14, 8).getTime());
-  await fixture.services.bgCheckinState.pm();
+  await fixture.services.checkinService.recover();
   assert.equal(fixture.session.checkinQueue?.active, undefined);
 });
 
@@ -511,6 +595,15 @@ test('schedule: a late page result closes the original day and leaves the next p
     { tab: { id: 10 }, frameId: 0, id: 'test-extension', url: task.site.loginUrl },
   );
   assert.equal(response.ok, true);
+  assert.equal(response.task.stage, 'logout');
+  await fixture.services.checkinService.handleMessage(
+    {
+      type: 'LOGOUT_RESULT',
+      runId: task.runId,
+      result: { accountId: 'alice', ok: true, steps: response.task.steps, message: '已退出' },
+    },
+    { tab: { id: 10 }, frameId: 0, id: 'test-extension', url: task.site.loginUrl },
+  );
   assert.deepEqual(fixture.local.status, { 'alice:2026-12-14': 'done' });
   assert.equal(fixture.local.results.alice.at, new Date(2026, 11, 15, 0, 1).getTime());
   fixture.advanceTo(15, 23, 59);
@@ -528,7 +621,7 @@ test('schedule: cancellation and failure after midnight clear the original runni
       assert.deepEqual(fixture.local.status, {});
       assert.equal(fixture.local.results?.alice, undefined);
     } else {
-      await fixture.services.bgCheckinState.Mh({
+      await fixture.services.finishCheckin({
         tabId: 10,
         runId: fixture.session['task:10'].runId,
         failure: '页面已关闭',
@@ -552,7 +645,7 @@ test('schedule: a new day waits for the same account to finish its previous task
   await fixture.alarm('checkin-schedule');
   assert.equal(fixture.session['task:10'].runId, task.runId);
   assert.deepEqual(fixture.session.checkinQueue.pendingAccountIds, ['alice']);
-  await fixture.services.bgCheckinState.Mh({
+  await fixture.services.finishCheckin({
     tabId: 10,
     runId: task.runId,
     result: { accountId: 'alice', ok: true, message: '签到成功', steps: [] },
@@ -584,6 +677,47 @@ test('schedule: restarting across overlapping days resolves yesterday and restor
   });
   assert.equal(restarted.local.results.alice.scheduledCheckinInterrupted, true);
 });
+
+for (const openerClosed of [false, true]) {
+  test(`queue: GitHub keeps the task when the opener ${openerClosed ? 'closes' : 'finishes loading'} after transfer`, async () => {
+    const [alice, bob] = scheduledAccounts('alice', 'bob');
+    const fixture = scheduledBrowser(7, {
+      accounts: [
+        {
+          ...alice,
+          loginMethod: 'github',
+          githubUsername: 'alice-github',
+          githubPassword: 'example',
+        },
+        bob,
+      ],
+    });
+    const { checkinService } = fixture.services;
+    const updateTab = fixture.chrome.tabs.update;
+    fixture.chrome.tabs.update = async (tabId, changes) => {
+      const tab = await updateTab(tabId, changes);
+      if (tabId === 10) {
+        await checkinService.handleCreatedTab({
+          id: 2,
+          openerTabId: tabId,
+          url: 'https://github.com/login',
+        });
+        if (openerClosed) await fixture.chrome.tabs.remove(tabId);
+      }
+      return tab;
+    };
+    await checkinService.waitForRecovery();
+    await checkinService.startBatch(['alice', 'bob']);
+    await new Promise(setImmediate);
+    assert.equal(fixture.session['task:2'].accountId, 'alice');
+    await checkinService.recover();
+    const queue = await checkinService.getQueue();
+    assert.equal(queue.active.tabId, 2);
+    assert.equal(queue.active.accountId, 'alice');
+    assert.deepEqual(plain(queue.pendingAccountIds), ['bob']);
+    assert.equal(fixture.local.status['alice:2026-12-14'], 'running');
+  });
+}
 
 test('learning: a login redirect resumes learning before a previous check-in task', async () => {
   const site = {
@@ -657,11 +791,88 @@ async function siteSettingsFixture() {
   return scope;
 }
 
+test('sites: UI and background keep check-in presets only for the supported templates', async () => {
+  const scope = await siteSettingsFixture();
+  const { bgSitesState } = browserFixture().services;
+  const supportedTemplates = ['agentrouter', 'baibei', 'kid1412', 'linxi'];
+  for (const templates of [scope.dn, bgSitesState.ie]) {
+    assert.deepEqual(
+      Array.from(
+        templates.filter((template) => template.preset.checkin),
+        (template) => template.id,
+      ).sort(),
+      supportedTemplates,
+    );
+    for (const template of templates) {
+      if (supportedTemplates.includes(template.id)) continue;
+      assert.equal(Object.hasOwn(template.preset, 'checkin'), false, template.id);
+      assert.equal(Object.hasOwn(template.preset.adapter, 'checkinPath'), false, template.id);
+      assert.equal(Object.hasOwn(template.preset.adapter, 'checkin'), false, template.id);
+      assert.ok(template.preset.selectors, template.id);
+      assert.ok(template.preset.loginMethod, template.id);
+    }
+  }
+});
+
+for (const templateId of ['agentrouter', 'baibei', 'kid1412', 'linxi']) {
+  test(`sites: ${templateId} keeps its initial preset and replaces it completely after each save`, async () => {
+    const scope = await siteSettingsFixture();
+    const { services, local } = browserFixture();
+    const template = scope.dn.find((candidate) => candidate.id === templateId);
+    const loginUrl = `https://${template.fingerprints.hostnames[0]}/login`;
+    const builtin = scope.fn(`builtin-${templateId}`, template.label, loginUrl, template.preset);
+    services.bgSitesState.j.push(builtin);
+    const initial = services.siteService.getConfig(builtin.id, []);
+    assert.deepEqual(plain(initial.checkin), plain(template.preset.checkin));
+    assert.equal(initial.adapter.checkinPath, template.preset.adapter.checkinPath);
+    const initialView = scope.Ti(scope.xn(builtin));
+    assert.deepEqual(plain(initialView.checkin), plain(initial.checkin));
+    for (const checkin of [
+      { method: 'auto' },
+      { method: 'none', learnedLoginAsCheckin: true, learnedLoginAsCheckinSource: 'explicit' },
+      { method: 'relogin', logoutSelector: '#new-logout' },
+      {
+        method: 'workflow',
+        workflow: {
+          identityPath: '/profile',
+          route: ['/profile', '/new-reward'],
+          steps: [{ type: 'click', selector: '#new-reward' }],
+        },
+      },
+    ]) {
+      await services.siteService.update(builtin.id, {
+        checkin,
+        adapter: { ...template.preset.adapter, userId: 'saved-user' },
+      });
+      const saved = local.sites.find((candidate) => candidate.id === builtin.id);
+      const configured = services.siteService.getConfig(builtin.id, local.sites);
+      const listed = (await services.siteService.list()).find(
+        (candidate) => candidate.id === builtin.id,
+      );
+      const displayed = scope.Ti(scope.xn(builtin, saved));
+      const reloaded = browserFixture({ sites: plain(local.sites) });
+      reloaded.services.bgSitesState.j.push(builtin);
+      const reopened = (await reloaded.services.siteService.list()).find(
+        (candidate) => candidate.id === builtin.id,
+      );
+      for (const result of [saved, configured, listed, displayed, reopened]) {
+        assert.equal(result.checkinConfigured, true);
+        assert.deepEqual(plain(result.checkin), checkin, templateId);
+        assert.equal(Object.hasOwn(result.adapter, 'checkinPath'), false, templateId);
+        assert.equal(Object.hasOwn(result.adapter, 'checkin'), false, templateId);
+        assert.equal(result.adapter.userId, 'saved-user');
+        assert.equal(result.adapter.family, template.preset.adapter.family);
+        assert.equal(result.adapter.quotaPerUnit, template.preset.adapter.quotaPerUnit);
+      }
+    }
+  });
+}
+
 for (const [host, defaultMethod] of [
-  ['anyrouter.top', 'none'],
-  ['api.futureppo.top', 'button'],
+  ['anyrouter.top', 'auto'],
+  ['api.futureppo.top', 'auto'],
 ]) {
-  test(`sites: ${host} retains selected check-in types and logout settings after reload`, async () => {
+  test(`sites: ${host} retains one selected check-in type without old settings after reload`, async () => {
     const scope = await siteSettingsFixture();
     const { services, local } = browserFixture();
     const loginUrl = `https://${host}/login`;
@@ -670,21 +881,40 @@ for (const [host, defaultMethod] of [
     let [site] = await services.siteService.list();
     assert.equal(site.checkin.method, defaultMethod);
     for (const selected of ['relogin', 'none', 'button']) {
-      const checkin = plain({
-        ...site.checkin,
-        ...scope.createSiteCheckinTypePatch(site, selected),
-        ...(selected === 'relogin' ? { logoutSelector: '#custom-logout' } : {}),
-      });
+      const patch = plain(scope.createSiteCheckinTypePatch(site, selected));
+      assert.deepEqual(
+        patch,
+        selected === 'relogin'
+          ? { method: 'relogin' }
+          : selected === 'none'
+            ? {
+                method: 'none',
+                learnedLoginAsCheckin: true,
+                learnedLoginAsCheckinSource: 'explicit',
+              }
+            : { method: 'auto' },
+        `${host} ${selected}`,
+      );
+      const checkin =
+        selected === 'relogin' ? { ...patch, logoutSelector: '#custom-logout' } : patch;
       await services.siteService.update(site.id, { checkin });
       [site] = await services.siteService.list();
       assert.deepEqual(plain(site.checkin), checkin);
       assert.deepEqual(plain(local.sites[0].checkin), checkin);
       assert.deepEqual(plain(scope.Ti(site).checkin), checkin);
-      assert.equal(site.checkin.logoutSelector, '#custom-logout');
+      assert.equal(
+        site.checkin.logoutSelector,
+        selected === 'relogin' ? '#custom-logout' : undefined,
+      );
+      assert.equal(
+        Object.hasOwn(site.checkin, 'workflowReplayDisabled'),
+        false,
+        `${host} ${selected}`,
+      );
     }
   });
 
-  test(`sites: ${host} migrates only old defaults for manual and built-in sites`, async () => {
+  test(`sites: ${host} keeps saved check-in settings without adding former defaults`, async () => {
     const scope = await siteSettingsFixture();
     const { siteService, bgSitesState } = browserFixture().services;
     const loginUrl = `https://${host}/login`;
@@ -692,25 +922,26 @@ for (const [host, defaultMethod] of [
     const builtin = scope.fn(`builtin-${template.id}`, template.label, loginUrl, template.preset);
     bgSitesState.j.push(builtin);
     for (const id of ['manual', builtin.id]) {
-      for (const [checkin, expected] of [
-        [{ method: 'auto', workflowReplayDisabled: true }, 'auto'],
-        [{ method: 'auto', logoutSelector: '#sign-out' }, 'auto'],
-        [{ method: 'auto', url: '/custom-rewards' }, 'auto'],
-        [{ method: 'none', learnedLoginAsCheckin: true }, 'none'],
-        [{ method: 'auto' }, defaultMethod],
-        [{ method: 'none' }, defaultMethod],
-        [{ method: 'auto', url: '/console/personal' }, defaultMethod],
-        [{ method: 'auto', url: '/console/personal', apiUrl: '/api/user/checkin' }, defaultMethod],
+      for (const checkin of [
+        { method: 'auto', workflowReplayDisabled: true },
+        { method: 'auto', logoutSelector: '#sign-out' },
+        { method: 'auto', url: '/custom-rewards' },
+        { method: 'none', learnedLoginAsCheckin: true },
+        { method: 'auto' },
+        { method: 'none' },
+        { method: 'auto', url: '/console/personal' },
+        { method: 'auto', url: '/console/personal', apiUrl: '/api/user/checkin' },
       ]) {
         const saved = { id, loginUrl, checkin };
+        const { workflowReplayDisabled, ...expectedCheckin } = checkin;
         const configured = siteService.getConfig(id, [saved]);
         const displayed = scope.Ti(id === builtin.id ? scope.xn(builtin, saved) : saved);
         for (const result of [configured, displayed]) {
-          assert.equal(result.checkin.method, expected, `${id} ${JSON.stringify(checkin)}`);
-          if (expected === 'auto') {
-            for (const [key, value] of Object.entries(checkin))
-              assert.equal(result.checkin[key], value);
-          }
+          assert.deepEqual(
+            plain(result.checkin),
+            expectedCheckin,
+            `${id} ${JSON.stringify(checkin)}`,
+          );
         }
       }
     }
@@ -737,6 +968,98 @@ for (const host of ['agentrouter.org', 'ps.air-outer.com']) {
     assert.equal(scope._n(editedUrl), editedUrl);
   });
 }
+
+test('sites: loading removes obsolete check-in workflows and replay flags while keeping current flows', async () => {
+  const oldWorkflow = {
+    route: ['/old-checkin'],
+    identityPath: '/old-checkin',
+    steps: [{ type: 'click', selector: '#old-claim' }],
+  };
+  const identityRoute = { steps: [], route: ['/profile'], identityPath: '/profile' };
+  const makeSite = (id, checkin) => ({
+    id,
+    name: id,
+    loginUrl: `https://${id}.test/login`,
+    selectors: {},
+    checkin,
+  });
+  const fixture = browserFixture({
+    sites: [
+      makeSite('auto-site', {
+        method: 'auto',
+        url: '/old',
+        buttonSelector: '#old',
+        claimText: 'old',
+        workflow: oldWorkflow,
+        workflowReplayDisabled: true,
+      }),
+      makeSite('none-site', {
+        method: 'none',
+        learnedLoginAsCheckin: true,
+        learnedLoginAsCheckinSource: 'legacy',
+        workflow: oldWorkflow,
+        workflowReplayDisabled: true,
+      }),
+      makeSite('relogin-site', {
+        method: 'relogin',
+        logoutApiUrl: '/api/logout',
+        logoutSelector: '#logout',
+        workflow: oldWorkflow,
+        workflowReplayDisabled: true,
+      }),
+      makeSite('workflow-site', { method: 'workflow', workflow: oldWorkflow }),
+      makeSite('identity-site', {
+        method: 'none',
+        learnedLoginAsCheckin: true,
+        learnedLoginAsCheckinSource: 'explicit',
+        workflow: identityRoute,
+      }),
+      makeSite('disabled-identity-site', {
+        method: 'none',
+        learnedLoginAsCheckin: true,
+        learnedLoginAsCheckinSource: 'legacy',
+        workflow: identityRoute,
+        workflowReplayDisabled: true,
+      }),
+    ],
+  });
+  const loaded = await fixture.services.siteService.list();
+  const readLoaded = (id) => plain(loaded.find((site) => site.id === id));
+  const readStored = (id) => plain(fixture.local.sites.find((site) => site.id === id));
+  for (const read of [readLoaded, readStored]) {
+    assert.deepEqual(read('auto-site').checkin, {
+      method: 'auto',
+      url: '/old',
+      buttonSelector: '#old',
+      claimText: 'old',
+    });
+    assert.deepEqual(read('none-site').checkin, {
+      method: 'none',
+      learnedLoginAsCheckin: true,
+      learnedLoginAsCheckinSource: 'legacy',
+    });
+    assert.deepEqual(read('relogin-site').checkin, {
+      method: 'relogin',
+      logoutApiUrl: '/api/logout',
+      logoutSelector: '#logout',
+    });
+    assert.deepEqual(read('workflow-site').checkin, {
+      method: 'workflow',
+      workflow: oldWorkflow,
+    });
+    assert.deepEqual(read('identity-site').checkin, {
+      method: 'none',
+      learnedLoginAsCheckin: true,
+      learnedLoginAsCheckinSource: 'explicit',
+      workflow: identityRoute,
+    });
+    assert.deepEqual(read('disabled-identity-site').checkin, {
+      method: 'none',
+      learnedLoginAsCheckin: true,
+      learnedLoginAsCheckinSource: 'legacy',
+    });
+  }
+});
 
 test('sites: Agent Router never adds an identity endpoint and migrates only its legacy preset', () => {
   const fixture = browserFixture();
@@ -854,13 +1177,14 @@ test('learning: one workflow per site is updated by either account and isolated 
           at: 3,
         },
         { type: 'navigation', path: '/profile', at: 4 },
+        { type: 'login-state', status: 'authenticated', path: '/profile', at: 5 },
         {
           type: 'click',
           selector,
           label: '签到',
           path: '/profile',
           evidence: { kind: 'success', words: ['签到成功'] },
-          at: 5,
+          at: 6,
         },
       ],
       learnedIdentities: {
@@ -883,7 +1207,7 @@ test('learning: one workflow per site is updated by either account and isolated 
     return structuredClone(fixture.local.sites.find((item) => item.id === site.id).checkin);
   }
   async function taskFor(accountId) {
-    const started = await fixture.services.bgCheckinState.Ah(accountId, async () => {});
+    const started = await fixture.services.launchCheckin(accountId, async () => {});
     assert.equal(started.ok, true, started.error);
     const task = plain(await fixture.services.bgCheckinState.V.get(started.tabId));
     await fixture.services.bgCheckinState.V.remove(started.tabId);
@@ -941,6 +1265,248 @@ test('learning: one workflow per site is updated by either account and isolated 
   const independentTask = await taskFor(independentAccount.id);
   assert.equal(independentTask.effectiveCheckinMethod, 'auto');
   assert.equal(independentTask.site.checkin.workflow, undefined);
+});
+
+test('learning: a saved check-in workflow replaces every old check-in field and the previous workflow', async () => {
+  const oldWorkflow = {
+    route: ['/old-checkin'],
+    identityPath: '/old-checkin',
+    steps: [
+      { type: 'navigate', url: '/old-checkin' },
+      { type: 'click', selector: '#old-claim' },
+    ],
+  };
+  const site = {
+    id: 'replace-checkin-site',
+    name: 'Replace Checkin Site',
+    loginUrl: 'https://replace-checkin.test/login',
+    loginMethod: 'form',
+    selectors: { username: '#username', password: '#password', submit: '#login' },
+    oauthButtonSelector: '#learned-oauth',
+    closeModalSelectors: ['#old-modal'],
+    identitySource: { pagePath: '/profile', pageFields: { userId: '#profile-id' } },
+    adapter: {
+      checkinPath: '/profile',
+      checkin: { pathPatterns: ['/profile*'], titleWords: ['每日签到'] },
+    },
+    checkin: {
+      method: 'workflow',
+      workflow: oldWorkflow,
+      workflowReplayDisabled: true,
+      url: '/old-checkin',
+      buttonSelector: '#old-claim',
+      alreadySelector: '#old-already',
+      successSelector: '#old-success',
+      successText: ['旧签到成功'],
+      alreadyText: ['旧今日已签到'],
+      entry: {
+        readySelector: '#old-entry-ready',
+        steps: [{ type: 'click', selector: '#old-entry' }],
+      },
+      apiUrl: '/api/old/checkin',
+      logoutApiUrl: '/api/old/logout',
+      logoutSelector: '#old-logout',
+      learnedLoginAsCheckin: true,
+      learnedLoginAsCheckinSource: 'legacy',
+    },
+  };
+  const fixture = browserFixture({
+    sites: [site],
+    accounts: [
+      {
+        id: 'alice',
+        siteId: site.id,
+        username: 'alice',
+        password: 'alice-password',
+        loginMethod: 'form',
+        identity: { userId: '501', source: 'visible' },
+      },
+    ],
+  });
+  const siteBefore = plain(fixture.local.sites[0]);
+  async function learn(events) {
+    fixture.tabUrls.set(1, `https://replace-checkin.test${events.at(-1).path}`);
+    fixture.session['learn:1'] = {
+      runId: 'replace-checkin-learning',
+      accountId: 'alice',
+      siteId: site.id,
+      tabId: 1,
+      kind: 'checkin',
+      createdAt: Date.now(),
+      events,
+    };
+    const result = await fixture.services.learningService.toggle('alice', 'checkin');
+    assert.equal(result.ok, true, result.error);
+    assert.equal(result.feature.learning.savedKinds.includes('checkin'), true);
+    assert.equal(fixture.session['learn:1'], undefined);
+    return plain(fixture.local.sites.find((item) => item.id === site.id).checkin);
+  }
+  async function taskFor(accountId) {
+    const started = await fixture.services.launchCheckin(accountId, async () => {});
+    assert.equal(started.ok, true, started.error);
+    const task = plain(await fixture.services.bgCheckinState.V.get(started.tabId));
+    await fixture.services.bgCheckinState.V.remove(started.tabId);
+    return task;
+  }
+  function assertOtherSiteConfigPreserved() {
+    const currentSite = plain(fixture.local.sites.find((item) => item.id === site.id));
+    const { checkinPath, checkin, ...remainingAdapter } = siteBefore.adapter;
+    const expectedSite = {
+      ...siteBefore,
+      adapter: remainingAdapter,
+      checkinConfigured: true,
+      checkin: currentSite.checkin,
+    };
+    assert.deepEqual(currentSite, expectedSite);
+    assert.equal(fixture.local.accounts[0].identity.userId, '501');
+  }
+  const firstCheckin = await learn([
+    { type: 'navigation', path: '/profile', at: 1 },
+    { type: 'login-state', status: 'authenticated', path: '/profile', at: 2 },
+    {
+      type: 'click',
+      selector: '#new-claim',
+      label: '签到',
+      path: '/profile',
+      evidence: { kind: 'success', words: ['签到成功'] },
+      at: 3,
+    },
+  ]);
+  assert.deepEqual(Object.keys(firstCheckin).sort(), ['method', 'workflow']);
+  assert.deepEqual(firstCheckin, {
+    method: 'workflow',
+    workflow: firstCheckin.workflow,
+  });
+  assert.deepEqual(firstCheckin.workflow.route, ['/profile']);
+  assert.equal(firstCheckin.workflow.identityPath, '/profile');
+  const firstWorkflowText = JSON.stringify(firstCheckin.workflow);
+  assert.equal(firstWorkflowText.includes('#new-claim'), true);
+  for (const oldValue of [
+    '#old-claim',
+    '#old-already',
+    '#old-success',
+    '#old-entry',
+    '/old-checkin',
+    '/api/old/checkin',
+    '/api/old/logout',
+    '旧签到成功',
+    '旧今日已签到',
+  ]) {
+    assert.equal(JSON.stringify(firstCheckin).includes(oldValue), false, oldValue);
+  }
+  assertOtherSiteConfigPreserved();
+  const firstTask = await taskFor('alice');
+  assert.equal(firstTask.effectiveCheckinMethod, 'workflow');
+  assert.deepEqual(firstTask.site.checkin, firstCheckin);
+  assert.equal(JSON.stringify(firstTask.site.checkin).includes('#old-claim'), false);
+
+  const secondCheckin = await learn([
+    { type: 'navigation', path: '/rewards', at: 1 },
+    { type: 'login-state', status: 'authenticated', path: '/rewards', at: 2 },
+    {
+      type: 'click',
+      selector: '#second-claim',
+      label: '签到',
+      path: '/rewards',
+      evidence: { kind: 'success', words: ['领取成功'] },
+      at: 3,
+    },
+  ]);
+  assert.deepEqual(Object.keys(secondCheckin).sort(), ['method', 'workflow']);
+  assert.deepEqual(secondCheckin, {
+    method: 'workflow',
+    workflow: secondCheckin.workflow,
+  });
+  assert.deepEqual(secondCheckin.workflow.route, ['/rewards']);
+  assert.equal(secondCheckin.workflow.identityPath, '/rewards');
+  const secondWorkflowText = JSON.stringify(secondCheckin.workflow);
+  assert.equal(secondWorkflowText.includes('#second-claim'), true);
+  assert.equal(secondWorkflowText.includes('#new-claim'), false);
+  assert.equal(JSON.stringify(secondCheckin).includes('/profile'), false);
+  assertOtherSiteConfigPreserved();
+  const secondTask = await taskFor('alice');
+  assert.equal(secondTask.effectiveCheckinMethod, 'workflow');
+  assert.deepEqual(secondTask.site.checkin, secondCheckin);
+  assert.equal(JSON.stringify(secondTask.site.checkin).includes('#new-claim'), false);
+});
+
+test('learning: identity and check-in pages remain distinct when the route revisits a page', async () => {
+  const site = {
+    id: 'nav-click-site',
+    name: 'Navigation Click Site',
+    loginUrl: 'https://nav-click.test/login',
+    loginMethod: 'form',
+    selectors: { username: '#username', password: '#password', submit: '#login' },
+    checkin: { method: 'auto' },
+  };
+  const fixture = browserFixture({
+    sites: [site],
+    accounts: [
+      {
+        id: 'alice',
+        siteId: site.id,
+        username: 'alice',
+        password: 'alice-password',
+      },
+    ],
+  });
+  async function learn(events) {
+    fixture.tabUrls.set(1, `https://nav-click.test${events.at(-1).path}`);
+    fixture.session['learn:1'] = {
+      runId: 'nav-click-learning',
+      accountId: 'alice',
+      siteId: site.id,
+      tabId: 1,
+      kind: 'checkin',
+      createdAt: Date.now(),
+      events,
+    };
+    const result = await fixture.services.learningService.toggle('alice', 'checkin');
+    assert.equal(result.ok, true, result.error);
+    return plain(fixture.local.sites.find((item) => item.id === site.id).checkin);
+  }
+  const checkin = await learn([
+    { type: 'login-state', status: 'authenticated', path: '/login', at: 0 },
+    { type: 'navigation', path: '/dashboard', at: 0 },
+    { type: 'navigation', path: '/profile', at: 1 },
+    {
+      type: 'click',
+      selector: '#dashboard-menu',
+      label: '儀表盤',
+      path: '/profile',
+      href: '/dashboard',
+      at: 2,
+    },
+    { type: 'navigation', path: '/dashboard', at: 3 },
+    {
+      type: 'click',
+      selector: '#claim',
+      label: '签到',
+      path: '/dashboard',
+      evidence: { kind: 'success', words: ['签到成功'] },
+      at: 4,
+    },
+  ]);
+  assert.equal(checkin.method, 'workflow');
+  assert.deepEqual(checkin.workflow.route, ['/dashboard', '/profile', '/dashboard']);
+  assert.equal(checkin.workflow.identityPath, '/profile');
+  assert.equal(checkin.workflow.checkinPath, '/dashboard');
+  const profileActions = checkin.workflow.steps.find(
+    (step) => step.type === 'if' && step.condition.pattern === '/profile',
+  );
+  assert.equal(profileActions.then[0].selector, '#dashboard-menu');
+  assert.equal(profileActions.then[0].label, '儀表盤');
+  assert.equal(profileActions.routeIndex, 1);
+  assert.equal(profileActions.then[0].path, '/profile');
+  assert.equal(profileActions.then[0].routeIndex, 1);
+  const checkinAction = checkin.workflow.steps.find(
+    (step) => step.type === 'click' && step.selector === '#claim',
+  );
+  assert.equal(checkinAction.path, '/dashboard');
+  assert.equal(checkinAction.label, '签到');
+  assert.equal(checkinAction.routeIndex, 2);
+  const workflowText = JSON.stringify(checkin.workflow);
+  assert.equal(workflowText.includes('#claim'), true);
 });
 
 test('learning: reassigning the recording account cannot update either site workflow', async () => {
@@ -1082,13 +1648,14 @@ for (const [method, provider, label] of [
           at: 1,
         },
         { type: 'navigation', path: '/profile', at: 2 },
+        { type: 'login-state', status: 'authenticated', path: '/profile', at: 3 },
         {
           type: 'click',
           selector: '#new-claim',
           label: '签到',
           path: '/profile',
           evidence: { kind: 'success', words: ['签到成功'] },
-          at: 3,
+          at: 4,
         },
       ],
       learnedIdentities: {
@@ -1125,7 +1692,7 @@ for (const [method, provider, label] of [
     assert.equal(updatedSite.oauthButtonSelector, '#oauth-shared-demo');
     assert.equal(JSON.stringify(updatedSite.checkin.workflow).includes('#new-claim'), true);
     assert.equal(JSON.stringify(updatedSite.checkin.workflow).includes('#old-claim'), false);
-    const started = await fixture.services.bgCheckinState.Ah('teacher', async () => {});
+    const started = await fixture.services.launchCheckin('teacher', async () => {});
     assert.equal(started.ok, true, started.error);
     const task = plain(await fixture.services.bgCheckinState.V.get(started.tabId));
     assert.equal(task.effectiveLoginMethod, method);
@@ -1359,6 +1926,53 @@ for (const checkinMethod of ['button', 'auto']) {
   });
 }
 
+test('learning: the learning tab receives only the selected account identifiers for comparison', async () => {
+  const site = {
+    id: 'target-site',
+    name: 'Target Site',
+    loginUrl: 'https://target.test/login',
+    selectors: {},
+    checkin: { method: 'auto' },
+  };
+  const account = {
+    id: 'target',
+    siteId: site.id,
+    loginMethod: 'github',
+    username: 'target-login',
+    label: 'account-label',
+    password: 'unused-password',
+    githubUsername: 'target-github',
+    githubPassword: 'provider-password',
+    apiToken: 'account-token',
+    identity: {
+      userId: 'target-user-id',
+      username: 'canonical-name',
+      email: 'target@example.test',
+      session: { accessToken: 'session-token' },
+    },
+  };
+  const fixture = browserFixture({
+    sites: [site],
+    accounts: [account, { id: 'other', siteId: site.id, username: 'other-account' }],
+  });
+  const started = await fixture.services.learningService.toggle(account.id, 'both');
+  assert.equal(started.ok, true, started.error);
+  const { learning } = fixture.messages.find(
+    ({ request }) => request.type === 'LEARN_MODE',
+  ).request;
+  const target = learning.identitySite;
+  assert.equal(target.username, account.username);
+  assert.equal(target.effectiveLoginMethod, account.loginMethod);
+  assert.equal(target.githubUsername, account.githubUsername);
+  assert.equal(target.accountIdentityUserId, account.identity.userId);
+  assert.equal(target.accountIdentityUsername, account.identity.username);
+  assert.equal(target.accountIdentityEmail, account.identity.email);
+  assert.doesNotMatch(
+    JSON.stringify(learning),
+    /other-account|account-label|unused-password|provider-password|account-token|session-token/,
+  );
+});
+
 test('learning: each saved check-in type starts its own learning mode for the whole site', async () => {
   const site = {
     id: 'type-selection-site',
@@ -1390,21 +2004,27 @@ test('learning: each saved check-in type starts its own learning mode for the wh
   });
   const accountsBefore = plain(fixture.local.accounts);
   const separateSiteBefore = plain(fixture.local.sites[1]);
+  const checkins = {
+    none: {
+      method: 'none',
+      learnedLoginAsCheckin: true,
+      learnedLoginAsCheckinSource: 'explicit',
+    },
+    relogin: {
+      method: 'relogin',
+      logoutApiUrl: '/api/user/logout',
+      logoutMenuSelector: '#account-menu',
+      logoutSelector: '#logout-action',
+    },
+    auto: { method: 'auto' },
+  };
   for (const method of ['none', 'relogin', 'auto']) {
-    await fixture.services.siteService.update(site.id, {
-      checkin: {
-        ...site.checkin,
-        method,
-        workflowReplayDisabled: true,
-        ...(method === 'none'
-          ? { learnedLoginAsCheckin: true, learnedLoginAsCheckinSource: 'explicit' }
-          : {}),
-      },
-    });
+    const checkin = checkins[method];
+    await fixture.services.siteService.update(site.id, { checkin });
     const savedSite = (await fixture.services.siteService.list()).find(
       (candidate) => candidate.id === site.id,
     );
-    assert.equal(savedSite.checkin.method, method);
+    assert.deepEqual(plain(savedSite.checkin), checkin);
     const accountId = method === 'relogin' ? 'peer' : 'teacher';
     const started = await fixture.services.learningService.toggle(accountId, 'both');
     assert.equal(started.ok, true, started.error);
@@ -1564,7 +2184,7 @@ test('login: each account defaults to page detection independent of site default
     accountsBefore = structuredClone(fixture.local.accounts),
     tasks = [];
   for (const id of ['alice', 'bob', 'explicit']) {
-    const result = await fixture.services.bgCheckinState.Ah(id, async () => {});
+    const result = await fixture.services.launchCheckin(id, async () => {});
     assert.equal(result.ok, true, result.error);
     tasks.push(plain(await fixture.services.bgCheckinState.V.get(result.tabId)));
   }
@@ -1839,7 +2459,7 @@ test('login: specific provider entries belong to each account and form login wor
     before = structuredClone(fixture.local),
     tasks = {};
   for (const account of fixture.local.accounts) {
-    const started = await fixture.services.bgCheckinState.Ah(account.id, async () => {});
+    const started = await fixture.services.launchCheckin(account.id, async () => {});
     assert.equal(started.ok, true, started.error);
     tasks[account.id] = plain(await fixture.services.bgCheckinState.V.get(started.tabId));
   }
@@ -1962,7 +2582,7 @@ test('login: a new manual account never inherits an adapter identity or silently
       },
     ],
   });
-  const started = await fixture.services.bgCheckinState.Ah('manual-account', async () => {});
+  const started = await fixture.services.launchCheckin('manual-account', async () => {});
   assert.equal(started.ok, true, started.error);
   assert.equal(started.completedResult, undefined);
   const task = plain(await fixture.services.bgCheckinState.V.get(started.tabId));
@@ -1991,7 +2611,7 @@ test('direct check-in requires a stable current user even for one saved account'
   ]) {
     let reads = 0;
     const writes = [];
-    const result = await fixture.services.bgCheckinState.nc(account, site, {
+    const result = await fixture.services.runDirectCheckin(account, site, {
       now: () => 1000,
       sleep: async () => {},
       async fetch(url, options) {
@@ -2081,11 +2701,38 @@ function directSubmissionFixture({ status, body, reward = 0, switchAt, ledger })
   return { fixture, actions };
 }
 
+async function confirmDirectLogout(fixture) {
+  const task = fixture.session['task:10'];
+  assert.equal(task.stage, 'logout');
+  assert.equal(task.checkinResult.via, 'headless');
+  assert.equal(fixture.session.checkinQueue.active.accountId, 'alice');
+  const reply = await fixture.services.checkinService.handleMessage(
+    {
+      type: 'LOGOUT_RESULT',
+      runId: task.runId,
+      result: {
+        accountId: 'alice',
+        ok: true,
+        steps: task.steps,
+        message: '已确认本站显示登录入口',
+      },
+    },
+    { tab: { id: 10 }, frameId: 0, id: 'test-extension', url: task.site.loginUrl },
+  );
+  assert.equal(reply.ok, true, reply.error);
+}
+
 async function runDirectSubmission(options) {
   const { fixture, actions } = directSubmissionFixture(options);
-  const started = await fixture.services.bgCheckinState.Ah('alice', async () => {});
+  const started = await fixture.services.launchCheckin('alice', async () => {});
   assert.equal(started.ok, true, started.error);
-  return { actions, started, balances: fixture.local.balances };
+  const task = fixture.session['task:' + started.tabId];
+  return {
+    actions,
+    stage: task.stage,
+    checkinResult: task.checkinResult,
+    balances: fixture.local.balances,
+  };
 }
 
 test('schedule: direct check-in saves the original day before reporting an idle queue', async () => {
@@ -2113,6 +2760,7 @@ test('schedule: direct check-in saves the original day before reporting an idle 
   await checkinService.saveSchedule({ enabled: true, time: '23:59', weekdays: [2, 3] });
   await fixture.alarm('checkin-schedule');
   assert.equal(actions.filter((action) => action === 'submit').length, 1);
+  await confirmDirectLogout(fixture);
   assert.equal(fixture.local.results.alice.metrics.reward, 5);
   assert.equal(fixture.local.results.alice.at, new Date(2026, 11, 16, 0, 1).getTime());
   assert.deepEqual(fixture.local.status, { 'alice:2026-12-15': 'done' });
@@ -2127,21 +2775,26 @@ test('direct check-in reads the outcome after a timeout without submitting again
     [408, ''],
     [0, ''],
   ]) {
-    const { actions, started } = await runDirectSubmission({ status, body });
-    assert.equal(started.tabId, undefined, String(status));
-    assert.equal(started.completedResult.ok, false);
-    assert.match(started.completedResult.message, /未重复提交/);
-    assert.doesNotMatch(started.completedResult.message, /声称成功/);
+    const { actions, stage, checkinResult } = await runDirectSubmission({ status, body });
+    assert.equal(stage, 'logout', String(status));
+    assert.equal(checkinResult.ok, false);
+    assert.match(checkinResult.message, /未重复提交/);
+    assert.doesNotMatch(checkinResult.message, /声称成功/);
     assert.equal(actions.filter((action) => action === 'submit').length, 1);
     assert.ok(actions.lastIndexOf('balance') > actions.indexOf('submit'));
   }
 });
 
 test('direct check-in can confirm a reward after losing the response', async () => {
-  const { actions, started } = await runDirectSubmission({ status: 504, body: '', reward: 8 });
-  assert.equal(started.completedResult?.ok, true);
-  assert.equal(started.completedResult.metrics.reward, 8);
-  assert.match(started.completedResult.message, /到账/);
+  const { actions, stage, checkinResult } = await runDirectSubmission({
+    status: 504,
+    body: '',
+    reward: 8,
+  });
+  assert.equal(stage, 'logout');
+  assert.equal(checkinResult.ok, true);
+  assert.equal(checkinResult.metrics.reward, 8);
+  assert.match(checkinResult.message, /到账/);
   assert.equal(actions.filter((action) => action === 'submit').length, 1);
 });
 
@@ -2153,21 +2806,22 @@ test('direct check-in counts only the new record for today after a lost response
     [true, [yesterday], undefined],
     [true, [yesterday, today], 5],
   ]) {
-    const { actions, started } = await runDirectSubmission({
+    const { actions, stage, checkinResult } = await runDirectSubmission({
       status: 504,
       body: '',
       ledger: { checked_in_today: checked, records },
     });
+    assert.equal(stage, 'logout');
     assert.equal(actions.filter((action) => action === 'ledger').length, 2);
     assert.equal(actions.filter((action) => action === 'submit').length, 1);
-    assert.equal(started.completedResult.ok, checked);
-    assert.equal(started.completedResult.metrics?.reward, expectedReward);
+    assert.equal(checkinResult.ok, checked);
+    assert.equal(checkinResult.metrics?.reward, expectedReward);
   }
 });
 
 test('direct check-in stops when a different account appears during balance or submission', async () => {
   for (const switchAt of ['balance', 'submit']) {
-    const { actions, started, balances } = await runDirectSubmission({
+    const { actions, stage, checkinResult, balances } = await runDirectSubmission({
       status: 200,
       body: '{"success":true}',
       reward: 8,
@@ -2176,10 +2830,10 @@ test('direct check-in stops when a different account appears during balance or s
     assert.equal(actions.includes('submit'), switchAt === 'submit');
     assert.equal(balances?.alice, undefined);
     if (switchAt === 'submit') {
-      assert.equal(started.tabId, undefined);
-      assert.equal(started.completedResult.ok, false);
-      assert.match(started.completedResult.message, /身份/);
-      assert.equal(started.completedResult.metrics, undefined);
+      assert.equal(stage, 'logout');
+      assert.equal(checkinResult.ok, false);
+      assert.match(checkinResult.message, /身份/);
+      assert.equal(checkinResult.metrics, undefined);
     }
   }
 });
@@ -2298,7 +2952,7 @@ test('unattended: an OAuth redirect can return to the site and a stalled redirec
   assert.equal(resumed.task.unattended, true);
   await checkinService.handleMessage(request, redirect);
   fixture.session.checkinQueue.active.startedAt = Date.now() - bgCheckinState.Hp - 1;
-  await bgCheckinState.Ph();
+  await fixture.services.expireStalledTasks();
   await new Promise(setImmediate);
   assert.equal(fixture.session['task:1'], undefined);
   assert.equal(fixture.session.proxyHolderTabId, undefined);
@@ -2366,33 +3020,57 @@ test('manual wait: a pending same-site account cannot replace the active queue o
   assert.deepEqual(plain(fixture.session.checkinQueue.pendingAccountIds), []);
 });
 
-test('check-in: a reported OAuth failure releases its proxy and starts the next queued account', async () => {
-  const fixture = await manualWaitingFixture(['bob']);
-  Object.assign(fixture.session['task:1'], {
-    effectiveLoginMethod: 'github',
+for (const scenario of [
+  {
+    name: 'OAuth failure',
+    loginMethod: 'github',
     stage: 'verify-oauth',
-  });
-  const result = await fixture.services.checkinService.handleMessage(
-    {
-      type: 'TASK_RESULT',
-      runId: 'manual-run',
-      result: {
-        accountId: 'alice',
-        ok: false,
-        message: '已达到本轮 GitHub 账号切换次数上限',
-        steps: [],
+    message: '已达到本轮 GitHub 账号切换次数上限',
+  },
+  {
+    name: 'terms dialog failure',
+    loginMethod: 'form',
+    stage: 'login',
+    message: '条款更新通知尚未完成：点击「同意並繼續」后条款弹窗仍未消失，已停止当前账号登录',
+  },
+  {
+    name: 'obscured login failure',
+    loginMethod: 'form',
+    stage: 'login',
+    message: '登录入口被弹窗遮挡：账密表单入口仍被 div.grid.grid-cols-1 遮挡，已停止当前账号登录',
+  },
+]) {
+  test(`check-in: a reported ${scenario.name} releases its proxy and starts the next queued account`, async () => {
+    const fixture = await manualWaitingFixture(['bob']);
+    Object.assign(fixture.session['task:1'], {
+      unattended: true,
+      effectiveLoginMethod: scenario.loginMethod,
+      stage: scenario.stage,
+    });
+    const result = await fixture.services.checkinService.handleMessage(
+      {
+        type: 'TASK_RESULT',
+        runId: 'manual-run',
+        result: {
+          accountId: 'alice',
+          ok: false,
+          message: scenario.message,
+          steps: [scenario.message],
+        },
       },
-    },
-    fixture.sender,
-  );
-  assert.equal(result.ok, true, result.error);
-  await new Promise(setImmediate);
-  assert.equal(fixture.session['task:1'], undefined);
-  assert.equal(fixture.session.proxyHolderTabId, undefined);
-  assert.equal(fixture.session.checkinQueue.active.accountId, 'bob');
-  assert.deepEqual(plain(fixture.session.checkinQueue.pendingAccountIds), []);
-  assert.equal(fixture.local.results.alice.ok, false);
-});
+      fixture.sender,
+    );
+    assert.equal(result.ok, true, result.error);
+    await new Promise(setImmediate);
+    assert.equal(fixture.session['task:1'], undefined);
+    assert.equal(fixture.session.proxyHolderTabId, undefined);
+    assert.equal(fixture.session.checkinQueue.active.accountId, 'bob');
+    assert.deepEqual(plain(fixture.session.checkinQueue.pendingAccountIds), []);
+    assert.equal(fixture.local.results.alice.ok, false);
+    assert.equal(fixture.local.results.alice.message, scenario.message);
+    assert.deepEqual(plain(fixture.local.results.alice.steps), [scenario.message]);
+  });
+}
 
 test('manual wait: an identity conflict uses ordinary handoff and releases the active queue and proxy', async () => {
   const fixture = await manualWaitingFixture();
@@ -2440,7 +3118,7 @@ test('manual wait: expiry blocks identity writes and backend cleanup ends the ol
     fixture.sender,
   );
   assert.equal(stage.ok, false);
-  await fixture.services.bgCheckinState.Ph();
+  await fixture.services.expireStalledTasks();
   assert.equal(fixture.session['task:1'], undefined);
   assert.equal(fixture.session.checkinQueue.active, undefined);
   assert.equal(fixture.session.proxyHolderTabId, undefined);
@@ -2488,6 +3166,7 @@ test('accounts: manual login binds only an exact API username or full email and 
     },
     { userId: '101', displayName: 'alice@example.test', source: 'api' },
     { userId: '101', username: 'alice', source: 'api' },
+    { userId: '101', username: 'alice', source: 'api', verifiedByCurrentSession: true },
     { userId: '101', email: 'someone@example.test', source: 'api' },
     { email: 'ali***@example.test', source: 'api' },
     { userId: '102', email: 'alice@example.test', source: 'api' },
@@ -2510,6 +3189,22 @@ test('accounts: manual login binds only an exact API username or full email and 
   fixture.local.accounts[0].username = 'alice@example.test';
   fixture.local.accounts[0].loginMethod = 'oauth';
   assert.equal((await fixture.save({ userId: '101', source: 'api' })).ok, false);
+});
+
+test('accounts: first form binding refuses a new ID with another login email', async () => {
+  const fixture = formIdentityFixture();
+  const login = 'alice@example.test';
+  fixture.local.accounts[0].username = login;
+  fixture.session['task:1'].username = login;
+  assert.equal((await fixture.submit()).ok, true);
+  const identity = { userId: '101', source: 'api', verifiedByManagedLogin: true };
+  for (const field of ['email', 'username']) {
+    const result = await fixture.save({ ...identity, [field]: 'other@example.test' });
+    assert.equal(result.ok, false);
+    assert.equal(fixture.local.accounts[0].identity, undefined);
+  }
+  assert.equal((await fixture.save({ ...identity, email: login })).ok, true);
+  assert.equal(fixture.local.accounts[0].identity.userId, '101');
 });
 
 test('accounts: name-only form identity requires this account submission and keeps its saved name', async () => {
@@ -2569,6 +3264,11 @@ test('accounts: first Token binding requires unchanged credentials belonging to 
   fixture.local.accounts[0].apiToken = 'changed-token';
   assert.equal((await fixture.save(identity)).ok, false);
   fixture.local.accounts[0].apiToken = 'alice-token';
+  assert.equal(
+    (await fixture.save({ userId: '101', source: 'api', verifiedByCurrentSession: true })).ok,
+    false,
+  );
+  assert.equal(fixture.local.accounts[0].identity, undefined);
   assert.equal((await fixture.save(identity)).ok, true);
   assert.equal(fixture.local.accounts[0].identity.userId, '101');
 });
@@ -2593,6 +3293,8 @@ test('accounts: first GitHub site ID binding requires its own unchanged login cr
     verifiedByManagedLogin: true,
   };
   assert.equal((await fixture.save(identity)).ok, false);
+  assert.equal((await fixture.save({ ...identity, verifiedByCurrentSession: true })).ok, false);
+  assert.equal(fixture.local.accounts[0].identity, undefined);
   fixture.session['task:1'].githubCredentialsSubmitted = true;
   fixture.local.accounts[0].githubPassword = 'changed-password';
   assert.equal((await fixture.save(identity)).ok, false);
@@ -2761,8 +3463,67 @@ test('accounts: form identity proof survives verification but resets on relogin 
   assert.equal((await fixture.save(identity)).ok, false);
 });
 
+test('accounts: verified current session allows first auto and form bindings without keeping its proof', async () => {
+  for (const loginMethod of ['auto', 'form']) {
+    for (const source of ['api', 'visible']) {
+      const fixture = formIdentityFixture();
+      fixture.session['task:1'].effectiveLoginMethod = loginMethod;
+      for (const required of [
+        { userId: '101', source: 'api' },
+        { username: 'alice', source: 'api' },
+        { email: 'alice@example.test', source: 'api' },
+      ]) {
+        assert.equal((await fixture.save(required)).ok, false);
+        assert.equal(fixture.local.accounts[0].identity, undefined);
+      }
+      const identity = {
+        userId: '101',
+        username: 'alice',
+        source,
+        verifiedByCurrentSession: true,
+      };
+      const saved = await fixture.save(identity);
+      assert.equal(saved.ok, true, saved.error);
+      const savedIdentity = fixture.local.accounts[0].identity;
+      assert.equal(savedIdentity.userId, '101');
+      assert.equal(savedIdentity.username, 'alice');
+      assert.equal(savedIdentity.source, source);
+      assert.equal(Object.hasOwn(savedIdentity, 'verifiedByCurrentSession'), false);
+      assert.equal(Object.hasOwn(savedIdentity, 'verifiedByManagedLogin'), false);
+    }
+  }
+});
+
+test('accounts: current session proof cannot bypass identity conflicts or existing bindings', async () => {
+  const fixture = formIdentityFixture();
+  const before = structuredClone(fixture.local.accounts);
+  for (const identity of [
+    { userId: '101', username: 'someone', source: 'api', verifiedByCurrentSession: true },
+    { userId: '101', email: 'someone@example.test', source: 'api', verifiedByCurrentSession: true },
+    { userId: '102', username: 'bob', source: 'api', verifiedByCurrentSession: true },
+    { userId: '101', username: 'alice', source: 'visible', verifiedByCurrentSession: 'true' },
+  ]) {
+    assert.equal((await fixture.save(identity)).ok, false);
+    assert.deepEqual(fixture.local.accounts, before);
+  }
+  fixture.local.accounts[0].identity = { userId: '101', source: 'api' };
+  const bound = structuredClone(fixture.local.accounts);
+  assert.equal(
+    (
+      await fixture.save({
+        userId: '999',
+        username: 'alice',
+        source: 'api',
+        verifiedByCurrentSession: true,
+      })
+    ).ok,
+    false,
+  );
+  assert.deepEqual(fixture.local.accounts, bound);
+});
+
 test('learning: a native form submission keeps its login marker through storage and rule generation', () => {
-  const { bgLearningState } = browserFixture().services,
+  const learning = browserFixture().services,
     username = {
       type: 'fill',
       selector: '#username',
@@ -2781,15 +3542,35 @@ test('learning: a native form submission keeps its login marker through storage 
       hasValue: true,
       at: 2,
     },
-    submitted = bgLearningState.Uf({ ...password, loginAction: 'submit', at: 3 }),
+    submitted = learning.normalizeLearningEvent({ ...password, loginAction: 'submit', at: 3 }),
     events = [username, password, submitted];
   assert.equal(submitted.loginAction, 'submit');
   assert.equal(submitted.key, undefined);
-  assert.equal(bgLearningState.$u(events, 'login').login, true);
-  assert.equal(bgLearningState.latestLearningLogin(events).at, 3);
-  const rule = bgLearningState.wf({ loginUrl: 'https://site.test/login' }, events);
+  assert.equal(learning.summarizeLearning(events, 'login').login, true);
+  assert.equal(learning.latestLearningLogin(events).at, 3);
+  const rule = learning.buildLearnedLogin({ loginUrl: 'https://site.test/login' }, events);
   assert.equal(rule.loginMethod, 'form');
   assert.deepEqual(plain(rule.selectors), { username: '#username', password: '#password' });
+});
+
+test('accounts: learned-route navigation preserves only this task identity confirmation until a new login', async () => {
+  const fixture = formIdentityFixture();
+  const task = fixture.session['task:1'];
+  const tasks = fixture.services.bgCheckinState.V;
+  await tasks.confirmIdentity(1, task.runId);
+  for (const stage of ['checkin', 'checkin-reward', 'checkin-result']) {
+    await tasks.updateStage(1, task.runId, stage, ['本轮资料页已核验']);
+    const restored = await tasks.get(1);
+    assert.equal(restored.runId, task.runId);
+    assert.equal(restored.identityConfirmed, true);
+    assert.equal(restored.stage, stage);
+  }
+  assert.equal(await tasks.confirmIdentity(1, 'another-run'), null);
+  for (const stage of ['login', 'relogin', 'github-logout']) {
+    await tasks.confirmIdentity(1, task.runId);
+    await tasks.updateStage(1, task.runId, stage, []);
+    assert.equal((await tasks.get(1)).identityConfirmed, false);
+  }
 });
 
 for (const method of ['form', 'github']) {
@@ -2813,13 +3594,34 @@ for (const method of ['form', 'github']) {
 }
 
 test('learning: ending on a page without a button requires explicit login-as-checkin selection', async () => {
+  const oldCheckin = {
+    method: 'button',
+    url: '/old-profile',
+    buttonSelector: '#old-claim',
+    alreadySelector: '#old-already',
+    successText: ['旧签到成功'],
+    alreadyText: ['旧今日已签到'],
+    entry: {
+      readySelector: '#old-ready',
+      steps: [{ type: 'click', selector: '#old-entry' }],
+    },
+    apiUrl: '/api/old/checkin',
+    learnedLoginAsCheckin: true,
+    learnedLoginAsCheckinSource: 'legacy',
+    workflow: {
+      route: ['/old-profile'],
+      identityPath: '/old-profile',
+      steps: [{ type: 'click', selector: '#old-checkin' }],
+    },
+    workflowReplayDisabled: true,
+  };
   const site = {
     id: 'site-a',
     name: 'A',
     loginUrl: 'https://a.test/login',
     loginMethod: 'form',
     selectors: { username: '#username', password: '#password', submit: '#login' },
-    checkin: { method: 'auto' },
+    checkin: oldCheckin,
   };
   const fixture = browserFixture(
     {
@@ -2829,6 +3631,41 @@ test('learning: ending on a page without a button requires explicit login-as-che
     { checkinControlSeen: false },
   );
   fixture.tabUrls.set(1, 'https://a.test/profile');
+  const loginEvents = [
+    {
+      type: 'fill',
+      selector: '#username',
+      fieldRole: 'username',
+      hasValue: true,
+      path: '/login',
+      at: 1,
+    },
+    {
+      type: 'fill',
+      selector: '#password',
+      fieldRole: 'password',
+      hasValue: true,
+      path: '/login',
+      at: 2,
+    },
+    {
+      type: 'click',
+      selector: '#login',
+      label: '登录',
+      loginAction: 'submit',
+      path: '/login',
+      at: 3,
+    },
+    { type: 'navigation', path: '/profile', at: 4 },
+    { type: 'login-state', status: 'authenticated', path: '/profile', at: 5 },
+    {
+      type: 'click',
+      selector: '#profile-menu',
+      label: '账号菜单',
+      path: '/profile',
+      at: 6,
+    },
+  ];
   fixture.session['learn:1'] = {
     tabId: 1,
     runId: 'learn-alice',
@@ -2836,62 +3673,91 @@ test('learning: ending on a page without a button requires explicit login-as-che
     accountId: 'alice',
     kind: 'both',
     createdAt: Date.now(),
-    events: [
-      {
-        type: 'fill',
-        selector: '#username',
-        fieldRole: 'username',
-        hasValue: true,
-        path: '/login',
-        at: 1,
-      },
-      {
-        type: 'fill',
-        selector: '#password',
-        fieldRole: 'password',
-        hasValue: true,
-        path: '/login',
-        at: 2,
-      },
-      {
-        type: 'click',
-        selector: '#login',
-        label: '登录',
-        loginAction: 'submit',
-        path: '/login',
-        at: 3,
-      },
-      { type: 'navigation', path: '/profile', at: 4 },
-    ],
+    events: loginEvents,
   };
+  const checkinBefore = plain(fixture.local.sites[0].checkin);
+  assert.deepEqual(checkinBefore, oldCheckin);
   const unfinished = await fixture.services.learningService.toggle('alice', 'both');
   assert.equal(unfinished.ok, false);
   assert.match(unfinished.error, /没有录到签到动作/);
-  assert.equal(fixture.local.sites[0].checkin.method, 'auto');
+  assert.deepEqual(plain(fixture.local.sites[0].checkin), checkinBefore);
   assert.ok(fixture.session['learn:1']);
-  const selected = await fixture.services.learningService.toggle('alice', 'both', {
-    loginAsCheckin: true,
+
+  await fixture.services.siteService.update(site.id, {
+    checkin: {
+      method: 'none',
+      learnedLoginAsCheckin: true,
+      learnedLoginAsCheckinSource: 'explicit',
+    },
   });
-  assert.equal(selected.ok, true, selected.error);
-  assert.equal(fixture.local.sites[0].checkin.method, 'none');
-  assert.equal(fixture.local.sites[0].checkin.learnedLoginAsCheckinSource, 'explicit');
+  const testedIdentity = await fixture.services.learningService.recordIdentity(
+    {
+      profilePageTested: true,
+      path: '/profile',
+      stable: true,
+      identity: { userId: 'member-alice', source: 'visible' },
+      identitySource: { pagePath: '/profile', pageFields: { userId: '#current-user' } },
+    },
+    { tab: { id: 1 }, frameId: 0, url: 'https://a.test/profile' },
+    'learn-alice',
+  );
+  assert.equal(testedIdentity.ok, true, testedIdentity.error);
+  fixture.session['learn:1'].events.push(
+    { type: 'navigation', path: '/settings', at: 7 },
+    { type: 'click', selector: '#account-menu', label: '账号菜单', path: '/settings', at: 8 },
+  );
+  const configured = await fixture.services.learningService.toggle('alice', 'both');
+  assert.equal(configured.ok, true, configured.error);
+  assert.deepEqual(plain(fixture.local.sites[0].checkin), {
+    method: 'none',
+    learnedLoginAsCheckin: true,
+    learnedLoginAsCheckinSource: 'explicit',
+    workflow: { steps: [], route: ['/profile'], identityPath: '/profile' },
+  });
+  assert.equal(fixture.local.accounts[0].identity.userId, 'member-alice');
+  assert.equal(fixture.local.accounts[0].identity.source, 'visible');
+  assert.equal(fixture.local.accounts[0].identity.verifiedByLearning, true);
 });
 
 test('learning: a public profile does not count as a completed login for login-as-checkin', () => {
-  const { bgLearningState } = browserFixture().services,
-    publicProfile = bgLearningState.$u([{ type: 'navigation', path: '/profile', at: 1 }], 'both'),
-    completedLogin = bgLearningState.$u(
+  const learning = browserFixture().services,
+    publicProfile = learning.summarizeLearning(
+      [{ type: 'navigation', path: '/profile', at: 1 }],
+      'both',
+    ),
+    completedLogin = learning.summarizeLearning(
       [
         { type: 'fill', fieldRole: 'username', hasValue: true, path: '/login', at: 1 },
         { type: 'fill', fieldRole: 'password', hasValue: true, path: '/login', at: 2 },
         { type: 'click', loginAction: 'submit', path: '/login', at: 3 },
         { type: 'navigation', path: '/profile', at: 4 },
+        { type: 'login-state', status: 'authenticated', path: '/profile', at: 5 },
       ],
       'both',
     );
-  assert.equal(publicProfile.signedIn, true);
+  assert.equal(publicProfile.signedIn, false);
+  assert.equal(publicProfile.stage, 'login');
   assert.equal(publicProfile.loginAsCheckinAvailable, false);
   assert.equal(completedLogin.loginAsCheckinAvailable, true);
+});
+
+test('learning: notice does not direct the user to a removed login-as-checkin button', async () => {
+  const { bgLearningState: learningState } = browserFixture().services;
+  assert.match(learningState.Op, /签到类型/);
+  assert.match(learningState.Op, /重新学习/);
+  assert.doesNotMatch(learningState.Op, /在账号行点「登录即签到」|「登录即签到（没有签到按钮）」/);
+  const { bgLearningState: state } = browserFixture({
+    sites: [
+      {
+        id: 'site-a',
+        loginUrl: 'https://a.test/login',
+        checkin: { method: 'button' },
+      },
+    ],
+    accounts: [{ id: 'alice', siteId: 'site-a', username: 'alice' }],
+  }).services;
+  assert.match(state.Op, /签到类型/);
+  assert.doesNotMatch(state.Op, /在账号行点「登录即签到」/);
 });
 
 test('learning: a Baibei-style gift outcome survives event normalization and saves a scoped replay', async () => {
@@ -2942,6 +3808,7 @@ test('learning: a Baibei-style gift outcome survives event normalization and sav
     at: 1000,
   };
   for (const event of [
+    { type: 'login-state', status: 'authenticated', path: '/lottery', at: 900 },
     action,
     {
       ...action,
@@ -2980,18 +3847,41 @@ test('learning: a Baibei-style gift outcome survives event normalization and sav
 });
 
 test('learning: entering the lottery page without drawing cannot replace the saved check-in method', async () => {
+  const oldCheckin = {
+    method: 'button',
+    url: '/dashboard',
+    buttonSelector: '#old-claim',
+    alreadySelector: '#old-already',
+    successText: ['旧签到成功'],
+    alreadyText: ['旧今日已签到'],
+    entry: {
+      readySelector: '#old-ready',
+      steps: [{ type: 'click', selector: '#old-entry' }],
+    },
+    apiUrl: '/api/old/checkin',
+    learnedLoginAsCheckin: true,
+    learnedLoginAsCheckinSource: 'legacy',
+    workflow: {
+      route: ['/old-checkin'],
+      identityPath: '/old-checkin',
+      steps: [{ type: 'click', selector: '#old-checkin' }],
+    },
+    workflowReplayDisabled: true,
+  };
   const site = {
     id: 'lottery-site',
     name: 'Lottery',
     loginUrl: 'https://lottery.test/login',
     loginMethod: 'form',
     selectors: {},
-    checkin: { method: 'auto' },
+    checkin: oldCheckin,
   };
   const fixture = browserFixture({
     sites: [site],
     accounts: [{ id: 'draw-user', siteId: site.id, username: 'draw-user', password: 'password' }],
   });
+  const checkinBefore = plain(fixture.local.sites[0].checkin);
+  assert.deepEqual(checkinBefore, oldCheckin);
   fixture.tabUrls.set(1, 'https://lottery.test/lottery');
   fixture.session['learn:1'] = {
     tabId: 1,
@@ -3016,15 +3906,15 @@ test('learning: entering the lottery page without drawing cannot replace the sav
   assert.equal(result.ok, false);
   assert.match(result.error, /只打开了抽奖页面/);
   assert.match(result.error, /点击礼盒或抽奖按钮/);
-  assert.equal(fixture.local.sites[0].checkin.method, 'auto');
+  assert.deepEqual(plain(fixture.local.sites[0].checkin), checkinBefore);
   assert.ok(fixture.session['learn:1']);
 });
 
 test('learning: quantity draw submits survive the login filter and only the last draw supplies replay proof', () => {
   const fixture = browserFixture();
-  const { bgLearningState } = fixture.services;
+  const learning = fixture.services;
   for (const label of ['抽 1 次', '三连抽', 'Draw once']) {
-    const event = bgLearningState.Uf({
+    const event = learning.normalizeLearningEvent({
       type: 'click',
       selector: '#draw',
       label,
@@ -3033,11 +3923,11 @@ test('learning: quantity draw submits survive the login filter and only the last
       at: 1000,
     });
     assert.equal(event.checkinAction, 'lottery');
-    assert.equal(bgLearningState.Yu(event), 'action');
-    assert.equal(bgLearningState.Jd([event]).length, 1);
+    assert.equal(learning.checkinEvidence(event), 'action');
+    assert.equal(learning.mergeLearningEvents([event]).length, 1);
   }
   const site = { loginUrl: 'https://lottery.test/login' };
-  const artifact = bgLearningState._f(site, [
+  const artifact = learning.buildLearnedWorkflow(site, [
     {
       type: 'click',
       selector: '#first-draw',
@@ -3069,9 +3959,8 @@ test('learning: quantity draw submits survive the login filter and only the last
 });
 
 test('background check-in distinguishes current receipts from unrelated API messages', () => {
-  const { bgCheckinState } = browserFixture().services;
-  const { Fs, tc } = bgCheckinState;
-  const words = tc({ checkin: { method: 'api' } });
+  const { parseDirectResponse, getSiteResultWords } = browserFixture().services;
+  const words = getSiteResultWords({ checkin: { method: 'api' } });
   for (const [status, body, expected] of [
     [200, '今日已消耗 1 美元', 'unreadable'],
     [200, '套餐已生效', 'unreadable'],
@@ -3087,16 +3976,28 @@ test('background check-in distinguishes current receipts from unrelated API mess
     [401, { message: '今日已签到' }, 'auth-expired'],
   ]) {
     const response = typeof body === 'string' ? body : JSON.stringify(body);
-    assert.equal(Fs(status, 'application/json', response, words).verdict, expected, response);
+    assert.equal(
+      parseDirectResponse(status, 'application/json', response, words).verdict,
+      expected,
+      response,
+    );
   }
-  const custom = tc({ checkin: { successText: ['兑换已生效'], alreadyText: ['礼金已发'] } });
-  assert.equal(Fs(200, 'text/plain', '兑换已生效', custom).verdict, 'claims-success');
-  assert.equal(Fs(200, 'text/plain', '礼金已发', custom).verdict, 'claims-already');
+  const custom = getSiteResultWords({
+    checkin: { successText: ['兑换已生效'], alreadyText: ['礼金已发'] },
+  });
+  assert.equal(
+    parseDirectResponse(200, 'text/plain', '兑换已生效', custom).verdict,
+    'claims-success',
+  );
+  assert.equal(
+    parseDirectResponse(200, 'text/plain', '礼金已发', custom).verdict,
+    'claims-already',
+  );
 });
 
 test('learning: a normal checkin replay requires recorded success or already evidence', () => {
   const fixture = browserFixture();
-  const { _f } = fixture.services.bgLearningState;
+  const { buildLearnedWorkflow } = fixture.services;
   const event = (evidence) => ({
     type: 'click',
     selector: '#checkin',
@@ -3107,7 +4008,7 @@ test('learning: a normal checkin replay requires recorded success or already evi
   });
   const site = { loginUrl: 'https://checkin.test/login' };
 
-  const withoutEvidence = _f(site, [event()]).workflow.steps;
+  const withoutEvidence = buildLearnedWorkflow(site, [event()]).workflow.steps;
   const requiredSuccess = withoutEvidence.at(-1);
   assert.equal(requiredSuccess.type, 'assert');
   assert.equal(requiredSuccess.result, 'success');
@@ -3117,15 +4018,18 @@ test('learning: a normal checkin replay requires recorded success or already evi
     false,
   );
 
-  const withSuccess = _f(site, [event({ kind: 'success', words: ['本次签到成功'] })]).workflow
-    .steps;
+  const withSuccess = buildLearnedWorkflow(site, [
+    event({ kind: 'success', words: ['本次签到成功'] }),
+  ]).workflow.steps;
   assert.deepEqual(withSuccess.at(-1).text, ['本次签到成功']);
   assert.equal(
     withSuccess.some((step) => step.result === 'already'),
     false,
   );
 
-  const withAlready = _f(site, [event({ kind: 'already', words: ['今天已签到'] })]).workflow.steps;
+  const withAlready = buildLearnedWorkflow(site, [
+    event({ kind: 'already', words: ['今天已签到'] }),
+  ]).workflow.steps;
   const alreadyBranch = withAlready.find(
     (step) => step.type === 'if' && step.else?.some((branch) => branch.result === 'already'),
   );
@@ -3154,7 +4058,7 @@ test('checkin: a learned site adapter user ID never becomes a new account identi
     ],
     accounts: [{ id: 'new-account', siteId: 'site-a', username: 'new', password: 'password' }],
   });
-  const started = await fixture.services.bgCheckinState.Ah('new-account', async () => {});
+  const started = await fixture.services.launchCheckin('new-account', async () => {});
   assert.equal(started.ok, true, started.error);
   const task = await fixture.services.bgCheckinState.V.get(started.tabId);
   assert.equal(task.accountIdentityUserId, undefined);
@@ -3227,6 +4131,279 @@ function identityLearningFixture({ identity, username = 'alice' } = {}) {
     fixture.services.learningService.recordIdentity(observation, fixture.sender, 'learn-identity');
   return fixture;
 }
+
+test('learning: a stable account can be saved after the login form disappears at the same URL', async () => {
+  const fixture = identityLearningFixture();
+  const session = fixture.session['learn:1'];
+  session.kind = 'both';
+  session.events.pop();
+  for (const event of session.events) event.path = '/account';
+  fixture.sender.url = 'https://identity.test/account';
+  fixture.tabUrls.set(1, fixture.sender.url);
+  const service = fixture.services.learningService;
+  const observe = (status, at) =>
+    service.recordEvent(
+      { type: 'login-state', status, path: '/account', at },
+      fixture.sender,
+      session.runId,
+    );
+  const currentStep = async () => (await service.getState()).feature.learningSessions[0].guide.step;
+  const observation = {
+    path: '/account',
+    identity: { userId: 'member-alice', source: 'visible' },
+    identitySource: { pagePath: '/account', pageFields: { userId: '#current-member' } },
+  };
+  await observe('pending', 4);
+  assert.equal(await currentStep(), 1);
+  assert.equal((await fixture.recordIdentity({ ...observation, stable: false })).ignored, true);
+  assert.equal(fixture.session['learn:1'].learnedIdentities, undefined);
+  await observe('authenticated', 5);
+  assert.equal(await currentStep(), 2);
+  const result = await fixture.recordIdentity({ ...observation, stable: true });
+  assert.equal(result.ok, true, result.error);
+  const recorded = fixture.session['learn:1'];
+  assert.equal(recorded.learnedIdentities['/account'].identity.userId, 'member-alice');
+  assert.equal(recorded.learnedIdentities['/account'].loginAt, 3);
+  assert.equal(
+    fixture.services
+      .mergeLearningEvents(recorded.events)
+      .some((step) => step.kind === 'login-state'),
+    false,
+  );
+  await observe('failed', 6);
+  assert.equal(await currentStep(), 1);
+});
+
+test('learning: a tested profile and the actual check-in click pin the shared pages across hash routes', async () => {
+  const fixture = identityLearningFixture();
+  const session = fixture.session['learn:1'];
+  const service = fixture.services.learningService;
+  fixture.local.sites[0].checkin = { method: 'auto' };
+  session.kind = 'both';
+  const profile = '/hub#/about-me';
+  const menu = '/hub#/menu';
+  const checkin = '/hub#/punch';
+  const receipt = '/hub#/receipt';
+  async function record(event) {
+    fixture.sender.url = `https://identity.test${event.path}`;
+    fixture.tabUrls.set(1, fixture.sender.url);
+    const result = await service.recordEvent(event, fixture.sender, session.runId);
+    assert.equal(result.ok, true, result.error);
+    return result;
+  }
+  await record({
+    type: 'login-state',
+    status: 'authenticated',
+    path: '/member/preferences',
+    at: 5,
+  });
+  await record({ type: 'navigation', path: profile, at: 6 });
+  const tested = await fixture.recordIdentity({
+    profilePageTested: true,
+    path: profile,
+    stable: true,
+    identity: { userId: 'member-alice', source: 'api' },
+    identitySource: { endpoint: '/backend/whoami', responseFields: { userId: 'user.id' } },
+  });
+  assert.equal(tested.ok, true, tested.error);
+  assert.equal(tested.recordedProfilePath, profile);
+  assert.equal(tested.recordedCheckinPath, undefined);
+  await record({ type: 'navigation', path: menu, at: 7 });
+  const automatic = await fixture.recordIdentity({
+    path: menu,
+    stable: true,
+    identity: { userId: 'member-alice', source: 'visible' },
+    identitySource: { pagePath: menu, pageFields: { userId: '#menu-user' } },
+  });
+  assert.equal(automatic.ok, true, automatic.error);
+  assert.equal(fixture.session['learn:1'].identitySourcePath, profile);
+  await record({ type: 'click', selector: '#open-rewards', label: '福利中心', path: menu, at: 8 });
+  await record({ type: 'navigation', path: checkin, at: 9 });
+  await record({ type: 'scroll', path: checkin, ratio: 0.65, at: 10 });
+  await record({
+    type: 'click',
+    selector: '#daily',
+    label: '立即签到',
+    path: checkin,
+    evidence: { kind: 'success', words: ['签到成功'] },
+    at: 11,
+  });
+  await record({ type: 'navigation', path: receipt, at: 12 });
+  await record({ type: 'click', selector: '#dismiss', label: '知道了', path: receipt, at: 13 });
+  const preview = await record({
+    type: 'click',
+    selector: '#share',
+    label: '分享签到成果',
+    path: receipt,
+    at: 14,
+  });
+  assert.equal(preview.recordedProfilePath, profile);
+  assert.equal(preview.recordedCheckinPath, checkin);
+  assert.equal(fixture.session['learn:1'].recordedCheckinPath, checkin);
+  const saved = await service.toggle('alice', 'both');
+  assert.equal(saved.ok, true, saved.error);
+  const site = fixture.local.sites[0];
+  assert.equal(site.identitySource.pagePath, profile);
+  assert.equal(site.identitySource.endpoint, '/backend/whoami');
+  assert.equal(site.identitySource.pageFields, undefined);
+  const workflow = site.checkin.workflow;
+  assert.deepEqual(workflow.route, [profile, checkin]);
+  assert.equal(workflow.identityPath, profile);
+  assert.equal(workflow.checkinPath, checkin);
+  assert.deepEqual(
+    workflow.steps.filter((step) => step.type === 'scroll').map((step) => [step.path, step.ratio]),
+    [[checkin, 0.65]],
+  );
+  assert.equal(workflow.steps.find((step) => step.selector === '#daily').path, checkin);
+  assert.doesNotMatch(JSON.stringify(workflow), /#open-rewards|#dismiss|#share|member-alice/);
+  const nextLearning = browserFixture(fixture.local);
+  const learning = await nextLearning.services.learningService.toggle('bob', 'both');
+  assert.equal(learning.ok, true, learning.error);
+  const nextSession = nextLearning.session[`learn:${learning.feature.learning.tabId}`];
+  assert.deepEqual(plain(nextSession.savedPages), {
+    profile: 'https://identity.test' + profile,
+    checkin: 'https://identity.test' + checkin,
+  });
+  const reopened = browserFixture(fixture.local);
+  const started = await reopened.services.launchCheckin('bob', async () => {});
+  assert.equal(started.ok, true, started.error);
+  const task = await reopened.services.bgCheckinState.V.get(started.tabId);
+  assert.deepEqual(plain(task.site.checkin.workflow), workflow);
+  assert.equal(task.site.identitySource.pagePath, profile);
+  assert.equal(task.accountIdentityUserId, undefined);
+});
+
+for (const source of ['api', 'visible']) {
+  test(`learning: an automatic ${source} reading on the dashboard keeps the saved profile on the route`, async () => {
+    const fixture = identityLearningFixture();
+    const session = fixture.session['learn:1'];
+    const site = fixture.local.sites[0];
+    const profile = '/my/saved-profile';
+    const dashboard = '/member/preferences';
+    const checkin = '/rewards';
+    site.identitySource = { pagePath: profile, pageFields: { userId: '#current-id' } };
+    site.checkin = { method: 'auto' };
+    session.kind = 'both';
+    const service = fixture.services.learningService;
+    const record = (event) => service.recordEvent(event, fixture.sender, session.runId);
+    await record({ type: 'login-state', status: 'authenticated', path: dashboard, at: 5 });
+    await fixture.recordIdentity({
+      path: dashboard,
+      stable: true,
+      identity: { userId: 'member-alice', source },
+      identitySource:
+        source === 'api'
+          ? { endpoint: '/api/me', responseFields: { userId: 'user.id' } }
+          : { pagePath: dashboard, pageFields: { userId: '#dashboard-id' } },
+    });
+    fixture.sender.url = `https://identity.test${checkin}`;
+    fixture.tabUrls.set(1, fixture.sender.url);
+    await record({ type: 'navigation', path: checkin, at: 6 });
+    await record({
+      type: 'click',
+      selector: '#daily',
+      label: '立即签到',
+      path: checkin,
+      evidence: { kind: 'success', words: ['签到成功'] },
+      at: 7,
+    });
+    const saved = await service.toggle('alice', 'both');
+    assert.equal(saved.ok, true, saved.error);
+    const learned = fixture.local.sites[0];
+    assert.equal(learned.identitySource.pagePath, profile);
+    assert.equal(learned.identitySource.pageFields.userId, '#current-id');
+    assert.equal(learned.checkin.workflow.identityPath, profile);
+    assert.deepEqual(learned.checkin.workflow.route, [profile, checkin]);
+    assert.equal(fixture.local.accounts[0].identity.userId, 'member-alice');
+  });
+}
+
+test('learning: the login, tested profile and daily action can all use a single URL', () => {
+  const { buildLearnedWorkflow } = browserFixture().services;
+  const site = { loginUrl: 'https://identity.test/hub' };
+  const events = [
+    { type: 'click', selector: '#login', loginAction: 'submit', path: '/hub', at: 1 },
+    { type: 'login-state', status: 'authenticated', path: '/hub', at: 2 },
+    { type: 'click', selector: '#punch', label: '签到', path: '/hub', at: 3 },
+  ];
+  const result = buildLearnedWorkflow(site, events, { identityPath: '/hub' });
+  assert.deepEqual(plain(result.workflow.route), ['/hub']);
+  assert.equal(result.workflow.identityPath, '/hub');
+  assert.equal(result.workflow.checkinPath, '/hub');
+  assert.deepEqual(
+    plain(
+      result.workflow.steps.filter((step) => step.type === 'click').map((step) => step.selector),
+    ),
+    ['#punch'],
+  );
+});
+
+test('learning: login-as-checkin does not keep a profile identity from an earlier login', async () => {
+  const fixture = identityLearningFixture();
+  const session = fixture.session['learn:1'];
+  session.kind = 'both';
+  await fixture.services.learningService.recordEvent(
+    { type: 'login-state', status: 'authenticated', path: '/member/preferences', at: 5 },
+    fixture.sender,
+    session.runId,
+  );
+  const tested = await fixture.recordIdentity({
+    profilePageTested: true,
+    path: '/member/preferences',
+    stable: true,
+    identity: { userId: 'member-alice', source: 'visible' },
+    identitySource: { pagePath: '/member/preferences', pageFields: { userId: '#current-user' } },
+  });
+  assert.equal(tested.ok, true, tested.error);
+  await fixture.services.learningService.recordEvent(
+    {
+      type: 'click',
+      selector: '#login',
+      label: '登录',
+      loginAction: 'submit',
+      path: '/login',
+      at: 6,
+    },
+    fixture.sender,
+    session.runId,
+  );
+  await fixture.services.learningService.recordEvent(
+    { type: 'login-state', status: 'authenticated', path: '/member/preferences', at: 7 },
+    fixture.sender,
+    session.runId,
+  );
+
+  const result = await fixture.services.learningService.toggle('alice', 'both');
+
+  assert.equal(result.ok, false);
+  assert.match(result.error, /上一次登录/);
+  assert.equal(fixture.local.sites[0].checkin.method, 'none');
+  assert.equal(fixture.local.sites[0].checkin.workflow, undefined);
+});
+
+test('learning: a new login excludes the previous check-in and all clicks before confirmation', () => {
+  const { buildLearnedWorkflow } = browserFixture().services;
+  const site = { loginUrl: 'https://identity.test/login' };
+  const events = [
+    { type: 'login-state', status: 'authenticated', path: '/daily', at: 1 },
+    { type: 'click', selector: '#old-claim', label: '签到', path: '/daily', at: 2 },
+    { type: 'click', selector: '#login', loginAction: 'submit', path: '/login', at: 3 },
+    { type: 'click', selector: '#too-early', label: '签到', path: '/daily', at: 4 },
+  ];
+  const options = { identityPath: '/profile' };
+  assert.equal(buildLearnedWorkflow(site, events, options), null);
+  events.push(
+    { type: 'login-state', status: 'authenticated', path: '/profile', at: 5 },
+    { type: 'click', selector: '#new-claim', label: '签到', path: '/daily', at: 6 },
+  );
+  const result = buildLearnedWorkflow(site, events, options);
+  assert.deepEqual(
+    plain(
+      result.workflow.steps.filter((step) => step.type === 'click').map((step) => step.selector),
+    ),
+    ['#new-claim'],
+  );
+});
 
 test('learning: reconnecting a page after login keeps the recorded session and steps', async () => {
   const fixture = identityLearningFixture();
@@ -3313,7 +4490,7 @@ test('learning: a selected field becomes a shared site rule and an independent f
   );
   assert.equal(fixture.local.accounts[0].identity.userId, 'member-alice');
   assert.equal(fixture.local.accounts[1].identity, undefined);
-  const started = await fixture.services.bgCheckinState.Ah('bob', async () => {});
+  const started = await fixture.services.launchCheckin('bob', async () => {});
   assert.equal(started.ok, true, started.error);
   const task = await fixture.services.bgCheckinState.V.get(started.tabId);
   assert.deepEqual(plain(task.site.identitySource.pageFields), source.pageFields);
@@ -3335,7 +4512,9 @@ test('learning: a demonstrated API source stores its endpoint and JSON path with
   const unstabilized = await fixture.recordIdentity({ ...observation, stable: false });
   assert.equal(unstabilized.ignored, true);
   assert.equal(fixture.session['learn:1'].learnedIdentities, undefined);
-  assert.equal((await fixture.recordIdentity(observation)).ok, true);
+  const automatic = await fixture.recordIdentity(observation);
+  assert.equal(automatic.ok, true);
+  assert.equal(automatic.recordedProfilePath, undefined);
   const result = await fixture.services.learningService.toggle('alice', 'login');
   assert.equal(result.ok, true, result.error);
   assert.equal(fixture.local.sites[0].identitySource.endpoint, '/backend/whoami');
@@ -3376,6 +4555,283 @@ test('learning: API and selected page fields are saved together as a reusable fa
   assert.equal(source.pageFields.userId, '#profile-id');
 });
 
+for (const apiFirst of [true, false]) {
+  test(`learning: a tested profile keeps the user ID and selected field when the API arrives ${apiFirst ? 'first' : 'last'}`, async () => {
+    const fixture = identityLearningFixture({ identity: { userId: 'member-alice' } });
+    const path = '/member/preferences';
+    const api = {
+      path,
+      stable: true,
+      profilePageTested: true,
+      identity: { userId: 'member-alice', username: 'alice', source: 'api' },
+      identitySource: {
+        endpoint: '/api/me',
+        responseFields: { userId: 'user.id', username: 'user.name' },
+        pagePath: path,
+        pageFields: { username: '#tested-name' },
+        pageFieldRules: { username: { kind: 'text', prefix: '登录名：' } },
+      },
+    };
+    const automatic = {
+      path,
+      stable: true,
+      identity: { username: 'alice', email: 'alice@example.test', source: 'visible' },
+      identitySource: {
+        pagePath: path,
+        pageFields: { username: '#automatic-name', email: '#email' },
+        pageFieldRules: { username: { kind: 'text' } },
+      },
+    };
+    for (const observation of apiFirst ? [api, automatic] : [automatic, api])
+      await fixture.recordIdentity(observation);
+    const saved = await fixture.services.learningService.toggle('alice', 'login');
+    assert.equal(saved.ok, true, saved.error);
+    const identity = fixture.local.accounts[0].identity;
+    assert.equal(identity.userId, 'member-alice');
+    assert.equal(identity.email, 'alice@example.test');
+    assert.equal(identity.source, 'api');
+    assert.equal(identity.pageCorroborated, undefined);
+    const source = fixture.local.sites[0].identitySource;
+    assert.equal(source.endpoint, '/api/me');
+    assert.equal(source.pageFields.username, '#tested-name');
+    assert.equal(source.pageFieldRules.username.prefix, '登录名：');
+    assert.equal(source.pageFields.email, '#email');
+  });
+}
+
+for (const samePage of [true, false]) {
+  test(`learning: testing the ${samePage ? 'same' : 'new'} profile via API ${samePage ? 'keeps' : 'removes'} the prior page fields`, async () => {
+    const fixture = identityLearningFixture();
+    const path = '/member/preferences';
+    const saved = {
+      pagePath: samePage ? path : '/previous/profile',
+      pageFields: { userId: '#current-id' },
+      pageFieldRules: { userId: { kind: 'text', prefix: 'ID：' } },
+    };
+    fixture.local.sites[0].identitySource = saved;
+    await fixture.recordIdentity({
+      path,
+      stable: true,
+      profilePageTested: true,
+      identity: { userId: 'member-alice', source: 'api' },
+      identitySource: { endpoint: '/api/me', responseFields: { userId: 'user.id' } },
+    });
+    const result = await fixture.services.learningService.toggle('alice', 'login');
+    assert.equal(result.ok, true, result.error);
+    const source = plain(fixture.local.sites[0].identitySource);
+    assert.equal(source.endpoint, '/api/me');
+    assert.equal(source.pagePath, path);
+    assert.deepEqual(source.pageFields, samePage ? saved.pageFields : undefined);
+    assert.deepEqual(source.pageFieldRules, samePage ? saved.pageFieldRules : undefined);
+  });
+}
+
+test('learning: a matching API from another page supplies the ID without changing the tested profile', async () => {
+  const fixture = identityLearningFixture();
+  const profile = '/member/preferences';
+  await fixture.recordIdentity({
+    path: profile,
+    stable: true,
+    profilePageTested: true,
+    identity: { username: 'alice', source: 'visible' },
+    identitySource: { pagePath: profile, pageFields: { username: '#my-name' } },
+  });
+  fixture.sender.url = 'https://identity.test/dashboard';
+  await fixture.recordIdentity({
+    path: '/dashboard',
+    stable: true,
+    identity: { userId: 'member-alice', username: 'alice', source: 'api' },
+    identitySource: { endpoint: '/api/me', responseFields: { userId: 'user.id' } },
+  });
+  const saved = await fixture.services.learningService.toggle('alice', 'login');
+  assert.equal(saved.ok, true, saved.error);
+  assert.equal(fixture.local.accounts[0].identity.userId, 'member-alice');
+  assert.equal(fixture.local.sites[0].identitySource.pagePath, profile);
+  assert.equal(fixture.local.sites[0].identitySource.endpoint, '/api/me');
+});
+
+test('learning: an API ID and an unrelated page name cannot become a combined account identity', async () => {
+  const fixture = identityLearningFixture();
+  const path = '/member/preferences';
+  await fixture.recordIdentity({
+    path,
+    stable: true,
+    profilePageTested: true,
+    identity: { userId: 'member-alice', source: 'api' },
+    identitySource: { endpoint: '/api/me', responseFields: { userId: 'user.id' } },
+  });
+  await fixture.recordIdentity({
+    path,
+    stable: true,
+    identity: { username: 'other-name', source: 'visible' },
+    identitySource: { pagePath: path, pageFields: { username: '#display' } },
+  });
+  const saved = await fixture.services.learningService.toggle('alice', 'login');
+  assert.equal(saved.ok, true, saved.error);
+  const identity = fixture.local.accounts[0].identity;
+  assert.equal(identity.userId, 'member-alice');
+  assert.equal(identity.username, undefined);
+});
+
+for (const [field, value, source, order] of [
+  ['email', 'alice@example.test', 'api', 'before'],
+  ['username', 'alice', 'visible', 'after'],
+]) {
+  test(`learning: a tested ${field} survives an unrelated ${source} ID read ${order} the test`, async () => {
+    const path = '/member/preferences';
+    const fixture = identityLearningFixture({ identity: { [field]: value } });
+    const tested = {
+      path,
+      stable: true,
+      profilePageTested: true,
+      identity: { [field]: value, source: 'visible', evidence: 'screenshot' },
+      identitySource: { pagePath: path },
+    };
+    const automatic = {
+      path,
+      stable: true,
+      identity: { userId: 'unverified-id', source },
+      identitySource:
+        source === 'api'
+          ? { endpoint: '/api/me', responseFields: { userId: 'user.id' } }
+          : { pagePath: path, pageFields: { userId: '#automatic-id' } },
+    };
+    for (const reading of order === 'before' ? [automatic, tested] : [tested, automatic])
+      await fixture.recordIdentity(reading);
+    const saved = await fixture.services.learningService.toggle('alice', 'login');
+    assert.equal(saved.ok, true, saved.error);
+    const identity = fixture.local.accounts[0].identity;
+    assert.equal(identity[field], value);
+    assert.equal(identity.userId, undefined);
+    const savedSource = fixture.local.sites[0].identitySource;
+    assert.equal(savedSource.pagePath, path);
+    assert.equal(savedSource.endpoint, undefined);
+    assert.equal(savedSource.pageFields, undefined);
+  });
+}
+
+test('learning: a shared email lets a page reading complete a tested identity', async () => {
+  const email = 'alice@example.test';
+  const fixture = identityLearningFixture({ identity: { email } });
+  const path = '/member/preferences';
+  await fixture.recordIdentity({
+    path,
+    stable: true,
+    profilePageTested: true,
+    identity: { email, username: 'alice', source: 'visible' },
+    identitySource: { pagePath: path, pageFields: { username: '#my-name' } },
+  });
+  await fixture.recordIdentity({
+    path,
+    stable: true,
+    identity: { userId: 'member-alice', email, source: 'visible' },
+    identitySource: { pagePath: path, pageFields: { userId: '#my-id' } },
+  });
+  const saved = await fixture.services.learningService.toggle('alice', 'login');
+  assert.equal(saved.ok, true, saved.error);
+  const identity = fixture.local.accounts[0].identity;
+  assert.equal(identity.userId, 'member-alice');
+  assert.equal(identity.username, 'alice');
+  assert.equal(identity.email, email);
+});
+
+test('learning: a tested email cannot hide an automatic ID conflicting with an existing binding', async () => {
+  const binding = { userId: 'member-alice', email: 'alice@example.test' };
+  const fixture = identityLearningFixture({ identity: binding });
+  const path = '/member/preferences';
+  await fixture.recordIdentity({
+    path,
+    stable: true,
+    profilePageTested: true,
+    identity: { email: binding.email, source: 'visible', evidence: 'screenshot' },
+    identitySource: { pagePath: path },
+  });
+  await fixture.recordIdentity({
+    path,
+    stable: true,
+    identity: { userId: 'other-id', source: 'api' },
+    identitySource: { endpoint: '/api/me', responseFields: { userId: 'user.id' } },
+  });
+  const saved = await fixture.services.learningService.toggle('alice', 'login');
+  assert.equal(saved.ok, false);
+  assert.match(saved.error, /不同账号身份/);
+  assert.deepEqual(plain(fixture.local.accounts[0].identity), binding);
+});
+
+test('learning: a tested page ID survives an API without an ID but a conflicting ID blocks the save', async () => {
+  const fixture = identityLearningFixture();
+  const path = '/member/preferences';
+  await fixture.recordIdentity({
+    path,
+    stable: true,
+    profilePageTested: true,
+    identity: { userId: 'member-alice', source: 'visible' },
+    identitySource: { pagePath: path, pageFields: { userId: '#user-id' } },
+  });
+  await fixture.recordIdentity({
+    path,
+    stable: true,
+    identity: { username: 'alice', source: 'api' },
+    identitySource: { endpoint: '/api/me', responseFields: { username: 'user.name' } },
+  });
+  const learned = fixture.session['learn:1'].learnedIdentities[path].identity;
+  assert.equal(learned.userId, 'member-alice');
+  assert.equal(learned.username, undefined);
+  await fixture.recordIdentity({
+    path,
+    stable: true,
+    identity: { userId: 'member-bob', source: 'api' },
+    identitySource: { endpoint: '/api/me', responseFields: { userId: 'user.id' } },
+  });
+  const saved = await fixture.services.learningService.toggle('alice', 'login');
+  assert.equal(saved.ok, false);
+  assert.match(saved.error, /不同账号身份/);
+  assert.equal(fixture.local.accounts[0].identity, undefined);
+  assert.equal(fixture.local.sites[0].identitySource, undefined);
+});
+
+test('learning: a login interruption discards the prior test and waits for a new reading', async () => {
+  const fixture = identityLearningFixture();
+  const service = fixture.services.learningService;
+  const path = '/member/preferences';
+  const recordState = (status, at) =>
+    service.recordEvent(
+      { type: 'login-state', status, path, at },
+      fixture.sender,
+      'learn-identity',
+    );
+  const sample = {
+    path,
+    stable: true,
+    profilePageTested: true,
+    identity: { userId: 'first-user', source: 'api' },
+    identitySource: { endpoint: '/api/me', responseFields: { userId: 'user.id' } },
+  };
+  await recordState('authenticated', 5);
+  await fixture.recordIdentity(sample);
+  await recordState('pending', 6);
+  assert.equal((await fixture.recordIdentity(sample)).ignored, true);
+  const pending = await service.toggle('alice', 'login');
+  assert.equal(pending.ok, false);
+  assert.match(pending.error, /登录已中断/);
+  await recordState('authenticated', 7);
+  const interrupted = await service.toggle('alice', 'login');
+  assert.equal(interrupted.ok, false);
+  assert.equal(fixture.local.accounts[0].identity, undefined);
+  assert.equal(fixture.local.sites[0].identitySource, undefined);
+  await fixture.recordIdentity({
+    path,
+    stable: true,
+    profilePageTested: true,
+    identity: { userId: 'current-user', source: 'visible' },
+    identitySource: { pagePath: path, pageFields: { userId: '#current-id' } },
+  });
+  const saved = await service.toggle('alice', 'login');
+  assert.equal(saved.ok, true, saved.error);
+  assert.equal(fixture.local.accounts[0].identity.userId, 'current-user');
+  assert.equal(fixture.local.sites[0].identitySource.endpoint, undefined);
+});
+
 test('learning: a picked unique name supports a site that has no numeric user ID', async () => {
   const fixture = identityLearningFixture();
   await fixture.recordIdentity({
@@ -3395,6 +4851,128 @@ test('learning: a picked unique name supports a site that has no numeric user ID
   assert.equal(fixture.local.accounts[0].identity.userId, undefined);
   assert.equal(fixture.local.sites[0].identitySource.pageFields.username, '#current-login-name');
   assert.ok(result.feature.learning.warnings.some((text) => text.includes('本站登录标识 alice')));
+});
+
+test('learning: a complete email can establish a first binding on a tested page without selectors', async () => {
+  const email = 'alice@example.test';
+  const fixture = identityLearningFixture({ username: email });
+  const path = '/member/preferences';
+  const preview = await fixture.recordIdentity({
+    path,
+    stable: true,
+    profilePageTested: true,
+    identity: { email, source: 'visible', evidence: 'screenshot' },
+    identitySource: { pagePath: path },
+  });
+  assert.equal(preview.recordedProfilePath, path);
+  const saved = await fixture.services.learningService.toggle('alice', 'login');
+  assert.equal(saved.ok, true, saved.error);
+  assert.equal(fixture.local.accounts[0].identity.email, email);
+  assert.equal(fixture.local.accounts[0].identity.userId, undefined);
+  assert.equal(fixture.local.accounts[0].identity.evidence, undefined);
+  assert.equal(fixture.local.sites[0].identitySource.pagePath, path);
+  assert.equal(fixture.local.sites[0].identitySource.pageFields, undefined);
+});
+
+for (const field of ['username', 'email']) {
+  test(`learning: the ${field} alone confirms a saved account and keeps its existing ID`, async () => {
+    const binding = {
+      userId: 'member-alice',
+      username: 'canonical-alice',
+      email: 'alice@example.test',
+    };
+    const fixture = identityLearningFixture({ identity: binding });
+    const path = '/member/preferences';
+    await fixture.recordIdentity({
+      path,
+      stable: true,
+      profilePageTested: true,
+      identity: { [field]: binding[field], source: 'visible' },
+      identitySource: { pagePath: path, pageFields: { [field]: `#current-${field}` } },
+    });
+    const saved = await fixture.services.learningService.toggle('alice', 'login');
+    assert.equal(saved.ok, true, saved.error);
+    for (const key of ['userId', 'username', 'email'])
+      assert.equal(fixture.local.accounts[0].identity[key], binding[key]);
+    assert.equal(fixture.local.sites[0].identitySource.pageFields[field], `#current-${field}`);
+  });
+}
+
+for (const username of ['alice', 'alice@example.test']) {
+  test(`learning: a first ID cannot override a login conflict for ${username}`, async () => {
+    const fixture = identityLearningFixture({ username });
+    const path = '/member/preferences';
+    await fixture.recordIdentity({
+      path,
+      stable: true,
+      profilePageTested: true,
+      identity: { userId: 'other-id', username: 'bob', email: 'bob@example.test', source: 'api' },
+      identitySource: { endpoint: '/api/me', responseFields: { userId: 'user.id' } },
+    });
+    const saved = await fixture.services.learningService.toggle('alice', 'login');
+    assert.equal(saved.ok, false);
+    assert.match(saved.error, /未能精确核对/);
+    assert.equal(fixture.local.accounts[0].identity, undefined);
+    assert.equal(fixture.local.sites[0].identitySource, undefined);
+  });
+}
+
+test('learning: a GitHub account label cannot block a new site ID or replace an existing ID', async () => {
+  for (const identity of [undefined, { userId: 'saved-id' }]) {
+    const fixture = identityLearningFixture({ identity, username: 'my-github-account' });
+    const account = fixture.local.accounts[0];
+    account.loginMethod = 'github';
+    account.githubUsername = 'provider-name';
+    const path = '/member/preferences';
+    await fixture.recordIdentity({
+      path,
+      stable: true,
+      profilePageTested: true,
+      identity: { userId: 'new-id', username: 'site-name', source: 'api' },
+      identitySource: { endpoint: '/api/me', responseFields: { userId: 'user.id' } },
+    });
+    const saved = await fixture.services.learningService.toggle('alice', 'login');
+    assert.equal(saved.ok, !identity, saved.error);
+    assert.equal(fixture.local.accounts[0].identity.userId, identity ? 'saved-id' : 'new-id');
+  }
+});
+
+test('learning: only a binding on the same site blocks another account from learning the ID', async () => {
+  for (const sameSite of [true, false]) {
+    const fixture = identityLearningFixture();
+    const other = fixture.local.accounts[1];
+    if (!sameSite) other.siteId = 'different-site';
+    other.identity = { userId: 'member-id' };
+    await fixture.recordIdentity({
+      path: '/member/preferences',
+      stable: true,
+      profilePageTested: true,
+      identity: { userId: 'member-id', source: 'api' },
+      identitySource: { endpoint: '/api/me', responseFields: { userId: 'user.id' } },
+    });
+    const saved = await fixture.services.learningService.toggle('alice', 'login');
+    assert.equal(saved.ok, !sameSite, saved.error);
+    if (sameSite) assert.match(saved.error, /已绑定给本站其他账号/);
+    assert.equal(fixture.local.accounts[0].identity?.userId, sameSite ? undefined : 'member-id');
+  }
+});
+
+test('learning: a matching name does not override an explicit email conflict', async () => {
+  const binding = { userId: 'member-alice', username: 'alice', email: 'alice@example.test' };
+  const fixture = identityLearningFixture({ identity: binding });
+  const path = '/member/preferences';
+  await fixture.recordIdentity({
+    path,
+    stable: true,
+    profilePageTested: true,
+    identity: { username: 'alice', email: 'other@example.test', source: 'visible' },
+    identitySource: { pagePath: path, pageFields: { email: '#email' } },
+  });
+  const saved = await fixture.services.learningService.toggle('alice', 'login');
+  assert.equal(saved.ok, false);
+  assert.match(saved.error, /原有绑定不符/);
+  assert.deepEqual(plain(fixture.local.accounts[0].identity), binding);
+  assert.equal(fixture.local.sites[0].identitySource, undefined);
 });
 
 test('learning: a saved name-only binding still works after editing the account label', async () => {
@@ -3478,6 +5056,71 @@ test('accounts: batch saving trims names, rejects invalid rows and preserves exi
   assert.equal(fixture.local.accounts[0].password, 'original');
   assert.equal(fixture.local.accounts[1].username, 'Bob');
   assert.equal(fixture.local.accounts[1].password, 'first');
+});
+
+test('accounts/sites: a mixed deletion only clears data for explicitly selected accounts', async () => {
+  const fixture = browserFixture({
+    sites: [
+      { id: 'removed', name: 'Removed', loginUrl: 'https://removed.test/' },
+      { id: 'kept', name: 'Kept', loginUrl: 'https://kept.test/' },
+    ],
+    accounts: [
+      { id: 'a', siteId: 'removed', username: 'first' },
+      { id: 'a2', siteId: 'removed', username: 'second' },
+      { id: 'b', siteId: 'kept', username: 'third' },
+    ],
+    results: { a: { ok: true }, a2: { ok: false }, b: { ok: true } },
+    status: { 'a:today': 'done', 'a2:today': 'failed', 'b:today': 'done' },
+    balances: { a: { quota: 1 }, a2: { quota: 2 }, b: { quota: 3 } },
+    checkinSchedule: { enabled: false, accountIds: ['a', 'a2', 'b'] },
+    headlessStats: { removed: { count: 1 }, kept: { count: 3 } },
+  });
+  await fixture.services.checkinService.waitForRecovery();
+  const result = await fixture.sendManagementMessage({
+    type: 'MUTATE_APP',
+    mutation: { action: 'delete-entities', siteIds: ['removed'], accountIds: ['a'] },
+  });
+  assert.equal(result.ok, true, result.error);
+  const { local } = fixture;
+  assert.deepEqual(
+    local.sites.map((site) => site.id),
+    ['kept'],
+  );
+  assert.deepEqual(
+    local.accounts.map((account) => account.id),
+    ['a2', 'b'],
+  );
+  assert.equal(local.accounts[0].siteId, 'removed');
+  assert.deepEqual(local.status, { 'a2:today': 'failed', 'b:today': 'done' });
+  assert.deepEqual(local.results, { a2: { ok: false }, b: { ok: true } });
+  assert.deepEqual(local.balances, { a2: { quota: 2 }, b: { quota: 3 } });
+  assert.deepEqual(local.checkinSchedule.accountIds, ['a2', 'b']);
+  assert.deepEqual(local.headlessStats, { kept: { count: 3 } });
+});
+
+test('accounts/sites: batch site removal preserves history until an account is deleted', async () => {
+  const { services, local } = browserFixture({
+    sites: [
+      { id: 'one', name: 'One', loginUrl: 'https://one.test/' },
+      { id: 'two', name: 'Two', loginUrl: 'https://two.test/' },
+    ],
+    accounts: [{ id: 'a', siteId: 'one', username: 'example' }],
+    results: { a: { ok: true } },
+    status: { 'a:today': 'done' },
+    balances: { a: { quota: 5 } },
+  });
+  await services.checkinService.waitForRecovery();
+  assert.equal((await services.siteService.removeMany(['one', 'two'])).ok, true);
+  assert.deepEqual(local.sites, []);
+  assert.equal(local.accounts[0].siteId, 'one');
+  assert.deepEqual(local.results, { a: { ok: true } });
+  assert.deepEqual(local.status, { 'a:today': 'done' });
+  assert.deepEqual(local.balances, { a: { quota: 5 } });
+  assert.equal((await services.accountService.remove('a')).ok, true);
+  assert.deepEqual(local.accounts, []);
+  assert.deepEqual(local.results, {});
+  assert.deepEqual(local.status, {});
+  assert.deepEqual(local.balances, {});
 });
 
 test('accounts/sites: deleting a site preserves its account; reassignment removes old-site identity and results', async () => {
@@ -3578,6 +5221,22 @@ test('proxies: name-only entries cannot bind accounts; failed lease acquisition 
   assert.equal(fixture.session.proxyHolderTabId, undefined);
   assert.equal(fixture.proxy.value.mode, 'system');
   assert.equal(fixture.proxy.clears, 2);
+});
+
+test('proxies: a rejected proxy test reports its cause and releases network control', async () => {
+  const fixture = browserFixture();
+  await fixture.services.checkinService.waitForRecovery();
+  fixture.proxy.rejectControl = true;
+  const response = await fixture.sendManagementMessage({
+    type: 'TEST_PROXY',
+    proxy: { scheme: 'http', host: '127.0.0.1', port: 7890 },
+  });
+  assert.equal(response.ok, true, response.error);
+  assert.equal(response.test.ok, false);
+  assert.match(response.test.message, /其他扩展/);
+  assert.equal(fixture.proxy.value.mode, 'system');
+  assert.ok(fixture.proxy.clears > 0);
+  assert.equal(fixture.session.proxyHolderTabId, undefined);
 });
 
 test('records: failed refresh preserves the previous balance, while manual completion is explicitly identified', async () => {

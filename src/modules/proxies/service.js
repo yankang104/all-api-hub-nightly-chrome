@@ -1,14 +1,24 @@
-import { bgAccountsState } from '../accounts/service.js';
-import { bgSitesState } from '../sites/service.js';
-import { bgLearningState } from '../learning/service.js';
-import { bgCheckinState } from '../checkin/service.js';
-import { bgRecordsState } from '../records/service.js';
-import { bgPlatformState } from '../../shared/background-platform.js';
-import { bgEntryState } from '../../entries/background.js';
+import { withRustU32 } from '../../shared/rust-buffer.js';
+import { checkinRules } from '../../../output/rust/checkin-rules.js';
+import { bgPlatformState, isExtensionPage } from '../../shared/background-platform.js';
 
-export const bgProxiesState = { store: {} };
+const bgProxiesState = { store: {} };
 
-function he(hostname) {
+let proxyAccounts;
+let proxySites;
+let proxyLearning;
+let proxyTasks;
+let proxyRecords;
+
+export function configureProxyServiceDependencies({ accounts, sites, learning, tasks, records }) {
+  proxyAccounts = accounts;
+  proxySites = sites;
+  proxyLearning = learning;
+  proxyTasks = tasks;
+  proxyRecords = records;
+}
+
+function isLocalProxyHost(hostname) {
   let normalizedHostname = hostname.trim().toLowerCase();
   return (
     normalizedHostname === `localhost` ||
@@ -18,7 +28,7 @@ function he(hostname) {
   );
 }
 
-function ge(proxy) {
+function normalizeProxyScheme(proxy) {
   let normalizedScheme = String(proxy.scheme).trim().toLowerCase(),
     scheme =
       normalizedScheme === `socks`
@@ -30,11 +40,11 @@ function ge(proxy) {
               normalizedScheme === `socks5`
             ? normalizedScheme
             : `http`;
-  return scheme === `https` && he(proxy.host) ? `http` : scheme;
+  return scheme === `https` && isLocalProxyHost(proxy.host) ? `http` : scheme;
 }
 
-function _e(proxy) {
-  let scheme = ge(proxy),
+function normalizeEndpoint(proxy) {
+  let scheme = normalizeProxyScheme(proxy),
     host = String(proxy.host)
       .trim()
       .replace(/^\[|\]$/g, ``),
@@ -44,9 +54,9 @@ function _e(proxy) {
     : { ...proxy, scheme, host, port };
 }
 
-async function xe(proxy) {
-  if (bgSitesState.me(proxy)) throw Error(bgProxiesState.be);
-  let normalizedProxy = _e(proxy);
+async function applyProxy(proxy) {
+  if (proxySites.isNameOnlyProxy(proxy)) throw Error(bgProxiesState.be);
+  let normalizedProxy = normalizeEndpoint(proxy);
   if (
     !normalizedProxy.host ||
     !Number.isInteger(normalizedProxy.port) ||
@@ -66,15 +76,15 @@ async function xe(proxy) {
     },
     scope: `regular`,
   }),
-    await Se(proxyAddress));
+    await verifyAppliedProxy(proxyAddress));
   let username = proxy.username ?? ``,
     password = proxy.password ?? ``;
   username || password
-    ? ((bgProxiesState.ve = { username, password }), De())
+    ? ((bgProxiesState.ve = { username, password }), registerProxyAuthenticationListener())
     : (bgProxiesState.ve = null);
 }
 
-async function Se(expectedProxy) {
+async function verifyAppliedProxy(expectedProxy) {
   let browserProxySettings = await chrome.proxy.settings.get({ incognito: !1 }).catch(() => null);
   if (!browserProxySettings) throw Error(`无法读取浏览器代理设置，代理未生效`);
   let controlLevel = browserProxySettings.levelOfControl;
@@ -97,11 +107,11 @@ async function Se(expectedProxy) {
     );
 }
 
-async function Ce() {
+async function clearProxy() {
   ((bgProxiesState.ve = null), await chrome.proxy.settings.clear({ scope: `regular` }));
 }
 
-async function we() {
+async function getControlledProxy() {
   let browserProxySettings = await chrome.proxy.settings.get({ incognito: !1 }).catch(() => null);
   if (
     !browserProxySettings ||
@@ -114,15 +124,17 @@ async function we() {
     : { host: String(activeProxy.host), port: Number(activeProxy.port) };
 }
 
-function Te(host, port) {
+function describeMissingLocalListener(host, port) {
   return `本机 ${host}:${port} 上没有程序在监听 —— 内核（Clash Verge / mihomo 等）没启动，或该节点的本地端口还没生效`;
 }
 
-function Ee(errorMessage, proxy) {
-  return proxy && he(proxy.host) ? Te(proxy.host, proxy.port) : errorMessage;
+function describeConnectionError(errorMessage, proxy) {
+  return proxy && isLocalProxyHost(proxy.host)
+    ? describeMissingLocalListener(proxy.host, proxy.port)
+    : errorMessage;
 }
 
-function De() {
+function registerProxyAuthenticationListener() {
   bgProxiesState.ye ||
     ((bgProxiesState.ye = !0),
     chrome.webRequest.onAuthRequired.addListener(
@@ -136,7 +148,7 @@ function De() {
     ));
 }
 
-async function ke() {
+async function readPublicIpDetails() {
   for (let endpoint of bgProxiesState.Oe)
     try {
       let abortController = new AbortController(),
@@ -157,8 +169,8 @@ async function ke() {
   return {};
 }
 
-async function Ae(host, port) {
-  if (!he(host)) return;
+async function probeLocalListener(host, port) {
+  if (!isLocalProxyHost(host)) return;
   let abortController = new AbortController(),
     timedOut = !1,
     timeoutId = setTimeout(() => {
@@ -179,19 +191,19 @@ async function Ae(host, port) {
   }
 }
 
-async function je(
+async function testProxyConnection(
   proxy,
   testUrl = `https://www.gstatic.com/generate_204`,
   includeIpDetails = !1,
   timeoutMs = 12e3,
 ) {
-  if (bgSitesState.me(proxy)) return { ok: !1, ms: 0, message: bgProxiesState.be };
+  if (proxySites.isNameOnlyProxy(proxy)) return { ok: !1, ms: 0, message: bgProxiesState.be };
   let startedAt = Date.now(),
-    normalizedProxy = _e(proxy),
+    normalizedProxy = normalizeEndpoint(proxy),
     proxyApplied = !1,
     timeoutId;
   try {
-    (await xe(proxy),
+    (await applyProxy(proxy),
       (proxyApplied = !0),
       await new Promise((resolve) => setTimeout(resolve, 400)));
     let abortController = new AbortController();
@@ -203,7 +215,7 @@ async function je(
         response.status === 204 || (response.status >= 200 && response.status < 400);
     if (!requestSucceeded)
       return { ok: requestSucceeded, ms: elapsedMs, message: `返回 ${response.status}` };
-    let ipDetails = includeIpDetails ? await ke() : {};
+    let ipDetails = includeIpDetails ? await readPublicIpDetails() : {};
     return {
       ok: requestSucceeded,
       ms: elapsedMs,
@@ -217,8 +229,8 @@ async function je(
     if (!proxyApplied) return { ok: !1, ms: elapsedMs, message: errorMessage };
     if (errorMessage.includes(`abort`))
       return { ok: !1, ms: elapsedMs, message: `超时（${timeoutSeconds}s）` };
-    if (he(normalizedProxy.host)) {
-      let listenerStatus = await Ae(normalizedProxy.host, normalizedProxy.port),
+    if (isLocalProxyHost(normalizedProxy.host)) {
+      let listenerStatus = await probeLocalListener(normalizedProxy.host, normalizedProxy.port),
         listenerMessage =
           listenerStatus === `closed`
             ? `${normalizedProxy.host}:${normalizedProxy.port} 上没有任何程序在监听 —— Clash Verge 还没用上这份 listeners 配置(脚本没粘 / 粘错订阅 / 没重载)`
@@ -234,37 +246,50 @@ async function je(
     }
     return { ok: !1, ms: elapsedMs, message: errorMessage };
   } finally {
-    (s && clearTimeout(s), await Ce());
+    (timeoutId && clearTimeout(timeoutId), await clearProxy());
   }
 }
 
-function Me(e) {
-  return !((e.activeTabId != null && e.activeTabId <= 0) || e.launchInFlight);
+function canRecoverLease(e) {
+  return !!checkinRules().can_recover_proxy(
+    e.activeTabId != null,
+    e.activeTabId ?? 0,
+    e.launchInFlight,
+  );
 }
 
-function Ne(e, t) {
+const proxyLeaseActions = [`keep`, `refuse`, `acquire`, `replace`, `transfer`, `clear`];
+
+async function hasOpenTab(tabId) {
+  return chrome.tabs.get(tabId).then(
+    () => true,
+    () => false,
+  );
+}
+
+function combineConnectionReasons(e, t) {
   return e ? `${e}；也可能是${t}` : t;
 }
 
-function Pe(e, t, n) {
+function describeNavigationError(e, t, n) {
   let r = e.replace(/^net::/, ``);
   if (r === `ERR_ABORTED`) return null;
   let i = t ? `扩展代理` : `Chrome/系统网络`,
-    a = t && n && he(n.host) ? Te(n.host, n.port) : null;
+    a = t && n && isLocalProxyHost(n.host) ? describeMissingLocalListener(n.host, n.port) : null;
   return r === `ERR_PROXY_CONNECTION_FAILED`
     ? (a ?? `${i}连接失败，请检查代理协议、主机和端口`)
     : r === `ERR_TUNNEL_CONNECTION_FAILED`
       ? (a ?? `${i}无法建立 HTTPS 隧道`)
       : r === `ERR_NAME_NOT_RESOLVED`
-        ? Ne(a, `站点域名解析失败`)
+        ? combineConnectionReasons(a, `站点域名解析失败`)
         : r === `ERR_CONNECTION_TIMED_OUT` || r === `ERR_TIMED_OUT`
-          ? Ne(a, `连接站点超时`)
+          ? combineConnectionReasons(a, `连接站点超时`)
           : r === `ERR_CONNECTION_REFUSED`
             ? (a ?? `站点或代理拒绝连接`)
             : r === `ERR_CONNECTION_CLOSED`
               ? (a ?? `${i}提前关闭了连接`)
               : r === `ERR_CONNECTION_RESET`
-                ? Ne(a, `连接被站点或代理重置`)
+                ? combineConnectionReasons(a, `连接被站点或代理重置`)
                 : r === `ERR_ADDRESS_UNREACHABLE` || r === `ERR_INTERNET_DISCONNECTED`
                   ? `${i}当前不可达`
                   : r.startsWith(`ERR_CERT_`)
@@ -272,63 +297,63 @@ function Pe(e, t, n) {
                     : null;
 }
 
-function en(e, t, n) {
-  let r = new Set([...t, ...n]);
-  for (let t = Math.max(1, e); t <= bgProxiesState.$t; t++) if (!r.has(t)) return t;
-  return NaN;
-}
-
-function tn(e, t = bgProxiesState.Zt, n = bgProxiesState.Xt, r = []) {
-  let i = Number.isInteger(t) && t > 0 && t <= bgProxiesState.$t ? t : bgProxiesState.Zt,
-    a = [];
-  for (let t of e) {
-    let e = String(t ?? ``).trim();
-    e && !a.includes(e) && a.push(e);
+function planListenerEntries(
+  names,
+  startPort = bgProxiesState.Zt,
+  reservedPorts = bgProxiesState.Xt,
+  previousEntries = [],
+) {
+  const limit = bgProxiesState.$t;
+  const start =
+    Number.isInteger(startPort) && startPort > 0 && startPort <= limit
+      ? startPort
+      : bgProxiesState.Zt;
+  const nodes = [...new Set(names.map((name) => String(name ?? '').trim()).filter(Boolean))];
+  if (!nodes.length) return { entries: [], yaml: '', script: '', poolEntries: [], dropped: 0 };
+  const previousByName = new Map();
+  const previousPorts = [];
+  for (const entry of previousEntries) {
+    const name = String(entry?.nodeName ?? '').trim();
+    const port = Number(entry?.port);
+    if (!name || !Number.isInteger(port) || port < 1 || port > limit) continue;
+    if (!previousByName.has(name)) previousByName.set(name, port);
+    previousPorts.push(port);
   }
-  if (!a.length) return { entries: [], yaml: ``, script: ``, poolEntries: [], dropped: 0 };
-  let o = new Map(),
-    s = new Set(n);
-  for (let e of r) {
-    let t = String(e?.nodeName ?? ``).trim(),
-      n = Number(e?.port);
-    !t ||
-      !Number.isInteger(n) ||
-      n < 1 ||
-      n > bgProxiesState.$t ||
-      (o.has(t) || o.set(t, n), s.add(n));
-  }
-  let c = new Set(n),
-    l = [],
-    u = 0;
-  for (let e of a) {
-    let t = o.get(e);
-    if (t != null && !c.has(t)) {
-      l.push({ nodeName: e, port: t, listenerName: `hub-${t}` });
-      continue;
-    }
-    let r = en(i, s, n);
-    !Number.isInteger(r) || r > bgProxiesState.$t
-      ? (u += 1)
-      : (s.add(r), l.push({ nodeName: e, port: r, listenerName: `hub-${r}` }));
-  }
-  return (
-    l.sort((e, t) => e.port - t.port),
-    {
-      entries: l,
-      yaml: rn(l),
-      script: an(l),
-      poolEntries: l.map((e) => ({
-        name: e.nodeName,
-        scheme: `http`,
-        host: bgProxiesState.Qt,
-        port: e.port,
-      })),
-      dropped: u,
-    }
+  const ports = withRustU32(
+    [...reservedPorts, ...previousPorts, ...nodes.map((name) => previousByName.get(name) ?? 0)],
+    (rules, pointer, length) => {
+      rules.assign_listener_ports(
+        pointer,
+        length,
+        reservedPorts.length,
+        previousPorts.length,
+        start,
+        limit,
+      );
+      return new Uint32Array(rules.memory.buffer, pointer, length).slice(-nodes.length);
+    },
   );
+  const entries = nodes
+    .flatMap((nodeName, index) => {
+      const port = ports[index];
+      return port ? [{ nodeName, port, listenerName: 'hub-' + port }] : [];
+    })
+    .sort((left, right) => left.port - right.port);
+  return {
+    entries,
+    yaml: renderListenersYaml(entries),
+    script: renderClashScript(entries),
+    poolEntries: entries.map((entry) => ({
+      name: entry.nodeName,
+      scheme: 'http',
+      host: bgProxiesState.Qt,
+      port: entry.port,
+    })),
+    dropped: nodes.length - entries.length,
+  };
 }
 
-function nn(e, t) {
+function reconcileListenerNames(e, t) {
   let n = new Set();
   for (let t of e) {
     let e = String(t ?? ``).trim();
@@ -350,7 +375,7 @@ function nn(e, t) {
   return { kept: r, addedNames: o, removed: i };
 }
 
-function rn(e) {
+function renderListenersYaml(e) {
   if (!e.length) return ``;
   let t = [`listeners:`];
   for (let n of e)
@@ -359,13 +384,13 @@ function rn(e) {
       `    type: mixed`,
       `    port: ${n.port}`,
       `    listen: ${bgProxiesState.Qt}`,
-      `    proxy: ${sn(n.nodeName)}`,
+      `    proxy: ${quoteYamlString(n.nodeName)}`,
     );
   return t.join(`
 `);
 }
 
-function an(e) {
+function renderClashScript(e) {
   if (!e.length) return ``;
   let t = [
     `// 由「自助签到中转站」扩展生成 —— 一节点一本地端口，按名字锁定端口不漂移。`,
@@ -374,7 +399,7 @@ function an(e) {
     `  if (!config) return config;`,
     `  var map = {`,
   ];
-  for (let n of e) t.push(`    ${bn(n.nodeName)}: ${n.port},`);
+  for (let n of e) t.push(`    ${quoteJavaScriptString(n.nodeName)}: ${n.port},`);
   return (
     t.push(
       `  };`,
@@ -398,7 +423,7 @@ function an(e) {
   );
 }
 
-function sn(e) {
+function quoteYamlString(e) {
   return `"${e
     .replace(/\\/g, `\\\\`)
     .replace(/"/g, `\\"`)
@@ -413,7 +438,7 @@ function sn(e) {
     })}"`;
 }
 
-function cn(e, t) {
+function readListenerPortMap(e, t) {
   let n = new Map(),
     r = Array.isArray(e)
       ? e
@@ -437,17 +462,17 @@ function cn(e, t) {
   return n;
 }
 
-function mn(e) {
+function readConfiguredListeners(e) {
   let t = [],
     n = new Set();
-  for (let r of hn(e)) {
-    if (!yn(r)) continue;
-    let e = gn(r.port);
+  for (let r of readListenerCollection(e)) {
+    if (!isRecordObject(r)) continue;
+    let e = normalizeListenerPort(r.port);
     if (e === null || n.has(e)) continue;
-    let i = _n(r.name),
-      a = _n(r.proxy);
+    let i = normalizeListenerName(r.name),
+      a = normalizeListenerName(r.proxy);
     if (!i || !a) continue;
-    let o = vn(r.type);
+    let o = normalizeListenerType(r.type);
     bgProxiesState.pn.has(o) ||
       bgProxiesState.fn.has(a.toUpperCase()) ||
       (n.add(e), t.push({ listenerName: i, nodeName: a, port: e, listenerType: o }));
@@ -455,29 +480,24 @@ function mn(e) {
   return t;
 }
 
-function hn(e) {
+function readListenerCollection(e) {
   if (Array.isArray(e)) return e;
-  if (!yn(e)) return [];
+  if (!isRecordObject(e)) return [];
   let t = e.listeners;
-  return Array.isArray(t) ? t : yn(t) ? Object.values(t) : [];
+  return Array.isArray(t) ? t : isRecordObject(t) ? Object.values(t) : [];
 }
 
-function gn(e) {
-  return typeof e != `number` ||
-    !Number.isInteger(e) ||
-    e < bgProxiesState.ln ||
-    e > bgProxiesState.un
-    ? null
-    : e;
+function normalizeListenerPort(e) {
+  return !Number.isInteger(e) || e < bgProxiesState.ln || e > bgProxiesState.un ? null : e;
 }
 
-function _n(e) {
+function normalizeListenerName(e) {
   if (typeof e != `string`) return ``;
   let t = e.trim();
   return !t || t.length > bgProxiesState.dn ? `` : t;
 }
 
-function vn(e) {
+function normalizeListenerType(e) {
   return typeof e == `string`
     ? e
         .trim()
@@ -486,11 +506,11 @@ function vn(e) {
     : ``;
 }
 
-function yn(e) {
+function isRecordObject(e) {
   return !!e && typeof e == `object` && !Array.isArray(e);
 }
 
-function bn(e) {
+function quoteJavaScriptString(e) {
   return (
     `"` +
     e
@@ -506,22 +526,25 @@ function bn(e) {
   );
 }
 
-function Cn(e) {
+function isUtilityNodeName(e) {
   let t = e.trim().toLowerCase();
   return !t || bgProxiesState.Sn.some((e) => t.includes(e.toLowerCase()));
 }
 
-function En(e) {
+function parseProxyImport(e) {
   let t = e.trim();
   if (!t) return { nodes: [], skipped: [], duplicates: 0, unsupportedNames: [], format: `unknown` };
-  if (zn(t)) return Dn(Bn(t), `clash-yaml`);
-  let n = On(t);
-  if (n !== null) return Dn(An(n), `base64`);
-  let r = An(t);
-  return Dn(r, r.nodes.length > 0 || r.skips.length > 0 ? `uri-list` : `unknown`);
+  if (isClashYaml(t)) return deduplicateProxyNodes(parseClashProxyList(t), `clash-yaml`);
+  let n = decodeBase64ProxyText(t);
+  if (n !== null) return deduplicateProxyNodes(parseUriList(n), `base64`);
+  let r = parseUriList(t);
+  return deduplicateProxyNodes(
+    r,
+    r.nodes.length > 0 || r.skips.length > 0 ? `uri-list` : `unknown`,
+  );
 }
 
-function Dn(e, t) {
+function deduplicateProxyNodes(e, t) {
   let n = new Set(),
     r = [],
     i = 0;
@@ -541,7 +564,7 @@ function Dn(e, t) {
       t.reason === `unsupported-scheme` &&
         t.name &&
         !s.has(t.name) &&
-        !Cn(t.name) &&
+        !isUtilityNodeName(t.name) &&
         (s.add(t.name), o.push(t.name)));
   }
   return {
@@ -555,49 +578,49 @@ function Dn(e, t) {
   };
 }
 
-function On(e) {
+function decodeBase64ProxyText(e) {
   let t = e.replace(/\s+/g, ``);
   if (!/^[A-Za-z0-9+/_-]+={0,2}$/.test(t)) return null;
   try {
     let e = t.replace(/-/g, `+`).replace(/_/g, `/`),
       n = e.padEnd(Math.ceil(e.length / 4) * 4, `=`),
-      r = kn(atob(n));
+      r = decodeUtf8(atob(n));
     return r.includes(`://`) ? r : null;
   } catch {
     return null;
   }
 }
 
-function kn(e) {
+function decodeUtf8(e) {
   let t = Uint8Array.from(e, (e) => e.charCodeAt(0));
   return new TextDecoder().decode(t);
 }
 
-function An(e) {
+function parseUriList(e) {
   let t = { nodes: [], skips: [] };
   for (let n of e.split(/\r?\n/)) {
     let e = n.trim().replace(/^[-*]\s+/, ``);
     if (!e || e.startsWith(`#`)) continue;
     let r = /^([a-z][a-z0-9+.-]*):\/\/(.*)$/i.exec(e);
     if (!r) {
-      let n = jn(e);
+      let n = parseHostPortLine(e);
       n && t.nodes.push(n);
       continue;
     }
     let i = r[1].toLowerCase(),
       a = bgProxiesState.wn[i];
     if (!a || !bgProxiesState.xn.has(a)) {
-      let e = Mn(i, r[2]);
+      let e = readUnsupportedProxyName(i, r[2]);
       t.skips.push({ reason: `unsupported-scheme`, scheme: i, ...(e ? { name: e } : {}) });
       continue;
     }
-    let o = Nn(a, r[2]);
+    let o = parseProxyUri(a, r[2]);
     o ? t.nodes.push(o) : t.skips.push({ reason: `malformed`, scheme: i });
   }
   return t;
 }
 
-function jn(e) {
+function parseHostPortLine(e) {
   let t = /^(?:(https?|socks4|socks5|socks)\s+)?(\[[^\]]+\]|[^\s:@]+)(?::|\s+)(\d{1,5})$/i.exec(e);
   if (!t) return null;
   let n = bgProxiesState.wn[(t[1] ?? `http`).toLowerCase()],
@@ -607,16 +630,16 @@ function jn(e) {
     ? null
     : {
         name: `${r.replace(/^\[|\]$/g, ``)}:${i}`,
-        scheme: ge({ scheme: n, host: r }),
+        scheme: normalizeProxyScheme({ scheme: n, host: r }),
         host: r.replace(/^\[|\]$/g, ``),
         port: i,
         sourceLabel: `手动导入`,
       };
 }
 
-function Mn(e, t) {
+function readUnsupportedProxyName(e, t) {
   if (e === `vmess`) {
-    let e = Ln(t.split(/[?#]/)[0] ?? ``);
+    let e = decodeBase64Text(t.split(/[?#]/)[0] ?? ``);
     if (!e) return null;
     try {
       let t = JSON.parse(e),
@@ -627,25 +650,25 @@ function Mn(e, t) {
     }
   }
   let n = t.indexOf(`#`);
-  return n < 0 ? null : Rn(t.slice(n + 1)).trim() || null;
+  return n < 0 ? null : decodeUriComponentSafe(t.slice(n + 1)).trim() || null;
 }
 
-function Nn(e, t) {
+function parseProxyUri(e, t) {
   let n = t.indexOf(`#`),
-    r = n >= 0 ? Rn(t.slice(n + 1)).trim() : ``,
+    r = n >= 0 ? decodeUriComponentSafe(t.slice(n + 1)).trim() : ``,
     i = n >= 0 ? t.slice(0, n) : t;
   if (((i = i.split(/[/?]/)[0] ?? ``), !i)) return null;
   let a = ``,
     o = i.lastIndexOf(`@`);
   o >= 0 && ((a = i.slice(0, o)), (i = i.slice(o + 1)));
-  let s = Pn(i);
+  let s = parseHostAndPort(i);
   if (!s) return null;
   let c = s.port ?? bgProxiesState.Tn[e];
   if (!Number.isInteger(c) || c <= 0 || c > 65535) return null;
-  let { username: l, password: u } = In(a);
+  let { username: l, password: u } = parseProxyCredentials(a);
   return {
     name: r || `${s.host}:${c}`,
-    scheme: ge({ scheme: e, host: s.host }),
+    scheme: normalizeProxyScheme({ scheme: e, host: s.host }),
     host: s.host,
     port: c,
     ...(l ? { username: l } : {}),
@@ -653,7 +676,7 @@ function Nn(e, t) {
   };
 }
 
-function Pn(e) {
+function parseHostAndPort(e) {
   if (e.startsWith(`[`)) {
     let t = e.indexOf(`]`);
     if (t < 0) return null;
@@ -661,28 +684,28 @@ function Pn(e) {
       r = e.slice(t + 1);
     return r
       ? r.startsWith(`:`)
-        ? { host: n, port: Fn(r.slice(1)) ?? void 0 }
+        ? { host: n, port: parsePort(r.slice(1)) ?? void 0 }
         : null
       : { host: n };
   }
   let t = e.lastIndexOf(`:`);
   if (t < 0) return e ? { host: e } : null;
   let n = e.slice(0, t),
-    r = Fn(e.slice(t + 1));
+    r = parsePort(e.slice(t + 1));
   return !n || r == null ? null : { host: n, port: r };
 }
 
-function Fn(e) {
+function parsePort(e) {
   if (!/^\d+$/.test(e)) return null;
   let t = Number(e);
   return t > 0 && t <= 65535 ? t : null;
 }
 
-function In(e) {
+function parseProxyCredentials(e) {
   if (!e) return {};
-  let t = Rn(e);
+  let t = decodeUriComponentSafe(e);
   if (!t.includes(`:`)) {
-    let e = Ln(t);
+    let e = decodeBase64Text(t);
     e?.includes(`:`) && (t = e);
   }
   let n = t.indexOf(`:`);
@@ -692,17 +715,17 @@ function In(e) {
   return { ...(r ? { username: r } : {}), ...(i ? { password: i } : {}) };
 }
 
-function Ln(e) {
+function decodeBase64Text(e) {
   if (!/^[A-Za-z0-9+/_-]+={0,2}$/.test(e)) return null;
   try {
     let t = e.replace(/-/g, `+`).replace(/_/g, `/`);
-    return kn(atob(t.padEnd(Math.ceil(t.length / 4) * 4, `=`)));
+    return decodeUtf8(atob(t.padEnd(Math.ceil(t.length / 4) * 4, `=`)));
   } catch {
     return null;
   }
 }
 
-function Rn(e) {
+function decodeUriComponentSafe(e) {
   try {
     return decodeURIComponent(e);
   } catch {
@@ -710,18 +733,18 @@ function Rn(e) {
   }
 }
 
-function zn(e) {
+function isClashYaml(e) {
   return /^\s*proxies\s*:/m.test(e);
 }
 
-function Bn(e) {
+function parseClashProxyList(e) {
   let t = { nodes: [], skips: [] },
     n = e.split(/\r?\n/),
     r = !1,
     i = [],
     a = () => {
       if (!i.length) return;
-      let e = Vn(
+      let e = parseClashProxyItem(
         i.join(`
 `),
         t,
@@ -740,27 +763,27 @@ function Bn(e) {
   return (a(), t);
 }
 
-function Vn(e, t) {
-  let n = Hn(e, `type`)?.toLowerCase();
+function parseClashProxyItem(e, t) {
+  let n = readClashField(e, `type`)?.toLowerCase();
   if (!n) return null;
   let r = bgProxiesState.wn[n];
   if (!r || !bgProxiesState.xn.has(r)) {
-    let r = Hn(e, `name`);
+    let r = readClashField(e, `name`);
     return (
       t.skips.push({ reason: `unsupported-scheme`, scheme: n, ...(r ? { name: r } : {}) }),
       null
     );
   }
-  let i = Hn(e, `server`),
-    a = Fn(Hn(e, `port`) ?? ``);
+  let i = readClashField(e, `server`),
+    a = parsePort(readClashField(e, `port`) ?? ``);
   if (!i || a == null) return (t.skips.push({ reason: `malformed`, scheme: n }), null);
-  let o = Hn(e, `tls`)?.toLowerCase() === `true`,
+  let o = readClashField(e, `tls`)?.toLowerCase() === `true`,
     s = r === `http` && o ? `https` : r,
-    c = Hn(e, `username`),
-    l = Hn(e, `password`);
+    c = readClashField(e, `username`),
+    l = readClashField(e, `password`);
   return {
-    name: Hn(e, `name`) || `${i}:${a}`,
-    scheme: ge({ scheme: s, host: i }),
+    name: readClashField(e, `name`) || `${i}:${a}`,
+    scheme: normalizeProxyScheme({ scheme: s, host: i }),
     host: i,
     port: a,
     ...(c ? { username: c } : {}),
@@ -768,7 +791,7 @@ function Vn(e, t) {
   };
 }
 
-function Hn(e, t) {
+function readClashField(e, t) {
   let n = RegExp(`(?:^|[\\s{,])${t}\\s*:\\s*([^,}\\n]+)`, `i`).exec(e);
   if (!n) return null;
   let r = n[1]
@@ -779,7 +802,7 @@ function Hn(e, t) {
   return (i ? i[2] : r).trim() || null;
 }
 
-function Un(e) {
+function normalizeSafeSubscriptionUrl(e) {
   let t = String(e ?? ``).trim();
   if (!t) return null;
   let n;
@@ -803,16 +826,16 @@ function Un(e) {
     : n.href;
 }
 
-function Gn(e) {
+function isIgnoredNodeName(e) {
   let t = e.trim().toLowerCase();
   return !t || bgProxiesState.Wn.some((e) => t.includes(e.toLowerCase()));
 }
 
-function Kn(e, t) {
-  let n = En(e).unsupportedNames.filter((e) => !Gn(e)),
-    r = t.filter((e) => !Gn(e.nodeName)),
-    i = nn(n, r),
-    a = tn([...i.kept.map((e) => e.nodeName), ...i.addedNames], void 0, void 0, r),
+function buildListenerImport(e, t) {
+  let n = parseProxyImport(e).unsupportedNames.filter((e) => !isIgnoredNodeName(e)),
+    r = t.filter((e) => !isIgnoredNodeName(e.nodeName)),
+    i = reconcileListenerNames(n, r),
+    a = planListenerEntries([...i.kept.map((e) => e.nodeName), ...i.addedNames], void 0, void 0, r),
     o = new Set(i.addedNames);
   return {
     entries: a.entries,
@@ -822,16 +845,16 @@ function Kn(e, t) {
   };
 }
 
-async function qn() {
+async function readListenerPlan() {
   let e = await bgPlatformState.t.get(bgPlatformState.r.listenerPlan, []);
   return Array.isArray(e) ? e : [];
 }
 
-async function Jn(e) {
+async function saveListenerPlan(e) {
   await bgPlatformState.t.set(bgPlatformState.r.listenerPlan, [...e]);
 }
 
-function Yn() {
+function createOperationQueue() {
   let e = Promise.resolve();
   return {
     run(t) {
@@ -841,11 +864,11 @@ function Yn() {
   };
 }
 
-function Xn(e) {
+function isTopFrame(e) {
   return e === 0;
 }
 
-function ua(e) {
+function normalizeProxyNameKey(e) {
   return e
     .replace(/^\s*[[［(（]\s*[A-Za-z]{2}\s*[\]］)）]\s*/u, ``)
     .replace(/[(（]\s*\d{2,5}\s*[)）]\s*$/u, ``)
@@ -854,7 +877,7 @@ function ua(e) {
     .trim();
 }
 
-function da(e) {
+function proxyEndpointKey(e) {
   let t = e.host.trim().toLowerCase(),
     n = t.startsWith(`[`) && t.endsWith(`]`) ? t.slice(1, -1) : t;
   return n === `localhost` || n === `127.0.0.1` || n === `::1` || n === `0:0:0:0:0:0:0:1`
@@ -862,11 +885,11 @@ function da(e) {
     : `${e.scheme}://${n}:${e.port}`;
 }
 
-function fa(e, t) {
+function planProxyImport(e, t) {
   let n = new Map();
   for (let t of e) {
     if (t.nameOnly !== !0) continue;
-    let e = ua(t.name);
+    let e = normalizeProxyNameKey(t.name);
     if (!e) continue;
     let r = n.get(e) ?? [];
     (r.push(t), n.set(e, r));
@@ -874,7 +897,7 @@ function fa(e, t) {
   let r = new Map();
   for (let t of e) {
     if (t.nameOnly === !0) continue;
-    let e = da(t),
+    let e = proxyEndpointKey(t),
       n = r.get(e) ?? [];
     (n.push(t), r.set(e, n));
   }
@@ -888,10 +911,10 @@ function fa(e, t) {
       o.push(e);
       continue;
     }
-    let t = da(e);
+    let t = proxyEndpointKey(e);
     if (c.has(t)) continue;
     c.add(t);
-    let l = ua(e.name),
+    let l = normalizeProxyNameKey(e.name),
       u = l ? (n.get(l) ?? []) : [],
       d = l && !s.has(l) ? u[0] : void 0,
       f = r.get(t) ?? [];
@@ -936,16 +959,16 @@ function fa(e, t) {
   return { upgrades: i, merges: a, additions: o };
 }
 
-function go(e) {
+function assignableProxyIds(e) {
   return new Set(e.filter((e) => e.nameOnly !== !0).map((e) => e.id));
 }
 
-function _o(e, t, n, r, i) {
-  let { upgrades: a, merges: o, additions: s } = fa(e, r),
+function applyProxyImportPlan(e, t, n, r, i) {
+  let { upgrades: a, merges: o, additions: s } = planProxyImport(e, r),
     c = new Map(a.map((e) => [e.id, e.patch])),
     l = new Map(o.map(({ fromId: e, toId: t }) => [e, t])),
     u = new Set(l.keys()),
-    d = (e) => (e.nameOnly ? `name:${e.name.trim()}` : da(e)),
+    d = (e) => (e.nameOnly ? `name:${e.name.trim()}` : proxyEndpointKey(e)),
     f = e.flatMap((e) => {
       if (u.has(e.id)) return [];
       let t = c.get(e.id);
@@ -959,8 +982,10 @@ function _o(e, t, n, r, i) {
     let t = d(e);
     p.has(t) || (p.add(t), m.push({ ...e, id: bgPlatformState.createPrefixedId(`px`) }));
   }
-  let h = i ? new Set(r.filter((e) => e.nameOnly !== !0).map(da)) : void 0,
-    g = i ? new Set(r.filter((e) => e.nameOnly === !0).map((e) => ua(e.name))) : void 0,
+  let h = i ? new Set(r.filter((e) => e.nameOnly !== !0).map(proxyEndpointKey)) : void 0,
+    g = i
+      ? new Set(r.filter((e) => e.nameOnly === !0).map((e) => normalizeProxyNameKey(e.name)))
+      : void 0,
     _ = new Set();
   for (let e of t) e.proxyId && _.add(e.proxyId);
   for (let e of n) e.proxyId && _.add(e.proxyId);
@@ -972,8 +997,8 @@ function _o(e, t, n, r, i) {
       .filter((e) =>
         !i ||
         e.sourceLabel !== i ||
-        (e.nameOnly !== !0 && h?.has(da(e))) ||
-        (e.nameOnly === !0 && g?.has(ua(e.name)))
+        (e.nameOnly !== !0 && h?.has(proxyEndpointKey(e))) ||
+        (e.nameOnly === !0 && g?.has(normalizeProxyNameKey(e.name)))
           ? !0
           : _.has(e.id)
             ? ((y += 1), !0)
@@ -1001,11 +1026,11 @@ function _o(e, t, n, r, i) {
   };
 }
 
-function vo(e, t) {
+function assertAssignableProxy(e, t) {
   if (e && !t.has(e)) throw Error(`只能绑定有真实 HTTP/SOCKS 出口的代理；仅名称条目不能分配`);
 }
 
-function Xo(e) {
+function serializeLease(e) {
   let t = bgProxiesState.Yo.then(e, e);
   return (
     (bgProxiesState.Yo = t.then(
@@ -1016,27 +1041,28 @@ function Xo(e) {
   );
 }
 
-function Zo(e, t) {
-  if (!e) return t == null;
-  let n = _e(e);
-  return t != null && t.host === n.host && t.port === n.port;
+function matchesControlledProxy(e, t) {
+  const normalized = e ? normalizeEndpoint(e) : undefined,
+    endpointsEqual =
+      !!normalized && !!t && t.host === normalized.host && t.port === normalized.port;
+  return checkinRules().proxy_connection_decision(!!e, t != null, endpointsEqual) === 0;
 }
 
-function Qo(e, t) {
-  if (!e)
-    return t == null
-      ? null
-      : `这个账号按配置应该直连，但浏览器此刻仍被 ${t.host}:${t.port} 这条代理接管（通常是另一个签到任务或学习会话还没结束）；已放弃开始，避免在别人的出口上演示或签到`;
-  let n = _e(e),
-    r = `${n.host}:${n.port}`;
-  return t == null
-    ? `账号配置的代理 ${r} 没有生效（浏览器此刻未走本扩展代理）；已放弃开始，避免直连泄露`
-    : t.host === n.host && t.port === n.port
-      ? null
-      : `浏览器此刻走的是 ${t.host}:${t.port}，不是这个账号配置的 ${r}；已放弃在错误的出口上开始，避免学习与回放走的不是同一条线路`;
+function describeProxyMismatch(e, t) {
+  const normalized = e ? normalizeEndpoint(e) : undefined,
+    endpointsEqual =
+      !!normalized && !!t && t.host === normalized.host && t.port === normalized.port,
+    decision = checkinRules().proxy_connection_decision(!!e, t != null, endpointsEqual);
+  if (decision === 0) return null;
+  if (decision === 1)
+    return `这个账号按配置应该直连，但浏览器此刻仍被 ${t.host}:${t.port} 这条代理接管（通常是另一个签到任务或学习会话还没结束）；已放弃开始，避免在别人的出口上演示或签到`;
+  const endpoint = `${normalized.host}:${normalized.port}`;
+  return decision === 2
+    ? `账号配置的代理 ${endpoint} 没有生效（浏览器此刻未走本扩展代理）；已放弃开始，避免直连泄露`
+    : `浏览器此刻走的是 ${t.host}:${t.port}，不是这个账号配置的 ${endpoint}；已放弃在错误的出口上开始，避免学习与回放走的不是同一条线路`;
 }
 
-function ls(e) {
+function normalizeLocalGateway(e) {
   if (typeof e != `string` && typeof e != `number`) return null;
   let t = String(e).trim();
   if (!t) return null;
@@ -1052,19 +1078,19 @@ function ls(e) {
   }
 }
 
-function us(e) {
+function buildBearerHeader(e) {
   if (typeof e != `string`) return {};
   let t = e.trim();
   return !t || /[\r\n]/.test(t) ? {} : { Authorization: `Bearer ${t}` };
 }
 
-function ds(e) {
-  if (!ps(e) || !ps(e.proxies)) return [];
+function readClashNodeNames(e) {
+  if (!isRecord(e) || !isRecord(e.proxies)) return [];
   let t = [],
     n = new Set();
   for (let [r, i] of Object.entries(e.proxies)) {
-    if (!ps(i)) continue;
-    let e = fs(i.type),
+    if (!isRecord(i)) continue;
+    let e = normalizeClashNodeType(i.type),
       a = typeof i.name == `string` && i.name.trim() ? i.name.trim() : r.trim();
     if (!a || n.has(a)) continue;
     let o = Array.isArray(i.all) || bgProxiesState.ss.has(e),
@@ -1074,7 +1100,7 @@ function ds(e) {
   return t;
 }
 
-function fs(e) {
+function normalizeClashNodeType(e) {
   return typeof e == `string`
     ? e
         .trim()
@@ -1083,18 +1109,18 @@ function fs(e) {
     : ``;
 }
 
-function ps(e) {
+function isRecord(e) {
   return !!e && typeof e == `object` && !Array.isArray(e);
 }
 
-function hs(e) {
+function isClashVersionPayload(e) {
   if (!e || typeof e != `object` || Array.isArray(e)) return !1;
   let t = e.version;
   return typeof t == `string` && t.trim().length > 0 && t.length <= 128;
 }
 
-async function gs(e, { fetcher: t = fetch, timeoutMs: n = 800 } = {}) {
-  let r = e ? ls(e.address) : null;
+async function detectClashController(e, { fetcher: t = fetch, timeoutMs: n = 800 } = {}) {
+  let r = e ? normalizeLocalGateway(e.address) : null;
   if (e && !r) throw Error(`Clash controller 地址无效：只允许本机 HTTP(S) 地址`);
   let i = [
       ...new Set([
@@ -1112,13 +1138,13 @@ async function gs(e, { fetcher: t = fetch, timeoutMs: n = 800 } = {}) {
           cache: `no-store`,
           credentials: `omit`,
           redirect: `error`,
-          headers: i === r ? us(e?.secret) : {},
+          headers: i === r ? buildBearerHeader(e?.secret) : {},
         });
         if (n.status === 401 || n.status === 403)
           return { status: `found`, address: i, needsSecret: !0, verified: !1 };
         if (!n.ok) return null;
         let o = await n.text();
-        return o.length > 4096 || !hs(JSON.parse(o))
+        return o.length > 4096 || !isClashVersionPayload(JSON.parse(o))
           ? null
           : { status: `found`, address: i, needsSecret: !1, verified: !0 };
       } catch {
@@ -1141,7 +1167,7 @@ async function gs(e, { fetcher: t = fetch, timeoutMs: n = 800 } = {}) {
   );
 }
 
-async function km(e) {
+async function holdNetworkOperation(e) {
   return (
     await bgPlatformState.n.set(bgProxiesState.Dm, { kind: e, at: Date.now() }),
     async () => {
@@ -1151,7 +1177,7 @@ async function km(e) {
   );
 }
 
-async function Am() {
+async function getNetworkOperation() {
   let e = await bgPlatformState.n.get(bgProxiesState.Dm, null);
   return !e ||
     typeof e.kind != `string` ||
@@ -1165,21 +1191,23 @@ async function Am() {
         : null;
 }
 
-async function jm(e) {
-  if (await bgCheckinState.Z.busy())
+async function networkOperationBlock(e) {
+  if (await proxyTasks.isQueueBusy())
     return e === `scan`
       ? `签到队列正在使用网络配置，请完成后再扫描`
       : e === `queue`
         ? `签到队列正在使用网络配置`
         : `签到队列正在使用网络配置，请完成后再测试代理`;
-  let { active: t } = bgLearningState.Of(Object.entries(await chrome.storage.session.get(null)));
+  let { active: t } = proxyLearning.classifySessions(
+    Object.entries(await chrome.storage.session.get(null)),
+  );
   if (t.length > 0)
     return e === `scan`
       ? `有账号正在学习流程，学习会话占用着网络配置；请先结束学习再扫描`
       : e === `queue`
         ? `有账号正在学习流程，请先结束学习再开始签到（两者不能同时使用代理）`
         : `有账号正在学习流程，学习会话占用着网络配置；请先结束学习再测试代理`;
-  let n = await Am();
+  let n = await getNetworkOperation();
   if (n) {
     let t = n === `scan` ? `本机端口扫描` : `代理测活`;
     return e === `queue`
@@ -1189,30 +1217,30 @@ async function jm(e) {
   return null;
 }
 
-async function Mm(e) {
-  let { active: t, expired: n } = bgLearningState.Of(
+async function findLearningSession(e) {
+  let { active: t, expired: n } = proxyLearning.classifySessions(
     Object.entries(await chrome.storage.session.get(null)),
   );
-  for (let e of n) await bgCheckinState.Em(e);
+  for (let e of n) await proxyLearning.endSession(e);
   return t.find((t) => !e || t.accountId === e) ?? null;
 }
 
-async function oh(e, t, n, r = !1, i) {
+async function scanLocalProxyPorts(e, t, n, r = !1, i) {
   let a = e.trim();
-  if (!he(a)) return { ok: !1, error: `只支持扫描本机地址（127.0.0.1 / localhost）` };
+  if (!isLocalProxyHost(a)) return { ok: !1, error: `只支持扫描本机地址（127.0.0.1 / localhost）` };
   let o = [...new Set(t)].filter((e) => Number.isInteger(e) && e > 0 && e <= 65535);
   if (!o.length) return { ok: !1, error: `没有要扫描的端口` };
   if (o.length > bgProxiesState.rh)
     return { ok: !1, error: `一次最多扫 ${bgProxiesState.rh} 个端口，请缩小范围` };
-  let s = await sh(o, i);
+  let s = await readClashListenerPorts(o, i);
   return bgPlatformState.X(async () => {
-    let e = await jm(`scan`);
+    let e = await networkOperationBlock(`scan`);
     if (e) return { ok: !1, error: e };
-    let t = await km(`scan`);
+    let t = await holdNetworkOperation(`scan`);
     try {
       let e = [];
       for (let t of o.sort((e, t) => e - t)) {
-        let i = await je(
+        let i = await testProxyConnection(
           { id: `scan:${t}`, name: `${a}:${t}`, scheme: n, host: a, port: t },
           void 0,
           r,
@@ -1251,9 +1279,9 @@ async function oh(e, t, n, r = !1, i) {
   });
 }
 
-async function sh(e, t) {
+async function readClashListenerPorts(e, t) {
   let n = new Set(e),
-    r = t ? ls(t.address) : null;
+    r = t ? normalizeLocalGateway(t.address) : null;
   if (t && !r) return { namesByPort: new Map(), status: `invalid` };
   let i = r ? [r] : bgProxiesState.ms.map((e) => `http://127.0.0.1:${e}`),
     a = await Promise.all(
@@ -1266,9 +1294,9 @@ async function sh(e, t) {
               cache: `no-store`,
               redirect: `error`,
               credentials: `omit`,
-              headers: us(t?.secret),
+              headers: buildBearerHeader(t?.secret),
             }),
-            a = lh(e);
+            a = getUrlPort(e);
           if (i.status === 401 || i.status === 403)
             return {
               namesByPort: new Map(),
@@ -1290,7 +1318,7 @@ async function sh(e, t) {
               controllerOrigin: e,
               status: `unavailable`,
             };
-          let o = cn(await i.json(), n);
+          let o = readListenerPortMap(await i.json(), n);
           return {
             namesByPort: o,
             controllerPort: a,
@@ -1310,8 +1338,8 @@ async function sh(e, t) {
   );
 }
 
-async function ch(e) {
-  let t = ls(e.address);
+async function readClashProxyNames(e) {
+  let t = normalizeLocalGateway(e.address);
   if (!t)
     return { ok: !1, error: `Clash controller 地址无效，请填写端口、主机:端口或 http(s) 地址` };
   let n = new AbortController(),
@@ -1322,14 +1350,19 @@ async function ch(e) {
       cache: `no-store`,
       redirect: `error`,
       credentials: `omit`,
-      headers: us(e.secret),
+      headers: buildBearerHeader(e.secret),
     });
     return r.status === 401 || r.status === 403
       ? { ok: !1, error: `Clash controller 认证失败，请检查密钥` }
       : r.status === 404
         ? { ok: !1, error: `当前 Clash/Mihomo controller 不提供 /proxies 接口` }
         : r.ok
-          ? { ok: !0, feature: { clashController: { origin: t, names: ds(await r.json()) } } }
+          ? {
+              ok: !0,
+              feature: {
+                clashController: { origin: t, names: readClashNodeNames(await r.json()) },
+              },
+            }
           : { ok: !1, error: `Clash controller 返回 HTTP ${r.status}` };
   } catch (e) {
     return {
@@ -1343,7 +1376,7 @@ async function ch(e) {
   }
 }
 
-function lh(e) {
+function getUrlPort(e) {
   try {
     let t = new URL(e),
       n = t.port ? Number(t.port) : t.protocol === `https:` ? 443 : 80;
@@ -1353,29 +1386,18 @@ function lh(e) {
   }
 }
 
-async function uh(e) {
+async function detectClashControllerFeature(e) {
   try {
-    return { ok: !0, feature: { clashControllerDetect: await gs(e) } };
+    return { ok: !0, feature: { clashControllerDetect: await detectClashController(e) } };
   } catch (e) {
     return { ok: !1, error: e instanceof Error ? e.message : `检测 HTTP 控制接口失败` };
   }
 }
 
-function dh() {
-  let e = mn;
-  return typeof e == `function` ? e : void 0;
-}
-
-async function fh(e) {
-  let t = ls(e.address);
+async function parseClashListenerExits(e) {
+  let t = normalizeLocalGateway(e.address);
   if (!t)
     return { ok: !1, error: `Clash controller 地址无效，请填写端口、主机:端口或 http(s) 地址` };
-  let n = dh();
-  if (!n)
-    return {
-      ok: !1,
-      error: `BLOCKER: parseClashListenerExits 尚未导出（lib/clash/clash-listeners），无法解析内核本地出口`,
-    };
   let r = new AbortController(),
     i = setTimeout(() => r.abort(), bgProxiesState.ah * 2);
   try {
@@ -1384,14 +1406,19 @@ async function fh(e) {
       cache: `no-store`,
       redirect: `error`,
       credentials: `omit`,
-      headers: us(e.secret),
+      headers: buildBearerHeader(e.secret),
     });
     return i.status === 401 || i.status === 403
       ? { ok: !1, error: `内核控制器认证失败，请检查密钥` }
       : i.status === 404
         ? { ok: !1, error: `当前内核不提供 /listeners 接口` }
         : i.ok
-          ? { ok: !0, feature: { clashListenerExits: { origin: t, exits: n(await i.json()) } } }
+          ? {
+              ok: !0,
+              feature: {
+                clashListenerExits: { origin: t, exits: readConfiguredListeners(await i.json()) },
+              },
+            }
           : { ok: !1, error: `内核控制器返回 HTTP ${i.status}` };
   } catch (e) {
     return {
@@ -1405,7 +1432,7 @@ async function fh(e) {
   }
 }
 
-async function hh(e) {
+async function fetchSubscriptionText(e) {
   let t;
   try {
     t = new URL(e.trim());
@@ -1414,7 +1441,8 @@ async function hh(e) {
   }
   if (t.protocol !== `http:` && t.protocol !== `https:`)
     return { ok: !1, error: `只支持 http/https 的订阅地址` };
-  if (bgAccountsState.Rt(t.hostname)) return { ok: !1, error: `订阅地址指向本机或内网，已拒绝` };
+  if (proxyAccounts.isPrivateHost(t.hostname))
+    return { ok: !1, error: `订阅地址指向本机或内网，已拒绝` };
   let n = new AbortController(),
     r = setTimeout(() => n.abort(), bgProxiesState.mh);
   try {
@@ -1435,11 +1463,11 @@ async function hh(e) {
   }
 }
 
-async function gh() {
+async function checkSubscriptionDrift() {
   let e = await bgPlatformState.t.get(bgPlatformState.r.subscriptionSource, null),
-    n = e && typeof e.url == `string` ? Un(e.url) : null;
+    n = e && typeof e.url == `string` ? normalizeSafeSubscriptionUrl(e.url) : null;
   if (!n) return { ok: !1, error: `还没有保存订阅地址:先在导入页粘一次订阅并生成配置` };
-  let i = await hh(n);
+  let i = await fetchSubscriptionText(n);
   if (!i.ok)
     return (
       await bgPlatformState.t.set(bgPlatformState.r.subscriptionSource, {
@@ -1449,10 +1477,10 @@ async function gh() {
       { ok: !1, error: i.error }
     );
   let a = i.feature?.subscription?.text ?? ``,
-    o = await qn();
+    o = await readListenerPlan();
   if (!o.length) return { ok: !1, error: `还没有端口映射:先在导入页生成一次 listeners 配置` };
-  let s = Kn(a, o);
-  (await Jn(s.entries),
+  let s = buildListenerImport(a, o);
+  (await saveListenerPlan(s.entries),
     s.poolEntries.length &&
       (await bgProxiesState.store.addProxies(
         s.poolEntries.map((e) => ({ ...e, sourceLabel: `Clash Verge` })),
@@ -1480,25 +1508,25 @@ async function gh() {
   );
 }
 
-async function _h() {
+async function autoSyncSubscription() {
   let e = await bgPlatformState.t.get(bgPlatformState.r.subscriptionSource, null);
-  e && e.autoSync === !0 && typeof e.url == `string` && (await gh());
+  e && e.autoSync === !0 && typeof e.url == `string` && (await checkSubscriptionDrift());
 }
 
-async function vh(e, n) {
+async function captureSession(e, n) {
   let i = (await bgPlatformState.t.get(bgPlatformState.r.accounts, [])).find((t) => t.id === e);
   if (!i) return { ok: !1, error: `账号不存在` };
   let a = await bgPlatformState.t.get(bgPlatformState.r.sites, []),
-    o = bgSitesState.Y(i.siteId, a);
+    o = proxySites.getConfig(i.siteId, a);
   if (!o) return { ok: !1, error: `站点配置不存在` };
-  let s = n ?? (await bgCheckinState.Eh(o));
+  let s = n ?? (await proxyTasks.findSiteTab(o));
   if (s == null) return { ok: !1, error: `没找到该站点的标签页；请先在浏览器里打开并登录该站点` };
   let c = await chrome.scripting
     .executeScript({
       target: { tabId: s },
       world: `ISOLATED`,
-      func: yh,
-      args: [[...bgAccountsState.Ui], o.adapter?.siteType ?? ``],
+      func: readStoredSessionCapture,
+      args: [[...proxyAccounts.getSessionCaptureRules()], o.adapter?.siteType ?? ``],
     })
     .catch((e) => (e instanceof Error ? e.message : String(e)));
   if (typeof c == `string`) return { ok: !1, error: `无法读取该标签页：${c}` };
@@ -1512,16 +1540,16 @@ async function vh(e, n) {
     ...(l.siteType ? { siteType: l.siteType } : {}),
   };
   return (
-    await bgAccountsState.store.saveAccountSession(e, u),
+    await proxyAccounts.saveSession(e, u),
     bgPlatformState.notifyStatusChanged(),
     { ok: !0, feature: { captured: { session: u, identity: l.identity, evidence: l.evidence } } }
   );
 }
 
-function yh(e, t) {
+function readStoredSessionCapture(e, t) {
   let n = (e) => {
       if (typeof e == `string` && e.trim()) return e.trim();
-      if (typeof e == `number` && Number.isFinite(e)) return String(e);
+      if (Number.isFinite(e)) return String(e);
     },
     r = (e) => {
       let t = localStorage.getItem(e);
@@ -1559,9 +1587,9 @@ function yh(e, t) {
   return null;
 }
 
-async function bh(e) {
+async function refreshBalances(e) {
   return bgPlatformState.X(async () => {
-    let n = await jm(`test`);
+    let n = await networkOperationBlock(`test`);
     if (n) return { ok: !1, error: n };
     let [i, a] = await Promise.all([
         bgPlatformState.t.get(bgPlatformState.r.accounts, []),
@@ -1575,12 +1603,12 @@ async function bh(e) {
         s += 1;
         continue;
       }
-      let n = bgSitesState.Y(e.siteId, a);
+      let n = proxySites.getConfig(e.siteId, a);
       n
-        ? (await xh(e, n)) === `refreshed`
+        ? (await refreshAccountBalanceWithProxy(e, n)) === `refreshed`
           ? (o += 1)
           : (s += 1)
-        : (await bgRecordsState.store.saveBalanceError(t, `站点配置不存在`), (s += 1));
+        : (await proxyRecords.saveBalanceError(t, `站点配置不存在`), (s += 1));
     }
     return (
       bgPlatformState.notifyStatusChanged(),
@@ -1589,47 +1617,47 @@ async function bh(e) {
   });
 }
 
-async function xh(e, t) {
-  if (!bgCheckinState.M(t))
-    return (
-      await bgRecordsState.store.saveBalanceError(e.id, `站点地址无效，无法读取余额`),
-      `failed`
-    );
-  let n = await bgCheckinState.Eh(t, { preferCheckinPage: !0 });
+async function refreshAccountBalanceWithProxy(e, t) {
+  if (!proxyTasks.getSiteOrigin(t))
+    return (await proxyRecords.saveBalanceError(e.id, `站点地址无效，无法读取余额`), `failed`);
+  let n = await proxyTasks.findSiteTab(t, { preferCheckinPage: !0 });
   if (n != null) {
-    let r = await bgCheckinState.Oh(e, t);
-    if (r.ok && Zo(r.proxy, await we())) return Ch(e, t, n);
+    let r = await proxyTasks.resolveAccountProxy(e, t);
+    if (r.ok && matchesControlledProxy(r.proxy, await getControlledProxy()))
+      return readBalanceFromTab(e, t, n);
   }
-  let r = await bgCheckinState.Oh(e, t);
-  if (!r.ok) return (await bgRecordsState.store.saveBalanceError(e.id, r.error), `failed`);
+  let r = await proxyTasks.resolveAccountProxy(e, t);
+  if (!r.ok) return (await proxyRecords.saveBalanceError(e.id, r.error), `failed`);
   let i = await chrome.tabs.create({ url: `about:blank`, active: !1 }).catch(() => null);
   if (!i || i.id == null)
-    return (await bgRecordsState.store.saveBalanceError(e.id, `无法创建标签页`), `failed`);
+    return (await proxyRecords.saveBalanceError(e.id, `无法创建标签页`), `failed`);
   let a = i.id;
   try {
     if (r.proxy && !(await bgProxiesState.W.acquire(a, r.proxy)))
       return (
-        await bgRecordsState.store.saveBalanceError(e.id, `代理正被其他任务占用，请稍后再刷新`),
+        await proxyRecords.saveBalanceError(e.id, `代理正被其他任务占用，请稍后再刷新`),
         `failed`
       );
     if (!r.proxy) {
-      let t = Qo(void 0, await we());
-      if (t) return (await bgRecordsState.store.saveBalanceError(e.id, t), `failed`);
+      let t = describeProxyMismatch(void 0, await getControlledProxy());
+      if (t) return (await proxyRecords.saveBalanceError(e.id, t), `failed`);
     }
-    return Zo(r.proxy, await we())
-      ? (await chrome.tabs.update(a, { url: bgCheckinState.wh(t) }), await Sh(a), await Ch(e, t, a))
-      : (await bgRecordsState.store.saveBalanceError(
+    return matchesControlledProxy(r.proxy, await getControlledProxy())
+      ? (await chrome.tabs.update(a, { url: proxyTasks.getCheckinUrl(t) }),
+        await waitForTabComplete(a),
+        await readBalanceFromTab(e, t, a))
+      : (await proxyRecords.saveBalanceError(
           e.id,
           `代理未能按账号配置生效，已放弃本次余额刷新（出口不一致时读到的余额不可信）`,
         ),
         `failed`);
   } finally {
     (r.proxy && (await bgProxiesState.W.release(a).catch(() => {})),
-      await bgCheckinState.Pp(a).catch(() => {}));
+      await proxyTasks.closeTaskTab(a).catch(() => {}));
   }
 }
 
-async function Sh(e, t = 15e3) {
+async function waitForTabComplete(e, t = 15e3) {
   let n = Date.now() + t;
   for (;;) {
     let t = await chrome.tabs.get(e).catch(() => null);
@@ -1638,7 +1666,7 @@ async function Sh(e, t = 15e3) {
   }
 }
 
-async function Ch(e, n, i) {
+async function readBalanceFromTab(e, n, i) {
   let a = (() => {
       try {
         return new URL(n.loginUrl).hostname.toLowerCase() === `www.hvoy.ai`;
@@ -1646,24 +1674,20 @@ async function Ch(e, n, i) {
         return !1;
       }
     })(),
-    o = (a ? [] : bgRecordsState.vi(n)).filter((e) => bgCheckinState.N(n, e)),
-    s = bgRecordsState._i(n),
+    o = (a ? [] : proxyRecords.getBalanceEndpoints(n)).filter((e) => proxyTasks.isSameOrigin(n, e)),
+    s = proxyRecords.getIdentityBalanceRequest(n),
     c = await chrome.scripting
       .executeScript({
         target: { tabId: i },
         world: `ISOLATED`,
-        func: bgRecordsState.Si,
-        args: [o, [...bgSitesState.ar], a, s, bgSitesState.mr(n)],
+        func: proxyRecords.readPageBalance,
+        args: [o, [...proxySites.getIdentityHeaderNames()], a, s, proxySites.getTokenBootstrap(n)],
       })
       .catch((e) => (e instanceof Error ? e.message : String(e)));
   if (typeof c == `string`)
-    return (
-      await bgRecordsState.store.saveBalanceError(e.id, `无法读取该站点页面：${c}`),
-      `failed`
-    );
+    return (await proxyRecords.saveBalanceError(e.id, `无法读取该站点页面：${c}`), `failed`);
   let l = c[0]?.result;
-  if (!l)
-    return (await bgRecordsState.store.saveBalanceError(e.id, `页面没有返回余额数据`), `failed`);
+  if (!l) return (await proxyRecords.saveBalanceError(e.id, `页面没有返回余额数据`), `failed`);
   let u = l.payloads.flatMap((e) => {
       if (!e.json) return [];
       try {
@@ -1672,28 +1696,34 @@ async function Ch(e, n, i) {
         return [];
       }
     }),
-    d = l.crossOrigin ? bgRecordsState.gi(l.crossOrigin.contentType, l.crossOrigin.base64) : null,
+    d = l.crossOrigin
+      ? proxyRecords.decodeBalanceResponse(l.crossOrigin.contentType, l.crossOrigin.base64)
+      : null,
     f =
       u
         .filter((e) => /\/(?:auth\/me|user\/(?:self|info))(?:\/|\?|#|$)/i.test(e.path))
-        .map((e) => bgAccountsState.xr(e.value))
-        .find((e) => !!e) ?? (d == null ? void 0 : (bgAccountsState.xr(d) ?? void 0)),
-    p = f ? { ...f, source: `api` } : bgAccountsState.Sr(l.bodyText),
+        .map((e) => proxyAccounts.parseIdentityResponse(e.value))
+        .find((e) => !!e) ??
+      (d == null ? void 0 : (proxyAccounts.parseIdentityResponse(d) ?? void 0)),
+    p = f ? { ...f, source: `api` } : proxyAccounts.readVisibleIdentity(l.bodyText),
     [m, h] = await Promise.all([
       bgPlatformState.t.get(bgPlatformState.r.accounts, []),
       bgPlatformState.t.get(bgPlatformState.r.sites, []),
     ]),
-    g = bgLearningState.Kp(m, h, n),
+    g = proxyLearning.accountsForSite(m, h, n),
     _ = Object.fromEntries(
       g
         .filter((t) => t.id !== e.id && t.identity?.userId)
         .map((e) => [e.identity.userId, e.label || e.username]),
     ),
     v = e.identity?.userId ? _[e.identity.userId] : void 0,
-    y = bgAccountsState.Rr(e.username, l.bodyText)?.matched,
-    b = bgAccountsState.jt(e, n).loginMethod === `github` ? e.githubUsername?.trim() : void 0,
+    y = proxyAccounts.matchVisibleAccount(e.username, l.bodyText)?.matched,
+    b =
+      proxyAccounts.resolveLoginPolicy(e, n).loginMethod === `github`
+        ? e.githubUsername?.trim()
+        : void 0,
     x = e.identity?.source === `api` ? e.identity : void 0,
-    S = bgAccountsState.Ur(p, e.username, v ? void 0 : e.identity?.userId, {
+    S = proxyAccounts.compareIdentity(p, e.username, v ? void 0 : e.identity?.userId, {
       knownUsers: _,
       ...(y ? { pageAccountMatch: y } : {}),
       ...(b ? { expectedAliases: [b] } : {}),
@@ -1708,8 +1738,8 @@ async function Ch(e, n, i) {
     });
   if (S.match === `mismatch` || (g.length > 1 && S.match !== `confirmed`))
     return (
-      await bgRecordsState.store.clearBalance(e.id),
-      await bgRecordsState.store.saveBalanceError(
+      await proxyRecords.clearBalance(e.id),
+      await proxyRecords.saveBalanceError(
         e.id,
         `余额刷新已停止：当前页面身份未通过账号 ${e.username} 的核对（${S.detail}）`,
       ),
@@ -1717,35 +1747,29 @@ async function Ch(e, n, i) {
     );
   S.match === `confirmed` &&
     p?.source === `api` &&
-    (await bgAccountsState.store.saveAccountIdentity(e.id, p, { preserveBinding: !0 }));
+    (await proxyAccounts.saveIdentity(e.id, p, { preserveBinding: !0 }));
   let C = Date.now(),
-    w = bgRecordsState.ci(l.bodyText, bgCheckinState.Th(n));
+    w = proxyRecords.readRewardText(l.bodyText, proxyTasks.quotaPerUnit(n));
   w != null &&
-    (await bgRecordsState.store.saveCheckinReward(
-      e.id,
-      w.reward,
-      bgPlatformState.formatLocalDate(),
-      C,
-      w.symbol,
-    ));
+    (await proxyRecords.saveReward(e.id, w.reward, bgPlatformState.formatLocalDate(), C, w.symbol));
   for (let t of u) {
     let r = t.value,
-      i = bgRecordsState.li(r, bgCheckinState.Th(n)),
-      a = bgRecordsState.ai(w, i);
+      i = proxyRecords.parseRewardResponse(r, proxyTasks.quotaPerUnit(n)),
+      a = proxyRecords.mergeRewardObservation(w, i);
     a != null &&
       (!w || a.reward !== w.reward || a.symbol !== w.symbol) &&
       ((w = a),
-      await bgRecordsState.store.saveCheckinReward(
+      await proxyRecords.saveReward(
         e.id,
         a.reward,
         bgPlatformState.formatLocalDate(),
         C,
         a.symbol,
       ));
-    let o = bgRecordsState.mi(r);
+    let o = proxyRecords.parseBalanceResponse(r);
     if (o)
       return (
-        await bgRecordsState.store.saveBalance(e.id, {
+        await proxyRecords.saveBalance(e.id, {
           quota: o.quota,
           usedQuota: o.usedQuota,
           ...(o.symbol ? { symbol: o.symbol } : {}),
@@ -1755,10 +1779,10 @@ async function Ch(e, n, i) {
         `refreshed`
       );
   }
-  let T = d == null ? null : bgRecordsState.hi(d);
+  let T = d == null ? null : proxyRecords.parsePointsResponse(d);
   if (T)
     return (
-      await bgRecordsState.store.saveBalance(e.id, {
+      await proxyRecords.saveBalance(e.id, {
         quota: T.quota,
         usedQuota: T.usedQuota,
         ...(T.symbol ? { symbol: T.symbol } : {}),
@@ -1767,9 +1791,9 @@ async function Ch(e, n, i) {
       }),
       `refreshed`
     );
-  let E = bgRecordsState.ui(l.bodyText, n.adapter?.quotaPerUnit);
+  let E = proxyRecords.readPointsText(l.bodyText, n.adapter?.quotaPerUnit);
   return E
-    ? (await bgRecordsState.store.saveBalance(e.id, {
+    ? (await proxyRecords.saveBalance(e.id, {
         quota: E.quota,
         usedQuota: E.usedQuota,
         ...(E.symbol ? { symbol: E.symbol } : {}),
@@ -1777,7 +1801,7 @@ async function Ch(e, n, i) {
         source: `visible`,
       }),
       `refreshed`)
-    : (await bgRecordsState.store.saveBalanceError(
+    : (await proxyRecords.saveBalanceError(
         e.id,
         l.payloads.length
           ? `站点返回的数据里没有余额字段`
@@ -1786,147 +1810,57 @@ async function Ch(e, n, i) {
       `failed`);
 }
 
-Object.assign(bgProxiesState, {
-  he,
-  ge,
-  _e,
-  xe,
-  Se,
-  Ce,
-  we,
-  Te,
-  Ee,
-  De,
-  ke,
-  Ae,
-  je,
-  Me,
-  Ne,
-  Pe,
-  en,
-  tn,
-  nn,
-  rn,
-  an,
-  sn,
-  cn,
-  mn,
-  hn,
-  gn,
-  _n,
-  vn,
-  yn,
-  bn,
-  Cn,
-  En,
-  Dn,
-  On,
-  kn,
-  An,
-  jn,
-  Mn,
-  Nn,
-  Pn,
-  Fn,
-  In,
-  Ln,
-  Rn,
-  zn,
-  Bn,
-  Vn,
-  Hn,
-  Un,
-  Gn,
-  Kn,
-  qn,
-  Jn,
-  Yn,
-  Xn,
-  ua,
-  da,
-  fa,
-  go,
-  _o,
-  vo,
-  Xo,
-  Zo,
-  Qo,
-  ls,
-  us,
-  ds,
-  fs,
-  ps,
-  hs,
-  gs,
-  km,
-  Am,
-  jm,
-  Mm,
-  oh,
-  sh,
-  ch,
-  lh,
-  uh,
-  dh,
-  fh,
-  hh,
-  gh,
-  _h,
-  vh,
-  yh,
-  bh,
-  xh,
-  Sh,
-  Ch,
-});
-
 export async function handleProxiesMessage(e, i) {
   switch (e.type) {
     case `TEST_PROXY`:
-      return bgEntryState.Q(i)
-        ? bgSitesState.me(e.proxy)
+      return isExtensionPage(i)
+        ? proxySites.isNameOnlyProxy(e.proxy)
           ? {
               ok: !0,
               test: { ok: !1, ms: 0, message: `这是订阅节点名称，没有可用的浏览器代理出口` },
             }
           : bgPlatformState.X(async () => {
-              let t = await jm(`test`);
+              let t = await networkOperationBlock(`test`);
               if (t) return { ok: !1, error: t };
-              let n = await km(`test`);
+              let n = await holdNetworkOperation(`test`);
               try {
-                return { ok: !0, test: await je(e.proxy) };
+                return { ok: !0, test: await testProxyConnection(e.proxy) };
               } finally {
                 await n();
               }
             })
         : { ok: !1, error: `仅扩展管理页可以测试代理` };
     case `SCAN_LOCAL_PORTS`:
-      return bgEntryState.Q(i)
-        ? oh(e.host, e.ports, e.scheme, e.withExit === !0, e.controller)
+      return isExtensionPage(i)
+        ? scanLocalProxyPorts(e.host, e.ports, e.scheme, e.withExit === !0, e.controller)
         : { ok: !1, error: `仅扩展管理页可以扫描本机端口` };
     case `READ_CLASH_PROXIES`:
-      return bgEntryState.Q(i)
-        ? ch(e.controller)
+      return isExtensionPage(i)
+        ? readClashProxyNames(e.controller)
         : { ok: !1, error: `仅扩展管理页可以读取 Clash 节点` };
     case `DETECT_CLASH_CONTROLLER`:
-      return bgEntryState.Q(i)
-        ? uh(e.controller)
+      return isExtensionPage(i)
+        ? detectClashControllerFeature(e.controller)
         : { ok: !1, error: `仅扩展管理页可以读取内核信息` };
     case `READ_CLASH_LISTENER_EXITS`:
-      return bgEntryState.Q(i)
-        ? fh(e.controller)
+      return isExtensionPage(i)
+        ? parseClashListenerExits(e.controller)
         : { ok: !1, error: `仅扩展管理页可以读取内核信息` };
     case `SYNC_CLASH_PROXIES`:
-      return bgEntryState.Q(i)
+      return isExtensionPage(i)
         ? {
             ok: !0,
             feature: { clashConfigSync: await bgProxiesState.store.syncClashProxies(e.inputs) },
           }
         : { ok: !1, error: `仅扩展管理页可以同步 Clash 配置` };
     case `FETCH_SUBSCRIPTION`:
-      return bgEntryState.Q(i) ? hh(e.url) : { ok: !1, error: `仅扩展管理页可以拉取订阅` };
+      return isExtensionPage(i)
+        ? fetchSubscriptionText(e.url)
+        : { ok: !1, error: `仅扩展管理页可以拉取订阅` };
     case `CHECK_LISTENER_DRIFT`:
-      return bgEntryState.Q(i) ? gh() : { ok: !1, error: `仅扩展管理页可以检查订阅更新` };
+      return isExtensionPage(i)
+        ? checkSubscriptionDrift()
+        : { ok: !1, error: `仅扩展管理页可以检查订阅更新` };
   }
 }
 
@@ -1945,456 +1879,368 @@ export async function handleProxiesMutation(e) {
   }
 }
 
-export function initializeBackgroundProxies(step) {
-  switch (step) {
-    case 37: {
-      bgProxiesState.ve = null;
-      break;
-    }
-    case 38: {
-      bgProxiesState.ye = !1;
-      break;
-    }
-    case 39: {
-      bgProxiesState.be = `这是订阅节点名称，没有可用的浏览器代理出口`;
-      break;
-    }
-    case 40: {
-      bgProxiesState.Oe = [
-        { url: `https://ipapi.co/json/`, ip: `ip`, country: `country_name` },
-        { url: `https://ipwho.is/`, ip: `ip`, country: `country` },
-      ];
-      break;
-    }
-    case 58: {
-      bgProxiesState.Yt = 7901;
-      break;
-    }
-    case 59: {
-      bgProxiesState.Xt = [
-        1053,
-        7890,
-        7891,
-        7897,
-        7898,
-        7899,
-        ...Array.from({ length: 10 }, (e, t) => 9090 + t),
-      ];
-      break;
-    }
-    case 60: {
-      bgProxiesState.Zt = bgProxiesState.Yt;
-      break;
-    }
-    case 61: {
-      bgProxiesState.Qt = `127.0.0.1`;
-      break;
-    }
-    case 62: {
-      bgProxiesState.$t = 65535;
-      break;
-    }
-    case 63: {
-      bgProxiesState.on = RegExp(`[\\u0000-\\u001f\\u007f\\u0085\u2028\u2029]`, `g`);
-      break;
-    }
-    case 64: {
-      bgProxiesState.ln = 1;
-      break;
-    }
-    case 65: {
-      bgProxiesState.un = 65535;
-      break;
-    }
-    case 66: {
-      bgProxiesState.dn = 200;
-      break;
-    }
-    case 67: {
-      bgProxiesState.fn = new Set([
-        `COMPATIBLE`,
-        `DIRECT`,
-        `GLOBAL`,
-        `PASS`,
-        `REJECT`,
-        `REJECT-DROP`,
-      ]);
-      break;
-    }
-    case 68: {
-      bgProxiesState.pn = new Set([`compatible`, `direct`, `pass`, `reject`, `rejectdrop`]);
-      break;
-    }
-    case 69: {
-      bgProxiesState.xn = new Set([`http`, `https`, `socks4`, `socks5`]);
-      break;
-    }
-    case 70: {
-      bgProxiesState.Sn = [
-        `剩余流量`,
-        `套餐到期`,
-        `过滤掉`,
-        `距离下次`,
-        `重置`,
-        `官网`,
-        `订阅`,
-        `有效期`,
-        `到期时间`,
-        `剩余时间`,
-        `流量重置`,
-        `请勿`,
-        `群组`,
-        `客服`,
-        `telegram`,
-        `教程`,
-        `电报群`,
-        `防失联`,
-        `t.me`,
-        `github.com`,
-        `客户端`,
-        `官网使用文档`,
-        `发布页`,
-        `频道`,
-      ];
-      break;
-    }
-    case 71: {
-      bgProxiesState.wn = {
-        http: `http`,
-        https: `https`,
-        socks: `socks5`,
-        socks4: `socks4`,
-        socks5: `socks5`,
-        socks5h: `socks5`,
-      };
-      break;
-    }
-    case 72: {
-      bgProxiesState.Tn = { http: 80, https: 443, socks4: 1080, socks5: 1080 };
-      break;
-    }
-    case 73: {
-      bgProxiesState.Wn = [
-        `剩余流量`,
-        `套餐到期`,
-        `过滤掉`,
-        `距离下次`,
-        `重置`,
-        `官网`,
-        `订阅`,
-        `有效期`,
-        `到期时间`,
-        `剩余时间`,
-        `流量重置`,
-        `请勿`,
-        `群组`,
-        `客服`,
-        `telegram`,
-        `教程`,
-        `电报群`,
-        `防失联`,
-        `t.me`,
-        `github.com`,
-        `客户端`,
-        `发布页`,
-        `频道`,
-      ];
-      break;
-    }
-    case 140: {
-      Object.assign(bgProxiesState.store, {
-        addProxy(e) {
-          return bgPlatformState.withAppDataLock(async () => {
-            let n = await bgPlatformState.t.get(bgPlatformState.r.proxies, []);
-            await bgPlatformState.t.set(
-              bgPlatformState.r.proxies,
-              n.concat({ ...e, id: bgPlatformState.createPrefixedId(`px`) }),
-            );
-          });
-        },
-      });
-      break;
-    }
-    case 141: {
-      Object.assign(bgProxiesState.store, {
-        addProxies(e) {
-          return bgPlatformState.withAppDataLock(async () => {
-            let [n, i, a] = await Promise.all([
-                bgPlatformState.t.get(bgPlatformState.r.proxies, []),
-                bgPlatformState.t.get(bgPlatformState.r.accounts, []),
-                bgPlatformState.t.get(bgPlatformState.r.sites, []),
-              ]),
-              o = _o(n, i, a, e);
-            if (o.changed) {
-              let e = { [bgPlatformState.r.proxies]: o.proxies };
-              (o.accounts.some((e, t) => e !== i[t]) &&
-                (e[bgPlatformState.r.accounts] = o.accounts),
-                o.sites.some((e, t) => e !== a[t]) && (e[bgPlatformState.r.sites] = o.sites),
-                await bgPlatformState.t.setMany(e));
-            }
-            return { added: o.added, skipped: o.skipped, upgraded: o.upgraded };
-          });
-        },
-      });
-      break;
-    }
-    case 142: {
-      Object.assign(bgProxiesState.store, {
-        syncClashProxies(e) {
-          return bgPlatformState.withAppDataLock(async () => {
-            let [n, i, a] = await Promise.all([
-                bgPlatformState.t.get(bgPlatformState.r.proxies, []),
-                bgPlatformState.t.get(bgPlatformState.r.accounts, []),
-                bgPlatformState.t.get(bgPlatformState.r.sites, []),
-              ]),
-              o = _o(n, i, a, e, `Clash Verge`);
-            return (
-              o.changed &&
-                (await bgPlatformState.t.setMany({
-                  [bgPlatformState.r.proxies]: o.proxies,
-                  [bgPlatformState.r.accounts]: o.accounts,
-                  [bgPlatformState.r.sites]: o.sites,
-                })),
-              {
-                added: o.added,
-                skipped: o.skipped,
-                upgraded: o.upgraded,
-                removed: o.removed,
-                keptInUse: o.keptInUse,
-              }
-            );
-          });
-        },
-      });
-      break;
-    }
-    case 143: {
-      Object.assign(bgProxiesState.store, {
-        updateProxy(e, n) {
-          return bgPlatformState.withAppDataLock(async () => {
-            let i = await bgPlatformState.t.get(bgPlatformState.r.proxies, []);
-            await bgPlatformState.t.set(
-              bgPlatformState.r.proxies,
-              i.map((t) => (t.id === e ? { ...t, ...n } : t)),
-            );
-          });
-        },
-      });
-      break;
-    }
-    case 144: {
-      Object.assign(bgProxiesState.store, {
-        removeProxy(e) {
-          return bgPlatformState.withAppDataLock(async () => {
-            let [n, i, a] = await Promise.all([
+export const proxiesStartup = {
+  initializeProxyDiscovery() {
+    bgProxiesState.ve = null;
+    bgProxiesState.ye = !1;
+    bgProxiesState.be = `这是订阅节点名称，没有可用的浏览器代理出口`;
+    bgProxiesState.Oe = [
+      { url: `https://ipapi.co/json/`, ip: `ip`, country: `country_name` },
+      { url: `https://ipwho.is/`, ip: `ip`, country: `country` },
+    ];
+  },
+  initializeListenerRules() {
+    bgProxiesState.Yt = 7901;
+    bgProxiesState.Xt = [
+      1053,
+      7890,
+      7891,
+      7897,
+      7898,
+      7899,
+      ...Array.from({ length: 10 }, (e, t) => 9090 + t),
+    ];
+    bgProxiesState.Zt = bgProxiesState.Yt;
+    bgProxiesState.Qt = `127.0.0.1`;
+    bgProxiesState.$t = 65535;
+    bgProxiesState.on = RegExp(`[\\u0000-\\u001f\\u007f\\u0085\u2028\u2029]`, `g`);
+    bgProxiesState.ln = 1;
+    bgProxiesState.un = 65535;
+    bgProxiesState.dn = 200;
+    bgProxiesState.fn = new Set([
+      `COMPATIBLE`,
+      `DIRECT`,
+      `GLOBAL`,
+      `PASS`,
+      `REJECT`,
+      `REJECT-DROP`,
+    ]);
+    bgProxiesState.pn = new Set([`compatible`, `direct`, `pass`, `reject`, `rejectdrop`]);
+    bgProxiesState.xn = new Set([`http`, `https`, `socks4`, `socks5`]);
+    bgProxiesState.Sn = [
+      `剩余流量`,
+      `套餐到期`,
+      `过滤掉`,
+      `距离下次`,
+      `重置`,
+      `官网`,
+      `订阅`,
+      `有效期`,
+      `到期时间`,
+      `剩余时间`,
+      `流量重置`,
+      `请勿`,
+      `群组`,
+      `客服`,
+      `telegram`,
+      `教程`,
+      `电报群`,
+      `防失联`,
+      `t.me`,
+      `github.com`,
+      `客户端`,
+      `官网使用文档`,
+      `发布页`,
+      `频道`,
+    ];
+    bgProxiesState.wn = {
+      http: `http`,
+      https: `https`,
+      socks: `socks5`,
+      socks4: `socks4`,
+      socks5: `socks5`,
+      socks5h: `socks5`,
+    };
+    bgProxiesState.Tn = { http: 80, https: 443, socks4: 1080, socks5: 1080 };
+    bgProxiesState.Wn = [
+      `剩余流量`,
+      `套餐到期`,
+      `过滤掉`,
+      `距离下次`,
+      `重置`,
+      `官网`,
+      `订阅`,
+      `有效期`,
+      `到期时间`,
+      `剩余时间`,
+      `流量重置`,
+      `请勿`,
+      `群组`,
+      `客服`,
+      `telegram`,
+      `教程`,
+      `电报群`,
+      `防失联`,
+      `t.me`,
+      `github.com`,
+      `客户端`,
+      `发布页`,
+      `频道`,
+    ];
+  },
+  initializeProxyStore() {
+    Object.assign(bgProxiesState.store, {
+      addProxy(e) {
+        return bgPlatformState.withAppDataLock(async () => {
+          let n = await bgPlatformState.t.get(bgPlatformState.r.proxies, []);
+          await bgPlatformState.t.set(
+            bgPlatformState.r.proxies,
+            n.concat({ ...e, id: bgPlatformState.createPrefixedId(`px`) }),
+          );
+        });
+      },
+    });
+    Object.assign(bgProxiesState.store, {
+      addProxies(e) {
+        return bgPlatformState.withAppDataLock(async () => {
+          let [n, i, a] = await Promise.all([
               bgPlatformState.t.get(bgPlatformState.r.proxies, []),
-              bgPlatformState.t.get(bgPlatformState.r.sites, []),
               bgPlatformState.t.get(bgPlatformState.r.accounts, []),
-            ]);
-            await bgPlatformState.t.setMany({
-              [bgPlatformState.r.proxies]: n.filter((t) => t.id !== e),
-              [bgPlatformState.r.sites]: i.map((t) =>
-                t.proxyId === e ? { ...t, proxyId: void 0 } : t,
-              ),
-              [bgPlatformState.r.accounts]: a.map((t) => {
-                if (t.proxyId !== e) return t;
-                let n = { ...t, proxyMode: `inherit` };
-                return (delete n.proxyId, n);
-              }),
-            });
+              bgPlatformState.t.get(bgPlatformState.r.sites, []),
+            ]),
+            o = applyProxyImportPlan(n, i, a, e);
+          if (o.changed) {
+            let e = { [bgPlatformState.r.proxies]: o.proxies };
+            (o.accounts.some((e, t) => e !== i[t]) && (e[bgPlatformState.r.accounts] = o.accounts),
+              o.sites.some((e, t) => e !== a[t]) && (e[bgPlatformState.r.sites] = o.sites),
+              await bgPlatformState.t.setMany(e));
+          }
+          return { added: o.added, skipped: o.skipped, upgraded: o.upgraded };
+        });
+      },
+    });
+    Object.assign(bgProxiesState.store, {
+      syncClashProxies(e) {
+        return bgPlatformState.withAppDataLock(async () => {
+          let [n, i, a] = await Promise.all([
+              bgPlatformState.t.get(bgPlatformState.r.proxies, []),
+              bgPlatformState.t.get(bgPlatformState.r.accounts, []),
+              bgPlatformState.t.get(bgPlatformState.r.sites, []),
+            ]),
+            o = applyProxyImportPlan(n, i, a, e, `Clash Verge`);
+          return (
+            o.changed &&
+              (await bgPlatformState.t.setMany({
+                [bgPlatformState.r.proxies]: o.proxies,
+                [bgPlatformState.r.accounts]: o.accounts,
+                [bgPlatformState.r.sites]: o.sites,
+              })),
+            {
+              added: o.added,
+              skipped: o.skipped,
+              upgraded: o.upgraded,
+              removed: o.removed,
+              keptInUse: o.keptInUse,
+            }
+          );
+        });
+      },
+    });
+    Object.assign(bgProxiesState.store, {
+      updateProxy(e, n) {
+        return bgPlatformState.withAppDataLock(async () => {
+          let i = await bgPlatformState.t.get(bgPlatformState.r.proxies, []);
+          await bgPlatformState.t.set(
+            bgPlatformState.r.proxies,
+            i.map((t) => (t.id === e ? { ...t, ...n } : t)),
+          );
+        });
+      },
+    });
+    Object.assign(bgProxiesState.store, {
+      removeProxy(e) {
+        return bgPlatformState.withAppDataLock(async () => {
+          let [n, i, a] = await Promise.all([
+            bgPlatformState.t.get(bgPlatformState.r.proxies, []),
+            bgPlatformState.t.get(bgPlatformState.r.sites, []),
+            bgPlatformState.t.get(bgPlatformState.r.accounts, []),
+          ]);
+          await bgPlatformState.t.setMany({
+            [bgPlatformState.r.proxies]: n.filter((t) => t.id !== e),
+            [bgPlatformState.r.sites]: i.map((t) =>
+              t.proxyId === e ? { ...t, proxyId: void 0 } : t,
+            ),
+            [bgPlatformState.r.accounts]: a.map((t) => {
+              if (t.proxyId !== e) return t;
+              let n = { ...t, proxyMode: `inherit` };
+              return (delete n.proxyId, n);
+            }),
           });
-        },
-      });
-      break;
-    }
-    case 145: {
-      Object.assign(bgProxiesState.store, {
-        assignAccountProxies(e) {
-          return bgPlatformState.withAppDataLock(async () => {
-            let [n, i] = await Promise.all([
-                bgPlatformState.t.get(bgPlatformState.r.accounts, []),
-                bgPlatformState.t.get(bgPlatformState.r.proxies, []),
-              ]),
-              a = go(i),
-              o = new Map(e.filter((e) => a.has(e.proxyId)).map((e) => [e.accountId, e]));
-            if (!o.size) return { assigned: 0 };
-            let s = 0,
-              c = n.map((e) => {
-                let t = o.get(e.id);
-                if (!t) return e;
-                s += 1;
-                let n = bgAccountsState.yo(e, { proxyMode: `pool`, proxyId: t.proxyId });
-                if (t.pinned) return { ...n, proxyPinned: !0 };
-                let { proxyPinned: r, ...i } = n;
-                return i;
+        });
+      },
+    });
+    Object.assign(bgProxiesState.store, {
+      assignAccountProxies(e) {
+        return bgPlatformState.withAppDataLock(async () => {
+          let [n, i] = await Promise.all([
+              bgPlatformState.t.get(bgPlatformState.r.accounts, []),
+              bgPlatformState.t.get(bgPlatformState.r.proxies, []),
+            ]),
+            a = assignableProxyIds(i),
+            o = new Map(e.filter((e) => a.has(e.proxyId)).map((e) => [e.accountId, e]));
+          if (!o.size) return { assigned: 0 };
+          let s = 0,
+            c = n.map((e) => {
+              let t = o.get(e.id);
+              if (!t) return e;
+              s += 1;
+              let n = proxyAccounts.normalizeAccount(e, {
+                proxyMode: `pool`,
+                proxyId: t.proxyId,
               });
-            return (
-              s && (await bgPlatformState.t.set(bgPlatformState.r.accounts, c)),
-              { assigned: s }
+              if (t.pinned) return { ...n, proxyPinned: !0 };
+              let { proxyPinned: r, ...i } = n;
+              return i;
+            });
+          return (
+            s && (await bgPlatformState.t.set(bgPlatformState.r.accounts, c)),
+            { assigned: s }
+          );
+        });
+      },
+    });
+  },
+  initializeProxyLeases() {
+    bgProxiesState.U = `proxyHolderTabId`;
+    bgProxiesState.Yo = Promise.resolve();
+    bgProxiesState.W = {
+      holder() {
+        return serializeLease(() => bgPlatformState.n.get(bgProxiesState.U, null));
+      },
+      acquire(tabId, proxy) {
+        return serializeLease(async () => {
+          const holder = await bgPlatformState.n.get(bgProxiesState.U, null),
+            holderAlive = holder != null && holder !== tabId ? await hasOpenTab(holder) : false,
+            action =
+              proxyLeaseActions[
+                checkinRules().acquire_proxy_lease(holder ?? 0, tabId, holderAlive)
+              ];
+          if (action === `refuse`) return false;
+          if (action === `replace`) {
+            await clearProxy();
+            await bgPlatformState.n.remove(bgProxiesState.U);
+          }
+          await bgPlatformState.n.set(bgProxiesState.U, tabId);
+          try {
+            await applyProxy(proxy);
+            return true;
+          } catch (t) {
+            throw (
+              await clearProxy().catch(() => {}),
+              (await bgPlatformState.n.get(bgProxiesState.U, null)) === tabId &&
+                (await bgPlatformState.n.remove(bgProxiesState.U)),
+              t
             );
-          });
-        },
-      });
-      break;
-    }
-    case 169: {
-      bgProxiesState.U = `proxyHolderTabId`;
-      break;
-    }
-    case 170: {
-      bgProxiesState.Yo = Promise.resolve();
-      break;
-    }
-    case 171: {
-      bgProxiesState.W = {
-        holder() {
-          return Xo(() => bgPlatformState.n.get(bgProxiesState.U, null));
-        },
-        acquire(e, t) {
-          return Xo(async () => {
-            let r = await bgPlatformState.n.get(bgProxiesState.U, null);
-            if (r != null && r !== e) {
-              if (
-                await chrome.tabs
-                  .get(r)
-                  .then(() => !0)
-                  .catch(() => !1)
-              )
-                return !1;
-              (await Ce(), await bgPlatformState.n.remove(bgProxiesState.U));
-            }
-            await bgPlatformState.n.set(bgProxiesState.U, e);
-            try {
-              return (await xe(t), !0);
-            } catch (t) {
-              throw (
-                await Ce().catch(() => {}),
-                (await bgPlatformState.n.get(bgProxiesState.U, null)) === e &&
-                  (await bgPlatformState.n.remove(bgProxiesState.U)),
-                t
-              );
-            }
-          });
-        },
-        transfer(e, t) {
-          return Xo(async () => {
-            if (e === t) return !0;
-            let r = await bgPlatformState.n.get(bgProxiesState.U, null);
-            return r === t
-              ? chrome.tabs
-                  .get(t)
-                  .then(() => !0)
-                  .catch(() => !1)
-              : r !== e ||
-                  !(await chrome.tabs
-                    .get(t)
-                    .then(() => !0)
-                    .catch(() => !1))
-                ? !1
-                : (await bgPlatformState.n.set(bgProxiesState.U, t), !0);
-          });
-        },
-        release(e) {
-          return Xo(async () => {
-            let t = await bgPlatformState.n.get(bgProxiesState.U, null);
-            if (t !== e) {
-              if (
-                t == null ||
-                (await chrome.tabs
-                  .get(t)
-                  .then(() => !0)
-                  .catch(() => !1))
-              )
-                return;
-              (await Ce(), await bgPlatformState.n.remove(bgProxiesState.U));
-            } else (await Ce(), await bgPlatformState.n.remove(bgProxiesState.U));
-          });
-        },
-        recover(e = []) {
-          return Xo(async () => {
-            let t = await bgPlatformState.n.get(bgProxiesState.U, null);
-            (t != null &&
-              e.includes(t) &&
-              (await chrome.tabs
-                .get(t)
-                .then(() => !0)
-                .catch(() => !1))) ||
-              (t != null && (await Ce(), await bgPlatformState.n.remove(bgProxiesState.U)));
-          });
-        },
-      };
-      break;
-    }
-    case 172: {
-      bgProxiesState.as = new Set([`http:`, `https:`]);
-      break;
-    }
-    case 173: {
-      bgProxiesState.os = new Set([`compatible`, `direct`, `pass`, `reject`, `rejectdrop`]);
-      break;
-    }
-    case 174: {
-      bgProxiesState.ss = new Set([
-        `fallback`,
-        `loadbalance`,
-        `relay`,
-        `selector`,
-        `smart`,
-        `urltest`,
-      ]);
-      break;
-    }
-    case 175: {
-      bgProxiesState.cs = new Set([
-        `COMPATIBLE`,
-        `DIRECT`,
-        `GLOBAL`,
-        `PASS`,
-        `REJECT`,
-        `REJECT-DROP`,
-      ]);
-      break;
-    }
-    case 176: {
-      bgProxiesState.ms = [9097, 9090, 9095, 9096, 9091, 9092, 9093, 9094, 9098, 9099];
-      break;
-    }
-    case 300: {
-      bgProxiesState.Bp = `listener-sync`;
-      break;
-    }
-    case 314: {
-      bgProxiesState.Dm = `networkToolLock`;
-      break;
-    }
-    case 315: {
-      bgProxiesState.Om = 3e5;
-      break;
-    }
-    case 318: {
-      bgProxiesState.rh = 64;
-      break;
-    }
-    case 319: {
-      bgProxiesState.ih = 8e3;
-      break;
-    }
-    case 320: {
-      bgProxiesState.ah = 1500;
-      break;
-    }
-    case 321: {
-      bgProxiesState.ph = 2097152;
-      break;
-    }
-    case 322: {
-      bgProxiesState.mh = 15e3;
-      break;
-    }
-  }
+          }
+        });
+      },
+      transfer(sourceTabId, targetTabId) {
+        return serializeLease(async () => {
+          const holder = await bgPlatformState.n.get(bgProxiesState.U, null),
+            targetAlive = await hasOpenTab(targetTabId),
+            action =
+              proxyLeaseActions[
+                checkinRules().transfer_proxy_lease(
+                  holder ?? 0,
+                  sourceTabId,
+                  targetTabId,
+                  targetAlive,
+                )
+              ];
+          if (action === `refuse`) return false;
+          if (action === `transfer`) await bgPlatformState.n.set(bgProxiesState.U, targetTabId);
+          return true;
+        });
+      },
+      release(tabId) {
+        return serializeLease(async () => {
+          const holder = await bgPlatformState.n.get(bgProxiesState.U, null),
+            holderAlive = holder != null && holder !== tabId ? await hasOpenTab(holder) : false,
+            action =
+              proxyLeaseActions[
+                checkinRules().release_proxy_lease(holder ?? 0, tabId, holderAlive)
+              ];
+          if (action === `keep`) return;
+          await clearProxy();
+          await bgPlatformState.n.remove(bgProxiesState.U);
+        });
+      },
+      recover(allowedTabIds = []) {
+        return serializeLease(async () => {
+          const holder = await bgPlatformState.n.get(bgProxiesState.U, null);
+          if (holder == null) return;
+          const alive = await hasOpenTab(holder),
+            action =
+              proxyLeaseActions[
+                checkinRules().recover_proxy_lease(holder, allowedTabIds.includes(holder), alive)
+              ];
+          if (action === `clear`) {
+            await clearProxy();
+            await bgPlatformState.n.remove(bgProxiesState.U);
+          }
+        });
+      },
+    };
+    bgProxiesState.as = new Set([`http:`, `https:`]);
+    bgProxiesState.os = new Set([`compatible`, `direct`, `pass`, `reject`, `rejectdrop`]);
+    bgProxiesState.ss = new Set([
+      `fallback`,
+      `loadbalance`,
+      `relay`,
+      `selector`,
+      `smart`,
+      `urltest`,
+    ]);
+    bgProxiesState.cs = new Set([
+      `COMPATIBLE`,
+      `DIRECT`,
+      `GLOBAL`,
+      `PASS`,
+      `REJECT`,
+      `REJECT-DROP`,
+    ]);
+    bgProxiesState.ms = [9097, 9090, 9095, 9096, 9091, 9092, 9093, 9094, 9098, 9099];
+  },
+  initializeListenerAlarm() {
+    bgProxiesState.Bp = `listener-sync`;
+  },
+  initializeNetworkLock() {
+    bgProxiesState.Dm = `networkToolLock`;
+    bgProxiesState.Om = 3e5;
+  },
+  initializeProxyTimeouts() {
+    bgProxiesState.rh = 64;
+    bgProxiesState.ih = 8e3;
+    bgProxiesState.ah = 1500;
+    bgProxiesState.ph = 2097152;
+    bgProxiesState.mh = 15e3;
+  },
+};
+
+function handleSubscriptionAlarm(alarm) {
+  if (alarm.name === bgProxiesState.Bp) autoSyncSubscription().catch(() => {});
 }
 
 export const proxyService = Object.freeze({
+  createSubscriptionAlarm: () => chrome.alarms.create(bgProxiesState.Bp, { periodInMinutes: 360 }),
+  handleAlarm: handleSubscriptionAlarm,
+  captureSession: captureSession,
+  refreshBalances: refreshBalances,
+  assignableProxyIds: assignableProxyIds,
+  assertAssignableProxy: assertAssignableProxy,
+  getLeaseHolder: () => bgProxiesState.W.holder(),
+  canRecoverLease: canRecoverLease,
+  networkOperationBlock: networkOperationBlock,
+  describeConnectionError: describeConnectionError,
+  getControlledProxy: getControlledProxy,
+  describeProxyMismatch: describeProxyMismatch,
+  getNetworkOperation: getNetworkOperation,
+  normalizeEndpoint: normalizeEndpoint,
+  describeNavigationError: describeNavigationError,
+  isTopFrame: isTopFrame,
+  findLearningSession: findLearningSession,
+  matchesControlledProxy: matchesControlledProxy,
+  createOperationQueue: createOperationQueue,
   list: () => bgPlatformState.t.get(bgPlatformState.r.proxies, []),
   add: (...args) => bgProxiesState.store.addProxy(...args),
   importMany: (...args) => bgProxiesState.store.addProxies(...args),

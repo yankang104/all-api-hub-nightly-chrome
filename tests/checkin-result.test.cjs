@@ -69,6 +69,10 @@ class PageElement {
   hasAttribute(name) {
     return Object.hasOwn(this.attributes, name);
   }
+  contains(element) {
+    return this === element || this.children.some((child) => child.contains(element));
+  }
+  scrollIntoView() {}
   getBoundingClientRect() {
     const visible = !this.closest('[hidden]');
     return { width: visible ? 180 : 0, height: visible ? 40 : 0 };
@@ -169,6 +173,88 @@ const site = {
   checkin: { method: 'workflow' },
 };
 
+test('relogin compares the same balance and lifetime usage on a profile card and the API', async () => {
+  const { scope, body } = fixture();
+  const quotaPerUnit = 500000;
+  body.text = '个人设置\n当前余额\n$241.53\n历史消耗\n$3,539.61\n请求次数\n15706';
+  const profile = await scope.za({
+    ...site,
+    identitySource: { pagePath: '/profile' },
+    adapter: { quotaPerUnit },
+  });
+  const response = { quota: 241.53 * quotaPerUnit, usedQuota: 3539.61 * quotaPerUnit };
+  assert.equal(profile.quota, response.quota);
+  assert.equal(scope.Wa(profile, response).reward, 0);
+  assert.equal(scope.Wa(response, profile).reward, 0);
+  assert.equal(profile.usedQuota, response.usedQuota);
+});
+
+test('balance: a visible current balance avoids network reads and missing amounts still use the API', async () => {
+  const { scope, body, context } = fixture();
+  const configured = {
+    ...site,
+    identitySource: { endpoint: '/api/user/self' },
+    adapter: { quotaPerUnit: 100 },
+  };
+  const requests = [];
+  scope.ui = async () => ({});
+  scope.ta = () => ({});
+  scope.Ra = () => ['/api/user/self'];
+  context.fetch = async (url) => {
+    requests.push(url);
+    return Response.json({ quota: 1250, used_quota: 50 });
+  };
+  body.text = '当前余额 $0.00\n累计消耗 $1.25';
+  const visible = await scope.za(configured);
+  assert.equal(visible.quota, 0);
+  assert.equal(visible.usedQuota, 125);
+  assert.equal(visible.fromVisibleText, true);
+  assert.deepEqual(requests, []);
+  body.text = '当前余额 --';
+  assert.equal((await scope.za(configured)).quota, 1250);
+  assert.deepEqual(requests, ['https://napi.kid1412.qzz.io/api/user/self']);
+});
+
+test('a learned profile without a balance does not probe guessed user endpoints or record zero', async () => {
+  const { scope, body, context } = fixture();
+  const requests = [];
+  scope.ta = () => ({});
+  context.fetch = async (url) => {
+    requests.push(url);
+    return { ok: false, status: 401 };
+  };
+  body.text = '个人资料\n用户 ID: 123\n当前余额 --';
+  const logs = [];
+  const balance = await scope.za({ ...site, identitySource: { pagePath: '/profile' } }, logs);
+  assert.deepEqual(requests, []);
+  assert.equal(balance, null);
+  assert.match(logs.join('\n'), /未显示余额/);
+});
+
+test('an explicit current balance takes precedence over unrelated and component balances', () => {
+  const { scope } = fixture();
+  for (const text of ['余额 $0.00\n当前余额 $241.53', '当前余额 $241.53\n免费余额 $0.00'])
+    assert.equal(scope.Ma(text, 1).quota, 241.53, text);
+  assert.equal(scope.Ma('当前余额 --\n历史消耗 $3539.61', 1), null);
+  assert.equal(scope.Ma('当前余额 $0.00\n历史消耗 $3539.61', 1).quota, 0);
+  assert.equal(scope.Ma('当前余额\n免费余额 $1.25\n付费余额 $3.75', 1).quota, 5);
+});
+
+test('relogin compares only the balance when one reading lacks lifetime usage', () => {
+  const { scope } = fixture();
+  const baseline = scope.Ma('当前余额 $241.53\n历史消耗 $3539.61', 100);
+  const page = scope.Ma('当前余额 $242.53', 100);
+  const api = scope.Ia({ data: { quota: 24253 } });
+  for (const snapshot of [page, api]) {
+    assert.equal(snapshot.usedQuota, null);
+    assert.equal(scope.Wa(baseline, snapshot).reward, 100);
+    assert.equal(scope.Wa(snapshot, baseline).verdict, 'unchanged');
+  }
+  const first = scope.Ma('当前余额 $10\n历史消耗 $0', 100);
+  const second = scope.Ia({ data: { quota: 900, used_quota: 100 } });
+  assert.equal(scope.Wa(first, second).verdict, 'already-used');
+});
+
 for (const [method, config] of [
   ['api', { apiUrl: '/checkin' }],
   ['relogin', { logoutApiUrl: '/logout' }],
@@ -182,7 +268,7 @@ for (const [method, config] of [
     };
     context.fetch = async () => actions.push('request');
     const checkin = { method, ...config };
-    const outcome = await scope.Pf({ ...site, checkin }, checkin, method, [], {
+    const outcome = await scope.executeCheckinMethod({ ...site, checkin }, checkin, method, [], {
       beforeCheckinClick() {
         actions.push('account');
         return false;
@@ -202,7 +288,7 @@ test('web API check-in saves the submission before sending even if the response 
     actions.push('request');
     throw Error('连接被中断');
   };
-  const outcome = await scope.Pf({ ...site, checkin }, checkin, 'api', [], {
+  const outcome = await scope.executeCheckinMethod({ ...site, checkin }, checkin, 'api', [], {
     beforeCheckinClick() {
       actions.push('identity');
       return true;
@@ -227,7 +313,7 @@ test('web API check-in assigns a fresh request key per POST and leaves GET uncha
   };
   for (const apiMethod of ['POST', 'POST', 'GET']) {
     const checkin = { method: 'api', apiUrl: '/checkin', apiMethod };
-    const outcome = await scope.Pf({ ...site, checkin }, checkin, 'api', [], {});
+    const outcome = await scope.executeCheckinMethod({ ...site, checkin }, checkin, 'api', [], {});
     assert.equal(outcome.status, 'success');
   }
   assert.match(keys[0], /^"[0-9a-f-]{36}"$/);
@@ -242,7 +328,7 @@ test('a failed progress save prevents web API check-in from sending a request', 
   let requests = 0;
   context.fetch = async () => requests++;
   await assert.rejects(
-    scope.Pf({ ...site, checkin }, checkin, 'api', [], {
+    scope.executeCheckinMethod({ ...site, checkin }, checkin, 'api', [], {
       beforeCheckinSubmit: async () => {
         throw Error('进度保存失败');
       },
@@ -276,7 +362,7 @@ function pendingProfile() {
 test('checkin result: a pending button and calendar legend do not complete saved assertions', async () => {
   const { scope } = pendingProfile();
   const logs = [];
-  const result = await scope.Lf(
+  const result = await scope.executeWorkflowCheckin(
     site,
     {
       workflow: {
@@ -377,7 +463,7 @@ test('automatic check-in rejects historical disabled controls and calendar entri
     const { body, scope } = fixture('https://napi.kid1412.qzz.io/checkin');
     body.append(element);
     const checkin = { method: 'auto' };
-    const result = await scope.Pf({ ...site, checkin }, checkin, 'auto', [], {});
+    const result = await scope.executeCheckinMethod({ ...site, checkin }, checkin, 'auto', [], {});
     assert.equal(result.status, 'failed', element.innerText);
     assert.notEqual(scope.Qu().kind, 'already', element.innerText);
   }
@@ -415,7 +501,7 @@ test('checkin result: a disabled completion button and explicit today message re
     const { body, scope } = fixture();
     body.append(resultElement);
     const logs = [];
-    const result = await scope.Lf(
+    const result = await scope.executeWorkflowCheckin(
       site,
       {
         workflow: {
@@ -431,6 +517,635 @@ test('checkin result: a disabled completion button and explicit today message re
   }
 });
 
+function completedCheckinPage() {
+  const runtime = fixture('https://learned.test/check-in');
+  runtime.body.append(
+    new PageElement('section').append(
+      new PageElement('span', '今日已获得'),
+      new PageElement('strong', 'US$6.50'),
+      new PageElement('span', '已连续签到 7 天'),
+      new PageElement('button', '今日已签到', { disabled: true }),
+    ),
+    new PageElement('section').append(
+      ...Array.from(
+        { length: 8 },
+        (_, index) => new PageElement('button', `领取奖励 ${index + 1}`),
+      ),
+    ),
+  );
+  runtime.scope.B = async () => false;
+  runtime.scope.M = async () => assert.fail('A completed account must not receive another click');
+  return runtime;
+}
+
+const savedCheckinSteps = [
+  { type: 'scroll', ratio: 0.8, settleMs: 0 },
+  {
+    type: 'click',
+    selector: 'text=立即签到',
+    fingerprint: { tag: 'button', text: '立即签到' },
+    timeoutMs: 600,
+  },
+  { type: 'assert', text: ['签到成功'], result: 'success', timeoutMs: 0 },
+];
+
+for (const [scenario, scrollSteps, expectedTop] of [
+  [
+    'keeps the learned 50% position when the button is visible',
+    [{ type: 'scroll', ratio: 0.5 }],
+    416,
+  ],
+  ['brings an offscreen button into view once before checking for notices', [], 626],
+]) {
+  test(`workflow scrolling: ${scenario}`, async () => {
+    const { body, context, document, scope } = fixture();
+    const button = new PageElement('button', '立即签到');
+    body.append(button);
+    const actions = [];
+    const page = context.window;
+    const buttonTop = 990;
+    page.scrollBy = (horizontal, distance) => {
+      page.scrollY += distance;
+      document.scrollingElement.scrollTop = page.scrollY;
+      actions.push(['scroll', page.scrollY]);
+    };
+    button.getBoundingClientRect = () => {
+      const top = buttonTop - page.scrollY;
+      return { left: 100, right: 280, width: 180, top, bottom: top + 40, height: 40 };
+    };
+    button.scrollIntoView = () =>
+      page.scrollBy(0, buttonTop + 20 - page.innerHeight / 2 - page.scrollY);
+    document.elementFromPoint = () => button;
+    const checkNotice = scope.B;
+    scope.B = async (...args) => {
+      actions.push(['notice', page.scrollY]);
+      return checkNotice(...args);
+    };
+    scope.Pu = () => false;
+    scope.Me = (target) => {
+      actions.push(['click', page.scrollY]);
+      target.disabled = true;
+      target.text = '今日已签到';
+      body.append(new PageElement('div', '签到成功', { role: 'alert' }));
+    };
+    const steps = [...scrollSteps, ...savedCheckinSteps.slice(1)];
+    const result = await scope.executeWorkflowCheckin(site, { workflow: { steps } }, [], {
+      beforeCheckinClick: async () => true,
+    });
+    assert.equal(result.status, 'success', result.message);
+    assert.deepEqual(actions, [
+      ['scroll', expectedTop],
+      ['notice', expectedTop],
+      ['click', expectedTop],
+    ]);
+  });
+}
+
+test('workflow target: two identical saved buttons do not authorize a click', async () => {
+  const { body, scope } = fixture();
+  body.append(new PageElement('button', '立即签到'), new PageElement('button', '立即签到'));
+  let clicks = 0;
+  scope.B = async () => false;
+  scope.M = async () => clicks++;
+  const result = await scope.executeWorkflowCheckin(
+    site,
+    { workflow: { steps: savedCheckinSteps.slice(1) } },
+    [],
+    {},
+  );
+  assert.equal(clicks, 0);
+  assert.equal(result.status, 'failed');
+  assert.match(result.message, /不唯一|无法确定唯一/);
+});
+
+test('workflow target: only the matching saved control is clicked among identical labels', async () => {
+  const { body, scope } = fixture();
+  const daily = new PageElement('button', '立即签到', { 'data-testid': 'daily' });
+  body.append(new PageElement('button', '立即签到', { 'data-testid': 'event' }), daily);
+  const clicked = [];
+  scope.B = async () => false;
+  scope.M = async (target) => {
+    clicked.push(target);
+    target.disabled = true;
+    target.text = '今日已签到';
+    body.append(new PageElement('div', '签到成功', { role: 'alert' }));
+    return 'dom';
+  };
+  const [, click, receipt] = savedCheckinSteps;
+  const steps = [{ ...click, fingerprint: { ...click.fingerprint, testId: 'daily' } }, receipt];
+  const result = await scope.executeWorkflowCheckin(site, { workflow: { steps } }, [], {});
+  assert.equal(result.status, 'success', result.message);
+  assert.deepEqual(clicked, [daily]);
+});
+
+test('workflow target: closing a notice redraws the button and only the replacement is clicked', async () => {
+  const { body, scope } = fixture();
+  const original = new PageElement('button', '立即签到');
+  const replacement = new PageElement('button', '立即签到');
+  const notice = new PageElement('dialog', '公告');
+  body.append(original, notice);
+  const actions = [];
+  scope.qe = (target) => (target === original ? notice : null);
+  scope.Qt = async () => {
+    actions.push('dismiss');
+    original.isConnected = false;
+    body.children = [];
+    body.append(replacement);
+    return { closed: 1, blocked: false };
+  };
+  scope.M = async (target) => {
+    actions.push(target);
+    target.text = '今日已签到';
+    target.disabled = true;
+    body.append(new PageElement('div', '签到成功', { role: 'alert' }));
+    return 'dom';
+  };
+  const result = await scope.executeWorkflowCheckin(
+    site,
+    { workflow: { steps: savedCheckinSteps.slice(1) } },
+    [],
+    {},
+  );
+  assert.equal(result.status, 'success', result.message);
+  assert.deepEqual(actions, ['dismiss', replacement]);
+});
+
+test('workflow completion: an already completed card skips old clicks and scrolling despite other rewards', async () => {
+  const { scope } = completedCheckinPage();
+  const logs = [];
+  const checkpoints = [];
+  const result = await scope.executeWorkflowCheckin(
+    site,
+    { workflow: { steps: savedCheckinSteps } },
+    logs,
+    { workflowCheckpoint: ({ phase }) => checkpoints.push(phase) && null },
+  );
+  assert.equal(result.status, 'already', result.message);
+  assert.ok(checkpoints.includes('result'));
+  assert.doesNotMatch(logs.join('\n'), /滚动|快照|回退|找不到/);
+});
+
+test('workflow completion: an account change blocks saving an already completed result', async () => {
+  const { scope } = completedCheckinPage();
+  const result = await scope.executeWorkflowCheckin(
+    site,
+    { workflow: { steps: savedCheckinSteps } },
+    [],
+    {
+      workflowCheckpoint({ phase }) {
+        if (phase === 'result') return { status: 'interrupted', message: '当前账号发生变化' };
+      },
+    },
+  );
+  assert.equal(result.status, 'interrupted');
+  assert.match(result.message, /账号发生变化/);
+});
+
+test('workflow completion: a delayed completed state ends the saved button wait without searching other controls', async () => {
+  const { body, scope } = fixture();
+  body.append(new PageElement('button', '领取奖励'));
+  const advanceClock = scope.w;
+  let loaded = false;
+  scope.w = async (milliseconds) => {
+    await advanceClock(milliseconds);
+    if (!loaded) {
+      loaded = true;
+      body.append(
+        new PageElement('section').append(
+          new PageElement('button', '今日已签到', { disabled: true }),
+        ),
+      );
+    }
+  };
+  scope.B = async () => false;
+  scope.M = async () => assert.fail('A delayed completed state must not cause another click');
+  const logs = [];
+  const result = await scope.executeWorkflowCheckin(
+    site,
+    { workflow: { steps: savedCheckinSteps.slice(1) } },
+    logs,
+    {},
+  );
+  assert.equal(result.status, 'already', result.message);
+  assert.doesNotMatch(logs.join('\n'), /滚动|快照|回退|找不到/);
+});
+
+test('workflow completion: an unchanged balance still records the displayed daily reward once', async () => {
+  const { scope } = completedCheckinPage();
+  const snapshot = { quota: 136.0558, usedQuota: 0, symbol: '$' };
+  scope.za = async () => snapshot;
+  const savedBalances = [];
+  const checkin = { method: 'workflow', workflow: { steps: savedCheckinSteps } };
+  for (let run = 0; run < 2; run += 1) {
+    const result = await scope.executeSiteCheckin(
+      { ...site, adapter: { quotaPerUnit: 1 }, checkin },
+      [],
+      { saveBalance: (balance) => savedBalances.push(balance) },
+    );
+    assert.equal(result.status, 'already', result.message);
+    assert.equal(result.metrics.reward, 6.5);
+    assert.equal(result.metrics.rewardSymbol, '$');
+    assert.equal(result.metrics.source, 'checkin-ledger');
+  }
+  assert.equal(savedBalances.length, 2);
+  assert.equal(savedBalances[0].quota, 136.0558);
+});
+
+test('workflow completion: no displayed daily amount remains unknown instead of zero', async () => {
+  const { body, scope } = fixture();
+  body.append(new PageElement('button', '今日已签到', { disabled: true }));
+  scope.za = async () => ({ quota: 10, usedQuota: 0 });
+  const result = await scope.executeSiteCheckin(
+    {
+      ...site,
+      adapter: { quotaPerUnit: 1 },
+      checkin: { method: 'workflow', workflow: { steps: savedCheckinSteps } },
+    },
+    [],
+  );
+  assert.equal(result.status, 'already', result.message);
+  assert.equal(result.metrics.verdict, 'unknown');
+  assert.equal(result.metrics.reward, undefined);
+});
+
+test('workflow completion: an unrelated claimed reward cannot replace the pending check-in', async () => {
+  const { body, scope } = fixture();
+  const button = new PageElement('button', '立即签到', { id: 'saved-checkin' });
+  body.append(
+    new PageElement('section', '每日签到').append(button),
+    new PageElement('section', '兑换奖励').append(
+      new PageElement('button', '已领取', { disabled: true }),
+    ),
+  );
+  const clicked = [];
+  scope.B = async () => false;
+  scope.M = async (target) => {
+    clicked.push(target);
+    button.text = '今日已签到';
+    button.disabled = true;
+    body.append(new PageElement('div', '签到成功', { role: 'alert' }));
+    return 'dom';
+  };
+  const result = await scope.executeWorkflowCheckin(
+    site,
+    { workflow: { steps: savedCheckinSteps.slice(1) } },
+    [],
+    {},
+  );
+  assert.equal(result.status, 'success', result.message);
+  assert.deepEqual(clicked, [button]);
+});
+
+test('workflow completion: a pending action in the same card blocks a contradictory completion label', () => {
+  const { body, scope } = fixture();
+  body.append(
+    new PageElement('section', '每日签到').append(
+      new PageElement('button', '立即签到'),
+      new PageElement('span', '今日已签到'),
+    ),
+  );
+  assert.equal(scope.Uu().kind, 'unknown');
+});
+
+test('workflow: skip the current menu link and stop after a fresh receipt before closing and returning to profile', async () => {
+  const { body, button, scope } = pendingProfile();
+  const menu = new PageElement('a', '签到', { href: '/profile', id: 'current-page' });
+  body.append(new PageElement('nav').append(menu));
+  const actions = [];
+  scope.B = async () => false;
+  scope.M = async (control) => {
+    assert.equal(control, button);
+    actions.push('submit');
+    button.disabled = true;
+    button.text = '今日已签到';
+    body.append(new PageElement('div', '签到成功', { role: 'alert' }));
+    return 'dom';
+  };
+  const steps = [
+    { type: 'click', selector: '#current-page', timeoutMs: 0 },
+    savedCheckinSteps[1],
+    { type: 'assert', text: ['签到成功'], optional: true },
+    { type: 'click', selector: 'text=知道了' },
+    { type: 'click', selector: 'text=个人资料' },
+    savedCheckinSteps[2],
+  ];
+  const logs = [];
+  const result = await scope.executeWorkflowCheckin(site, { workflow: { steps } }, logs, {
+    beforeCheckinSubmit: async () => {
+      actions.push('save');
+    },
+    workflowCheckpoint: ({ phase }) => {
+      if (phase === 'result') actions.push('verify-result');
+      return null;
+    },
+  });
+  assert.equal(result.status, 'success', result.message);
+  assert.deepEqual(actions, ['save', 'submit', 'verify-result']);
+  assert.match(logs.join('\n'), /跳过重复的菜单跳转/);
+  assert.match(logs.join('\n'), /跳过关闭提示/);
+});
+
+test('workflow: fresh success still requires a learned reward action', async () => {
+  const { body, button, scope } = pendingProfile();
+  const reward = new PageElement('button', '领取奖励', { id: 'reward' });
+  const actions = [];
+  scope.B = async () => false;
+  scope.M = async (control) => {
+    actions.push(control.innerText);
+    if (control === button) {
+      button.disabled = true;
+      button.text = '今日已签到';
+      body.append(new PageElement('div', '签到成功', { role: 'alert' }), reward);
+    } else {
+      assert.equal(control, reward);
+      body.append(new PageElement('div', '领取成功', { role: 'alert' }));
+    }
+    return 'dom';
+  };
+  const steps = [
+    savedCheckinSteps[1],
+    { type: 'click', selector: 'text=领取奖励', timeoutMs: 0 },
+    { type: 'assert', text: ['领取成功'], result: 'success', timeoutMs: 0 },
+  ];
+  const result = await scope.executeWorkflowCheckin(site, { workflow: { steps } }, [], {});
+  assert.equal(result.status, 'success', result.message);
+  assert.deepEqual(actions, ['立即签到', '领取奖励']);
+});
+
+test('workflow: dismissing a success message can reveal a conditional reward action', async () => {
+  const { body, button, scope } = pendingProfile();
+  const dismiss = new PageElement('button', '知道了');
+  const reward = new PageElement('button', '领取奖励', { id: 'reward' });
+  const actions = [];
+  scope.B = async () => false;
+  scope.wt = () => ({ verdict: 'keep' });
+  scope.M = async (control) => {
+    actions.push(control.innerText);
+    if (control === button) {
+      button.disabled = true;
+      button.text = '今日已签到';
+      body.append(new PageElement('div', '签到成功', { role: 'alert' }), dismiss);
+    } else if (control === dismiss) {
+      body.append(reward);
+    } else {
+      assert.equal(control, reward);
+      body.append(new PageElement('div', '领取成功', { role: 'alert' }));
+    }
+    return 'dom';
+  };
+  const steps = [
+    savedCheckinSteps[1],
+    { type: 'click', selector: 'text=知道了', timeoutMs: 0 },
+    {
+      type: 'if',
+      condition: { type: 'selector', selector: '#reward' },
+      then: [{ type: 'click', selector: 'text=领取奖励', timeoutMs: 0 }],
+    },
+    savedCheckinSteps[2],
+  ];
+  const result = await scope.executeWorkflowCheckin(site, { workflow: { steps } }, [], {});
+  assert.equal(result.status, 'success', result.message);
+  assert.deepEqual(actions, ['立即签到', '知道了', '领取奖励']);
+});
+
+test('workflow: a duplicate saved submission cannot click twice while the receipt is pending', async () => {
+  const { scope } = pendingProfile();
+  let clicks = 0;
+  scope.B = async () => false;
+  scope.M = async () => {
+    clicks += 1;
+    return 'dom';
+  };
+  const steps = [savedCheckinSteps[1], savedCheckinSteps[1]];
+  const result = await scope.executeWorkflowCheckin(site, { workflow: { steps } }, [], {});
+  assert.equal(result.status, 'failed');
+  assert.equal(clicks, 1);
+});
+
+test('workflow completion: a new check-in clicks once and reads its displayed daily amount', async () => {
+  const { body, scope } = fixture();
+  const button = new PageElement('button', '立即签到');
+  const card = new PageElement('section', '每日签到').append(button);
+  body.append(card);
+  scope.B = async () => false;
+  scope.za = async () => ({ quota: 20, usedQuota: 0, symbol: '$' });
+  let clicks = 0;
+  scope.M = async (target) => {
+    assert.equal(target, button);
+    clicks += 1;
+    button.text = '今日已签到';
+    button.disabled = true;
+    card.append(new PageElement('span', '今日已获得'), new PageElement('strong', 'US$6.50'));
+    body.append(new PageElement('div', '签到成功', { role: 'alert' }));
+    return 'dom';
+  };
+  const result = await scope.executeSiteCheckin(
+    {
+      ...site,
+      adapter: { quotaPerUnit: 1 },
+      checkin: { method: 'workflow', workflow: { steps: savedCheckinSteps.slice(1) } },
+    },
+    [],
+  );
+  assert.equal(result.status, 'success', result.message);
+  assert.equal(clicks, 1);
+  assert.equal(result.metrics.reward, 6.5);
+  assert.equal(result.metrics.rewardSymbol, '$');
+});
+
+for (const method of ['workflow', 'button', 'auto', 'claim', 'none']) {
+  test(`final page check: ${method} reads the balance once after a confirmed receipt`, async () => {
+    const { body, scope } = fixture('https://checkin.example/profile');
+    const waits = [];
+    const savedBalances = [];
+    const balance = { quota: 1605.22, usedQuota: 0, symbol: '$', fromVisibleText: true };
+    scope.w = async (milliseconds) => waits.push(milliseconds);
+    scope.za = async () => balance;
+    scope.executeCheckinMethod = async () => {
+      body.text = '签到成功\n今天 +$6.4400';
+      return { status: 'success' };
+    };
+    const result = await scope.executeSiteCheckin(
+      {
+        loginUrl: 'https://checkin.example/login',
+        checkin: { method },
+        adapter: { quotaPerUnit: 1 },
+      },
+      [],
+      { saveBalance: (snapshot) => savedBalances.push(snapshot) },
+    );
+    assert.deepEqual(waits, [800]);
+    assert.deepEqual(savedBalances, [balance]);
+    assert.equal(result.metrics.source, 'visible-reward');
+    assert.equal(result.metrics.reward, 6.44);
+    assert.equal(result.metrics.balanceDelta, 0);
+  });
+}
+
+test('final page check: a late new reward ends the wait only after all required actions', async () => {
+  for (const claimConfirmSelector of ['', '#reward']) {
+    const { body, scope } = fixture();
+    const waits = [];
+    body.text = '今天 +$5';
+    scope.za = async () => ({ quota: 100, usedQuota: 0, fromVisibleText: true });
+    scope.executeCheckinMethod = async () => ({ status: 'failed' });
+    scope.w = async (milliseconds) => {
+      waits.push(milliseconds);
+      if (waits.length === 2) body.text = '今天 +$6.44';
+    };
+    const result = await scope.executeSiteCheckin(
+      {
+        ...site,
+        adapter: { quotaPerUnit: 1 },
+        checkin: { method: 'workflow', claimConfirmSelector },
+      },
+      [],
+    );
+    if (claimConfirmSelector) {
+      assert.equal(result.status, 'failed');
+      assert.equal(waits.length, 12);
+    } else {
+      assert.equal(result.status, 'success');
+      assert.equal(result.metrics.reward, 6.44);
+      assert.deepEqual(waits, [800, 1000]);
+    }
+  }
+});
+
+for (const method of ['workflow', 'button', 'auto']) {
+  for (const receipt of ['签到成功', '今日已签到', '']) {
+    test(`missing click response: ${method} checks ${receipt || 'unchanged page'} without resubmitting`, async () => {
+      const { body, scope } = fixture('https://checkin.example/profile');
+      const button = new PageElement('button', '立即签到', { id: 'submit' });
+      body.append(button, new PageElement('div', '今天 +¥0.1943'));
+      button.setAttribute = (name, value) => {
+        button.attributes[name] = value;
+      };
+      button.removeAttribute = (name) => {
+        delete button.attributes[name];
+      };
+      const checkin = {
+        method,
+        buttonSelector: '#submit',
+        workflow: { steps: savedCheckinSteps.slice(1) },
+      };
+      let clicks = 0;
+      const waits = [];
+      scope._ = 'checkin-run';
+      scope.v = 'trusted';
+      scope.B = async () => null;
+      scope.ne = async () => ({ top: 10, left: 10, width: 180, height: 40 });
+      scope.Ke = () => ({ hit: button, blocked: false });
+      scope.za = async () => ({ quota: 2.08, usedQuota: null, symbol: '¥', fromVisibleText: true });
+      scope.w = async (milliseconds) => {
+        waits.push(milliseconds);
+        if (receipt) body.append(new PageElement('div', receipt, { role: 'alert' }));
+      };
+      scope.n = async (request) => {
+        assert.equal(request.type, 'TRUSTED_POINTER_CLICK');
+        clicks += 1;
+        return {
+          ok: false,
+          error: '可信点击阶段「CDP Input.dispatchMouseEvent」超时（点击结果可能未知）',
+        };
+      };
+      const logs = [];
+      const result = await scope.executeSiteCheckin(
+        { loginUrl: 'https://checkin.example/login', checkin, adapter: { quotaPerUnit: 1 } },
+        logs,
+      );
+      assert.equal(clicks, 1, result.message);
+      assert.equal(result.status, receipt ? 'success' : 'failed', result.message);
+      assert.deepEqual(waits, receipt ? [800] : [800, 1000, 1000]);
+      assert.match(logs.join('\n'), /浏览器未确认点击/);
+      if (!receipt) assert.match(result.message, /未重复点击/);
+    });
+  }
+}
+
+for (const receiptStep of [false, true]) {
+  test(`workflow completion: a newly completed button ends the wait with saved assertion ${receiptStep}`, async () => {
+    const { scope, button } = pendingProfile();
+    const waits = [];
+    const advanceClock = scope.w;
+    scope.w = async (milliseconds) => {
+      waits.push(milliseconds);
+      await advanceClock(milliseconds);
+    };
+    scope.za = async () => ({ quota: 2.08, usedQuota: null, symbol: '¥', fromVisibleText: true });
+    scope.B = async () => false;
+    scope.M = async () => {
+      button.text = '今日已签到';
+      button.disabled = true;
+      return 'trusted';
+    };
+    const steps = [savedCheckinSteps[1]];
+    if (receiptStep) steps.push({ ...savedCheckinSteps[2], timeoutMs: 5000 });
+    const result = await scope.executeSiteCheckin(
+      { ...site, checkin: { method: 'workflow', workflow: { steps } } },
+      [],
+    );
+    assert.equal(result.status, 'success', result.message);
+    assert.deepEqual(waits, [800]);
+    assert.equal(result.metrics.verdict, 'unchanged');
+  });
+}
+
+test('workflow completion: a delayed completion stops the learned success wait when it appears', async () => {
+  const { scope, button } = pendingProfile();
+  const advanceClock = scope.w;
+  const waits = [];
+  scope.B = async () => false;
+  scope.M = async () => 'trusted';
+  scope.w = async (milliseconds) => {
+    waits.push(milliseconds);
+    await advanceClock(milliseconds);
+    button.text = '今日已签到';
+    button.disabled = true;
+  };
+  const steps = [savedCheckinSteps[1], { ...savedCheckinSteps[2], timeoutMs: 5000 }];
+  const result = await scope.executeWorkflowCheckin(site, { workflow: { steps } }, [], {});
+  assert.equal(result.status, 'success', result.message);
+  assert.deepEqual(waits, [150]);
+});
+
+test('workflow completion: a completed button cannot replace a required reward receipt', async () => {
+  const { scope, button } = pendingProfile();
+  scope.B = async () => false;
+  scope.M = async () => {
+    button.text = '今日已签到';
+    button.disabled = true;
+    return 'trusted';
+  };
+  const result = await scope.executeWorkflowCheckin(
+    { ...site, checkin: { method: 'workflow', claimConfirmSelector: '#claim' } },
+    { workflow: { steps: savedCheckinSteps.slice(1) } },
+    [],
+    {},
+  );
+  assert.equal(result.status, 'failed');
+});
+
+test('workflow completion: historical labels cannot bypass the saved action', async () => {
+  for (const receipt of [
+    new PageElement('div', '', { class: 'calendar-legend' }).append(
+      new PageElement('span', '今日已签到'),
+    ),
+    new PageElement('button', '昨日已签到', { disabled: true }),
+    new PageElement('span', '累计已签到 7 天'),
+  ]) {
+    const { body, scope } = fixture();
+    body.append(receipt);
+    const result = await scope.executeWorkflowCheckin(
+      site,
+      { workflow: { steps: [{ type: 'click', selector: '#saved-checkin', timeoutMs: 0 }] } },
+      [],
+      {},
+    );
+    assert.equal(result.status, 'failed', receipt.innerText);
+  }
+});
+
 test('checkin result: a fresh success alert can complete the saved workflow', async () => {
   const { body, button, scope } = pendingProfile();
   scope.M = async (target) => {
@@ -442,7 +1157,7 @@ test('checkin result: a fresh success alert can complete the saved workflow', as
   };
   scope.B = async () => false;
   const logs = [];
-  const result = await scope.Lf(
+  const result = await scope.executeWorkflowCheckin(
     site,
     {
       workflow: { steps: [{ type: 'click', selector: 'button', timeoutMs: 0 }] },
@@ -454,25 +1169,174 @@ test('checkin result: a fresh success alert can complete the saved workflow', as
   assert.match(logs.join('\n'), /签到成功/);
 });
 
+test('checkin result: a workflow click runs once and reports missing evidence once after waiting', async () => {
+  const { scope } = pendingProfile();
+  let clicks = 0;
+  let submissions = 0;
+  let resultReads = 0;
+  scope.B = async () => false;
+  scope.M = async () => {
+    clicks += 1;
+    return 'dom';
+  };
+  const logs = [];
+  const result = await scope.executeWorkflowCheckin(
+    site,
+    { workflow: { steps: [{ type: 'click', selector: 'button', timeoutMs: 0 }] } },
+    logs,
+    {
+      async beforeCheckinSubmit() {
+        submissions += 1;
+      },
+      workflowCheckpoint({ phase }) {
+        if (phase === 'result') resultReads += 1;
+      },
+    },
+  );
+  assert.equal(result.status, 'failed');
+  assert.match(result.message, /未读到签到结果证据/);
+  assert.equal(clicks, 1);
+  assert.equal(submissions, 1);
+  assert.ok(resultReads > 1);
+  assert.equal(logs.filter((message) => message.includes('工作流步骤已执行完')).length, 1);
+});
+
+for (const rewardCount of [1, 8]) {
+  test(`workflow target: wait for the learned button before considering ${rewardCount} unrelated rewards`, async () => {
+    const { body, scope } = fixture();
+    const button = new PageElement('button', '立即签到', { id: 'saved-checkin' });
+    body.append(
+      ...Array.from(
+        { length: rewardCount },
+        (_, index) => new PageElement('button', `领取奖励 ${index + 1}`),
+      ),
+    );
+    const advanceClock = scope.w;
+    let loaded = false;
+    scope.w = async (milliseconds) => {
+      await advanceClock(milliseconds);
+      if (!loaded) {
+        loaded = true;
+        body.append(button);
+      }
+    };
+    scope.B = async () => false;
+    const clicked = [];
+    scope.M = async (target) => {
+      clicked.push(target);
+      target.text = '已签到';
+      target.disabled = true;
+      body.append(new PageElement('div', '签到成功', { role: 'alert' }));
+      return 'dom';
+    };
+    const logs = [];
+    const result = await scope.executeWorkflowCheckin(
+      site,
+      {
+        workflow: {
+          steps: [
+            {
+              type: 'click',
+              selector: '#saved-checkin',
+              fingerprint: { tag: 'button', text: '立即签到' },
+              timeoutMs: 600,
+            },
+          ],
+        },
+      },
+      logs,
+      {},
+    );
+    assert.deepEqual(clicked, [button]);
+    assert.equal(result.status, 'success', result.message);
+    assert.doesNotMatch(logs.join('\n'), /页面控件快照/);
+  });
+}
+
+test('workflow target: persistent ambiguity stops without clicking after the learned target wait', async () => {
+  const { body, scope, context } = fixture();
+  body.append(
+    ...Array.from({ length: 8 }, (_, index) => new PageElement('button', `领取奖励 ${index + 1}`)),
+  );
+  scope.M = async () => assert.fail('An ambiguous target must not be clicked');
+  const scrolls = [];
+  context.window.scrollBy = (horizontal, distance) => scrolls.push(distance);
+  const startedAt = context.Date.now();
+  const result = await scope.executeWorkflowCheckin(
+    site,
+    {
+      workflow: {
+        steps: [
+          {
+            type: 'click',
+            selector: '#saved-checkin',
+            fingerprint: { tag: 'button', text: '立即签到' },
+            timeoutMs: 600,
+          },
+        ],
+      },
+    },
+    [],
+    {},
+  );
+  assert.equal(result.status, 'failed');
+  assert.match(result.message, /找不到可点击元素/);
+  assert.deepEqual(scrolls, []);
+  assert.equal(context.Date.now() - startedAt, 600);
+});
+
+test('workflow target: a missing saved button does not click a different daily action', async () => {
+  const { body, scope } = fixture();
+  body.append(new PageElement('button', '每日签到'));
+  scope.B = async () => false;
+  scope.M = async () => assert.fail('A different label is not the learned check-in action');
+  const logs = [];
+  const result = await scope.executeWorkflowCheckin(
+    site,
+    {
+      workflow: {
+        steps: [
+          {
+            type: 'click',
+            selector: '#saved-checkin',
+            fingerprint: { tag: 'button', text: '立即签到' },
+            timeoutMs: 600,
+          },
+        ],
+      },
+    },
+    logs,
+    {},
+  );
+  assert.equal(result.status, 'failed');
+  assert.match(result.message, /找不到可点击元素/);
+  assert.doesNotMatch(logs.join('\n'), /页面控件快照/);
+});
+
 test('checkin result: a rejected identity is never interpreted as an unsuccessful click next to a receipt', async () => {
   const { body, scope } = fixture();
-  body.append(new PageElement('section', '今日已签到').append(new PageElement('button', '打开')));
+  const card = new PageElement('section').append(new PageElement('button', '打开'));
+  body.append(card);
   scope.B = async () => false;
   scope.M = async () => assert.fail('The account must be checked before the click');
   const logs = [];
   await assert.rejects(
-    scope.Lf(
+    scope.executeWorkflowCheckin(
       site,
       { workflow: { steps: [{ type: 'click', selector: 'button', timeoutMs: 0 }] } },
       logs,
       {
         workflowCheckpoint({ phase }) {
-          if (phase === 'action') throw Error('无法核对当前账号');
+          if (phase === 'action') {
+            card.text = '今日已签到';
+            throw Error('无法核对当前账号');
+          }
         },
       },
     ),
     /无法核对当前账号/,
   );
+  assert.equal(scope.Uu().kind, 'already');
   assert.doesNotMatch(logs.join('\n'), /按已完成处理/);
 });
 
@@ -485,7 +1349,7 @@ test('checkin result: a learned CSS click saves the submission before leaving th
     button.text = '已签到';
     button.disabled = true;
   };
-  await scope.Lf(
+  await scope.executeWorkflowCheckin(
     site,
     { workflow: { steps: [{ type: 'click', selector: 'button', timeoutMs: 0 }] } },
     [],
@@ -497,6 +1361,140 @@ test('checkin result: a learned CSS click saves the submission before leaving th
     },
   );
   assert.deepEqual(actions, ['identity', 'save', 'click']);
+});
+
+test('workflow route: returning to the learned check-in page does not restart the route', async () => {
+  const runtime = fixture('https://learned.test/dashboard');
+  const learnedSite = {
+    loginUrl: 'https://learned.test/login',
+    checkin: { method: 'workflow' },
+  };
+  const workflow = {
+    route: ['/dashboard', '/profile', '/dashboard'],
+    identityPath: '/profile',
+    steps: [{ type: 'click', selector: '#checkin' }],
+  };
+  const actions = [];
+  const logs = [];
+  let routeIndex;
+  const options = {
+    get workflowRouteIndex() {
+      return routeIndex;
+    },
+    async saveWorkflowRouteIndex(index) {
+      routeIndex = index;
+    },
+  };
+  runtime.scope.ff = async (site, step) => {
+    actions.push({ path: runtime.context.location.pathname, selector: step.selector });
+    return { status: 'success', message: '签到成功' };
+  };
+  const navigation = await runtime.scope.executeWorkflowCheckin(
+    learnedSite,
+    { workflow },
+    logs,
+    options,
+  );
+  assert.equal(navigation.url, 'https://learned.test/profile');
+  assert.equal(routeIndex, 0);
+  assert.deepEqual(actions, []);
+  runtime.context.location.href = navigation.url;
+  const returnToCheckin = await runtime.scope.executeWorkflowCheckin(
+    learnedSite,
+    { workflow },
+    logs,
+    options,
+  );
+  assert.equal(returnToCheckin.url, 'https://learned.test/dashboard');
+  assert.equal(routeIndex, 1);
+  assert.deepEqual(actions, []);
+  runtime.context.location.href = returnToCheckin.url;
+  const result = await runtime.scope.executeWorkflowCheckin(
+    learnedSite,
+    { workflow },
+    logs,
+    options,
+  );
+  assert.equal(result.status, 'success');
+  assert.equal(routeIndex, 2);
+  assert.deepEqual(actions, [{ path: '/dashboard', selector: '#checkin' }]);
+});
+
+test('workflow route: a verified profile returns to the dashboard and clicks only its check-in action', async () => {
+  const runtime = fixture('https://learned.test/profile');
+  const learnedSite = { loginUrl: 'https://learned.test/login' };
+  const workflow = {
+    route: ['/dashboard', '/profile', '/dashboard'],
+    identityPath: '/profile',
+    checkinPath: '/dashboard',
+    steps: [
+      { type: 'click', selector: '#profile-menu', path: '/dashboard', routeIndex: 0 },
+      {
+        type: 'if',
+        condition: { type: 'path', pattern: '/profile' },
+        routeIndex: 1,
+        then: [{ type: 'click', selector: '#dashboard-menu', path: '/profile', routeIndex: 1 }],
+      },
+      { type: 'click', selector: '#checkin', path: '/dashboard', routeIndex: 2 },
+      { type: 'assert', text: ['签到成功'], result: 'success', timeoutMs: 0 },
+    ],
+  };
+  const actions = [];
+  let routeIndex;
+  const options = {
+    get workflowRouteIndex() {
+      return routeIndex;
+    },
+    async saveWorkflowRouteIndex(index) {
+      routeIndex = index;
+    },
+    async beforeCheckinSubmit() {
+      actions.push('submit');
+    },
+  };
+  runtime.body.append(new PageElement('button', '儀表盤', { id: 'dashboard-menu' }));
+  runtime.scope.B = async () => false;
+  runtime.scope.M = async (target) => {
+    const id = target.getAttribute('id');
+    actions.push(id);
+    if (id === 'dashboard-menu') {
+      runtime.context.location.href = 'https://learned.test/dashboard';
+      runtime.body.children = [];
+      runtime.body.append(
+        new PageElement('button', '个人资料', { id: 'profile-menu' }),
+        new PageElement('button', '立即签到', { id: 'checkin' }),
+      );
+    } else if (id === 'checkin') {
+      runtime.body.append(new PageElement('div', '签到成功', { role: 'alert' }));
+    } else assert.fail('The earlier dashboard visit must not be replayed');
+    return 'dom';
+  };
+  const navigation = await runtime.scope.executeWorkflowCheckin(
+    learnedSite,
+    { workflow },
+    [],
+    options,
+  );
+  assert.equal(navigation.url, 'https://learned.test/dashboard');
+  assert.equal(routeIndex, 1);
+  const result = await runtime.scope.executeWorkflowCheckin(learnedSite, { workflow }, [], options);
+  assert.equal(result.status, 'success', result.message);
+  assert.equal(routeIndex, 2);
+  assert.deepEqual(actions, ['dashboard-menu', 'submit', 'checkin']);
+});
+
+test('workflow route: an unreachable check-in page does not execute its actions on the identity page', async () => {
+  const runtime = fixture('https://learned.test/profile');
+  const learnedSite = { loginUrl: 'https://learned.test/login' };
+  const workflow = {
+    route: ['/profile', '/dashboard'],
+    identityPath: '/profile',
+    steps: [{ type: 'click', selector: '#checkin' }],
+  };
+  runtime.scope.ff = async () => assert.fail('Check-in actions must wait for the learned page');
+  const result = await runtime.scope.mf(learnedSite, workflow, [], { skipRouteAdvance: true });
+  assert.equal(result.status, 'navigate');
+  assert.equal(result.url, 'https://learned.test/dashboard');
 });
 
 test('checkin result: a matching container cannot replace missing completion text', async () => {
@@ -537,7 +1535,10 @@ function loginCheckinPage(checkin = {}) {
   return {
     body,
     run: (options = {}) =>
-      scope.Pf(site, site.checkin, 'none', [], { loginHappenedThisRun: true, ...options }),
+      scope.executeCheckinMethod(site, site.checkin, 'none', [], {
+        loginHappenedThisRun: true,
+        ...options,
+      }),
   };
 }
 
@@ -683,7 +1684,7 @@ test('login check-in reads delayed receipts during the existing balance wait', a
       if (++reads === 3) body.append(new PageElement('div', message, { role: 'status' }));
       return null;
     };
-    const outcome = await scope.Nf(site, steps, {
+    const outcome = await scope.executeSiteCheckin(site, steps, {
       loginHappenedThisRun: loggedInNow,
       beforeCheckinClick: () => assert.fail('No click for a delayed login receipt'),
     });
@@ -733,7 +1734,13 @@ for (const method of ['auto', 'button']) {
       const { scope, body } = fixture('https://napi.kid1412.qzz.io/checkin');
       const checkin = { method, buttonSelector: '#submit' };
       body.append(new PageElement('div', text));
-      const result = await scope.Pf({ ...site, checkin }, checkin, method, [], {});
+      const result = await scope.executeCheckinMethod(
+        { ...site, checkin },
+        checkin,
+        method,
+        [],
+        {},
+      );
       assert.equal(result.status, status, text);
     }
   });
@@ -757,7 +1764,7 @@ for (const method of ['auto', 'button']) {
         button.disabled = true;
         body.append(new PageElement('div', after, { role: 'status' }));
       };
-      const result = await scope.Pf({ ...site, checkin }, checkin, method, [], {
+      const result = await scope.executeCheckinMethod({ ...site, checkin }, checkin, method, [], {
         beforeCheckinSubmit: () => actions.push('save'),
       });
       assert.deepEqual(actions, ['save', 'submit']);
@@ -780,7 +1787,7 @@ test('automatic check-in keeps the configured reward step until its own submissi
     if (target === button) body.append(reward);
     else body.append(new PageElement('div', '领取成功', { role: 'status' }));
   };
-  const result = await scope.Pf({ ...site, checkin }, checkin, 'auto', [], {
+  const result = await scope.executeCheckinMethod({ ...site, checkin }, checkin, 'auto', [], {
     beforeRewardPage: () => actions.push('pending'),
     beforeCheckinSubmit: () => actions.push('save'),
   });
@@ -802,7 +1809,7 @@ test('a redirected reward page never clicks the main check-in button again', asy
       actions.push('claim');
       body.append(new PageElement('div', '奖励已到账', { role: 'status' }));
     };
-    const result = await scope.Pf({ ...site, checkin }, checkin, 'auto', [], {
+    const result = await scope.executeCheckinMethod({ ...site, checkin }, checkin, 'auto', [], {
       rewardPending: true,
       beforeCheckinClick: () => {
         actions.push('identity');
@@ -820,7 +1827,7 @@ test('a redirected reward page reports a locked reward separately from a missing
   const { scope, body } = fixture('https://napi.kid1412.qzz.io/reward');
   const checkin = { method: 'auto', claimConfirmSelector: '#reward' };
   body.append(new PageElement('button', '领取奖励', { id: 'reward', disabled: true }));
-  const result = await scope.Pf({ ...site, checkin }, checkin, 'auto', [], {
+  const result = await scope.executeCheckinMethod({ ...site, checkin }, checkin, 'auto', [], {
     rewardPending: true,
     beforeCheckinSubmit: () => assert.fail('a locked button cannot be submitted'),
   });
@@ -848,3 +1855,131 @@ test('a submitted reward uses the same receipt words on the page and after navig
     assert.equal(scope.Uu({ method: 'none', successText: ['签到成功'] }).kind, 'unknown', text);
   }
 });
+
+test('workflow required reward cannot reuse the main check-in receipt', async () => {
+  const { body, button, scope } = pendingProfile();
+  const reward = new PageElement('button', '领取奖励', { id: 'reward' });
+  const actions = [];
+  scope.B = async () => false;
+  scope.M = async (control) => {
+    actions.push(control.innerText);
+    if (control === button) {
+      button.disabled = true;
+      button.text = '今日已签到';
+      body.append(new PageElement('div', '签到成功', { role: 'alert' }), reward);
+    } else {
+      assert.equal(control, reward);
+    }
+    return 'dom';
+  };
+  const checkin = { ...site.checkin, claimConfirmSelector: '#reward' };
+  const result = await scope.executeWorkflowCheckin(
+    { ...site, checkin },
+    {
+      workflow: {
+        steps: [savedCheckinSteps[1], { type: 'click', selector: 'text=领取奖励', timeoutMs: 0 }],
+      },
+    },
+    [],
+    {},
+  );
+  assert.deepEqual(actions, ['立即签到', '领取奖励']);
+  assert.notEqual(result.status, 'success', result.message);
+});
+
+test('workflow required reward succeeds after a new reward receipt appears', async () => {
+  const { body, button, scope } = pendingProfile();
+  const reward = new PageElement('button', '领取奖励', { id: 'reward' });
+  const actions = [];
+  scope.B = async () => false;
+  scope.M = async (control) => {
+    actions.push(control.innerText);
+    if (control === button) {
+      button.disabled = true;
+      button.text = '今日已签到';
+      body.append(new PageElement('div', '签到成功', { role: 'alert' }), reward);
+    } else {
+      assert.equal(control, reward);
+      body.append(new PageElement('div', '奖励已到账', { role: 'alert' }));
+    }
+    return 'dom';
+  };
+  const checkin = { ...site.checkin, claimConfirmSelector: '#reward' };
+  const result = await scope.executeWorkflowCheckin(
+    { ...site, checkin },
+    {
+      workflow: {
+        steps: [savedCheckinSteps[1], { type: 'click', selector: 'text=领取奖励', timeoutMs: 0 }],
+      },
+    },
+    [],
+    {},
+  );
+  assert.deepEqual(actions, ['立即签到', '领取奖励']);
+  assert.equal(result.status, 'success', result.message);
+});
+
+for (const preset of [
+  {
+    name: '1412',
+    successText: ['签到成功', '今天 +'],
+    alreadyText: ['已签到', '今日已签到'],
+    oldAmount: '今天 +$8',
+    newAmount: '今天 +$9',
+  },
+  {
+    name: '100xLabs shared preset',
+    successText: ['签到成功', 'Checked in — got'],
+    alreadyText: ['今日已签到', 'Already checked in today'],
+    oldAmount: 'Checked in — got $8',
+    newAmount: 'Checked in — got $9',
+  },
+]) {
+  for (const changed of [false, true]) {
+    test(`${preset.name}: ${changed ? 'a changed' : 'an unchanged'} old reward amount ${changed ? 'confirms quickly' : 'cannot confirm'} the current workflow`, async () => {
+      const { body, scope } = fixture();
+      const advanceClock = scope.w;
+      const waits = [];
+      scope.w = async (milliseconds) => {
+        waits.push(milliseconds);
+        await advanceClock(milliseconds);
+      };
+      const button = new PageElement('button', '立即签到', { id: 'checkin' });
+      const reward = new PageElement('p', preset.oldAmount);
+      body.append(
+        new PageElement('section').append(new PageElement('h2', '每日签到'), button, reward),
+      );
+      scope.B = async () => false;
+      scope.M = async (control) => {
+        assert.equal(control, button);
+        if (changed) reward.text = preset.newAmount;
+        return 'dom';
+      };
+      const result = await scope.executeWorkflowCheckin(
+        {
+          ...site,
+          checkin: {
+            method: 'workflow',
+            buttonSelector: 'button >> text=立即签到',
+            successText: preset.successText,
+            alreadyText: preset.alreadyText,
+          },
+        },
+        {
+          workflow: {
+            steps: [{ type: 'click', selector: '#checkin', timeoutMs: 0 }],
+          },
+        },
+        [],
+        {},
+      );
+      if (changed) {
+        assert.equal(result.status, 'success', result.message);
+        assert.deepEqual(waits, []);
+      } else {
+        assert.notEqual(result.status, 'success');
+        assert.ok(waits.length > 0);
+      }
+    });
+  }
+}

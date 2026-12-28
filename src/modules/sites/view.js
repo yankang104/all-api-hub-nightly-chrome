@@ -1,17 +1,621 @@
+import { registerBookmarkImport } from './bookmark-import.js';
+import { registerSiteEditor } from './site-editor.js';
+import { validateLearnedWorkflow } from '../checkin/workflow-config.js';
+import {
+  createSiteProcessView,
+  renderSiteProcessView,
+  renderSiteExceptions,
+} from './workflow-view.js';
+import { formatSiteFlowUrl } from './workflow-pages.js';
 import { createUiModuleRuntime, createUiScope, initializeUiScope } from '../../shared/ui-scope.js';
 import { readIdentitySource } from '../../shared/account-identity.js';
 import {
+  clearSiteAdapterCheckin,
   createRouterTemplates,
   importLoginUrls,
-  isRouterHostname,
   migrateLegacyCheckin,
   newSiteLoginUrl,
   newSiteWithDefaults,
   siteLoginPatch,
   siteTemplateForAddress,
-  usesLegacyBuiltinCheckin,
-  withTaBiAiButtons,
 } from './checkin-presets.js';
+
+function resolveSiteWorkflowPage(workflow, step, inheritedPath) {
+  if (Number.isInteger(step.routeIndex)) {
+    const routePage = workflow.route?.[step.routeIndex];
+    if (typeof routePage == `string` && routePage.trim())
+      return {
+        label: `${routePage}（第 ${step.routeIndex + 1} 次页面访问）`,
+        path: routePage,
+      };
+    return {
+      label: `页面位置未记录（第 ${step.routeIndex + 1} 次页面访问）`,
+      path: undefined,
+    };
+  }
+  if (typeof step.path == `string` && step.path.trim())
+    return { label: step.path, path: step.path };
+  const conditionPath = readWorkflowConditionPath(step);
+  if (conditionPath) return { label: `${conditionPath}（由条件确定）`, path: conditionPath };
+  if (inheritedPath) return { label: `${inheritedPath}（由条件确定）`, path: inheritedPath };
+  return { label: `当前页面`, path: undefined };
+}
+
+function readWorkflowConditionPath(step) {
+  if (step.type !== `if` || step.condition?.type !== `path`) return;
+  const pattern = step.condition.pattern;
+  if (typeof pattern != `string` || !pattern.trim()) return;
+  return pattern.endsWith(`*`) ? pattern.slice(0, -1) || undefined : pattern;
+}
+
+function getWorkflowExecutionGroup(workflow, step, inheritedPath) {
+  const page = resolveSiteWorkflowPage(workflow, step, inheritedPath);
+  return page.path ?? `current`;
+}
+
+function canSwapWorkflowSteps(workflow, firstStep, firstPath, secondStep, secondPath, atRoot) {
+  if (atRoot && (firstStep.type === `navigate` || secondStep.type === `navigate`)) return false;
+  return (
+    getWorkflowExecutionGroup(workflow, firstStep, firstPath) ===
+    getWorkflowExecutionGroup(workflow, secondStep, secondPath)
+  );
+}
+
+function changeWorkflowStepList(steps, location, changeSteps) {
+  const [stepIndex, ...remainingLocation] = location;
+  if (remainingLocation.length === 0) return changeSteps(steps, stepIndex);
+  const [branchName, ...branchLocation] = remainingLocation;
+  return steps.map((step, index) => {
+    if (index !== stepIndex) return step;
+    const updatedChildren = changeWorkflowStepList(
+      step[branchName] ?? [],
+      branchLocation,
+      changeSteps,
+    );
+    const updatedStep = { ...step, [branchName]: updatedChildren };
+    if (branchName !== `else` || updatedChildren.length > 0) return updatedStep;
+    delete updatedStep.else;
+    return updatedStep;
+  });
+}
+
+function moveWorkflowStep(workflow, location, direction) {
+  return {
+    ...workflow,
+    steps: changeWorkflowStepList(workflow.steps ?? [], location, (steps, stepIndex) => {
+      const targetIndex = stepIndex + direction;
+      if (targetIndex < 0 || targetIndex >= steps.length) return steps;
+      const reorderedSteps = [...steps];
+      [reorderedSteps[stepIndex], reorderedSteps[targetIndex]] = [
+        reorderedSteps[targetIndex],
+        reorderedSteps[stepIndex],
+      ];
+      return reorderedSteps;
+    }),
+  };
+}
+
+function removeWorkflowStep(workflow, location) {
+  return {
+    ...workflow,
+    steps: changeWorkflowStepList(workflow.steps ?? [], location, (steps, stepIndex) =>
+      steps.filter((step, index) => index !== stepIndex),
+    ),
+  };
+}
+
+function readWorkflowStepLocator(step) {
+  if (step.type === `drag`) return `起点：${step.selector}\n终点：${step.toSelector}`;
+  if (step.type === `if`) {
+    if (step.condition?.type === `selector`) return step.condition.selector;
+    if (step.condition?.type === `text`) return step.condition.words.join(` / `);
+    return step.condition?.pattern;
+  }
+  if (step.type === `scroll`) return step.container;
+  if (step.type === `navigate`) return step.url;
+  if (step.selector) return step.selector;
+  if (step.text?.length) return step.text.join(` / `);
+  if (step.ms !== undefined) return `${step.ms} 毫秒`;
+}
+
+function createSiteWorkflowView(workflow) {
+  let stepCount = 0;
+  function createRows(
+    steps,
+    continuation = null,
+    prefix = ``,
+    inheritedPath = undefined,
+    parentLocation = [],
+  ) {
+    return steps.map((step, index) => {
+      stepCount += 1;
+      const location = [...parentLocation, index];
+      const page = resolveSiteWorkflowPage(workflow, step, inheritedPath);
+      const previousStep =
+        index > 0
+          ? {
+              step: steps[index - 1],
+              inheritedPath,
+            }
+          : undefined;
+      const nextSibling =
+        index < steps.length - 1
+          ? {
+              step: steps[index + 1],
+              inheritedPath,
+            }
+          : undefined;
+      const atRoot = parentLocation.length === 0;
+      const parentBranch = parentLocation.at(-1);
+      const canDelete =
+        (parentLocation.length > 0 || steps.length > 1) &&
+        !(parentBranch === `then` && steps.length === 1);
+      const blockNavigationMove = atRoot && step.type === `navigate`;
+      const canMoveUp =
+        previousStep &&
+        !blockNavigationMove &&
+        canSwapWorkflowSteps(
+          workflow,
+          previousStep.step,
+          previousStep.inheritedPath,
+          step,
+          inheritedPath,
+          atRoot,
+        );
+      const canMoveDown =
+        nextSibling &&
+        !blockNavigationMove &&
+        !(atRoot && nextSibling.step.type === `navigate`) &&
+        canSwapWorkflowSteps(
+          workflow,
+          step,
+          inheritedPath,
+          nextSibling.step,
+          nextSibling.inheritedPath,
+          atRoot,
+        );
+      const row = {
+        index: `${prefix}${index + 1}`,
+        step,
+        location,
+        page,
+        next: steps[index + 1] ?? continuation,
+        canMoveUp,
+        canMoveDown,
+        moveUpReason: canMoveUp
+          ? `上移这一页的第 ${index + 1} 步`
+          : blockNavigationMove
+            ? `“打开页面”必须保留在流程第一步`
+            : index === 0
+              ? `已经是当前列表的第一步`
+              : `只能在执行页面相同的相邻步骤之间移动`,
+        moveDownReason: canMoveDown
+          ? `下移这一页的第 ${index + 1} 步`
+          : blockNavigationMove
+            ? `“打开页面”必须保留在流程第一步`
+            : !nextSibling
+              ? `已经是当前列表的最后一步`
+              : `只能在执行页面相同的相邻步骤之间移动`,
+        canDelete,
+        deleteReason: canDelete
+          ? `删除这一步，保留页面路线`
+          : parentBranch === `then`
+            ? `条件成立时至少要保留一个动作；要整段删除，请删除外层的条件步骤`
+            : `流程至少要保留一个步骤；要停止使用，请移除整份流程`,
+      };
+      if (step.type === `if`) {
+        const conditionPath = readWorkflowConditionPath(step);
+        const thenPath = conditionPath ?? page.path;
+        const elsePath = conditionPath ? undefined : page.path;
+        row.branches = [
+          {
+            name: `then`,
+            label: `满足时`,
+            rows: createRows(step.then ?? [], row.next, `${row.index}.then.`, thenPath, [
+              ...location,
+              `then`,
+            ]),
+          },
+          {
+            name: `else`,
+            label: `不满足时`,
+            rows: createRows(step.else ?? [], row.next, `${row.index}.else.`, elsePath, [
+              ...location,
+              `else`,
+            ]),
+          },
+        ];
+      }
+      return row;
+    });
+  }
+  const rows = createRows(workflow.steps ?? []);
+  return { rows, stepCount };
+}
+
+function renderSiteWorkflowRows(
+  scope,
+  workflow,
+  rows,
+  onMoveWorkflowStep,
+  onDeleteWorkflowStep,
+  workflowActionPending,
+  groupPagePath,
+) {
+  return (0, scope.W.jsx)(`ol`, {
+    className: `mt-2 space-y-1.5`,
+    children: rows.map((row) => {
+      const locator = readWorkflowStepLocator(row.step);
+      const pageLabel = row.page.path
+        ? Number.isInteger(row.step.routeIndex)
+          ? `${row.page.path} · #${row.step.routeIndex + 1}`
+          : row.page.path
+        : Number.isInteger(row.step.routeIndex)
+          ? `#${row.step.routeIndex + 1}`
+          : `当前页`;
+      const pageAlreadyGrouped = groupPagePath === (row.page.path ?? `当前页`);
+      return (0, scope.W.jsxs)(
+        `li`,
+        {
+          'data-workflow-step': row.index,
+          'data-workflow-route-index': row.step.routeIndex,
+          className: `rounded-md border border-violet-100 bg-white/80 px-1.5 py-1 text-[10px] dark:border-violet-500/10 dark:bg-slate-950/85`,
+          children: [
+            (0, scope.W.jsxs)(`div`, {
+              className: `flex items-start gap-1`,
+              children: [
+                (0, scope.W.jsx)(`span`, {
+                  className: `mt-0.5 shrink-0 rounded bg-violet-100 px-1 text-[9px] font-semibold tabular-nums text-violet-700 dark:bg-violet-950/50 dark:text-violet-300`,
+                  children: row.index,
+                }),
+                (0, scope.W.jsx)(`span`, {
+                  'data-workflow-description': row.index,
+                  className: `min-w-0 flex-1 break-words leading-snug text-slate-700 dark:text-slate-200`,
+                  children: (0, scope.Ao)(row.step),
+                }),
+                (0, scope.W.jsxs)(`span`, {
+                  className: `flex shrink-0 items-center gap-0.5`,
+                  children: [
+                    (0, scope.W.jsx)(`button`, {
+                      type: `button`,
+                      'data-workflow-action': `move-up`,
+                      'data-workflow-step-action': row.index,
+                      title: row.moveUpReason,
+                      'aria-label': row.moveUpReason,
+                      disabled: workflowActionPending || !row.canMoveUp,
+                      onClick: () => onMoveWorkflowStep(row.location, -1),
+                      className: `grid size-5 place-items-center rounded text-violet-700 hover:bg-violet-100 disabled:cursor-not-allowed disabled:opacity-30 dark:text-violet-300 dark:hover:bg-violet-950/50`,
+                      children: `↑`,
+                    }),
+                    (0, scope.W.jsx)(`button`, {
+                      type: `button`,
+                      'data-workflow-action': `move-down`,
+                      'data-workflow-step-action': row.index,
+                      title: row.moveDownReason,
+                      'aria-label': row.moveDownReason,
+                      disabled: workflowActionPending || !row.canMoveDown,
+                      onClick: () => onMoveWorkflowStep(row.location, 1),
+                      className: `grid size-5 place-items-center rounded text-violet-700 hover:bg-violet-100 disabled:cursor-not-allowed disabled:opacity-30 dark:text-violet-300 dark:hover:bg-violet-950/50`,
+                      children: `↓`,
+                    }),
+                    (0, scope.W.jsx)(`button`, {
+                      type: `button`,
+                      'data-workflow-action': `delete`,
+                      'data-workflow-step-action': row.index,
+                      title: row.deleteReason,
+                      'aria-label': row.deleteReason,
+                      disabled: workflowActionPending || !row.canDelete,
+                      onClick: () => onDeleteWorkflowStep(row.location),
+                      className: `grid size-5 place-items-center rounded text-[9px] font-medium text-rose-700 hover:bg-rose-100 disabled:cursor-not-allowed disabled:opacity-30 dark:text-rose-300 dark:hover:bg-rose-950/50`,
+                      children: `删`,
+                    }),
+                  ],
+                }),
+              ],
+            }),
+            (0, scope.W.jsxs)(`div`, {
+              className: `mt-0.5 flex flex-wrap items-center gap-1 pl-5`,
+              children: [
+                (0, scope.W.jsx)(`span`, {
+                  'data-workflow-page': row.index,
+                  title: row.page.label,
+                  className: pageAlreadyGrouped
+                    ? `sr-only`
+                    : `max-w-full truncate rounded bg-violet-50 px-1 py-0.5 text-[9px] text-violet-700 dark:bg-violet-950/40 dark:text-violet-300`,
+                  children: pageLabel,
+                }),
+                locator &&
+                  (0, scope.W.jsxs)(`details`, {
+                    'data-workflow-locator': row.index,
+                    className: `text-violet-700/60 dark:text-violet-300/60`,
+                    children: [
+                      (0, scope.W.jsx)(`summary`, {
+                        className: `cursor-pointer`,
+                        children: `定位`,
+                      }),
+                      (0, scope.W.jsx)(`code`, {
+                        className: `mt-1 block whitespace-pre-wrap break-all rounded bg-violet-100/50 px-1.5 py-1 text-[9px] dark:bg-violet-950/40`,
+                        children: locator,
+                      }),
+                    ],
+                  }),
+              ],
+            }),
+            row.branches &&
+              row.branches.map((branch) =>
+                (0, scope.W.jsxs)(
+                  `div`,
+                  {
+                    'data-workflow-branch': branch.name,
+                    className: `mt-1 border-l-2 border-violet-200/60 pl-1.5 dark:border-violet-500/20`,
+                    children: [
+                      (0, scope.W.jsx)(`p`, {
+                        className: `text-[9px] font-semibold text-violet-700 dark:text-violet-300`,
+                        children: branch.rows.length ? branch.label : `${branch.label} · 直接继续`,
+                      }),
+                      branch.rows.length &&
+                        renderSiteWorkflowRows(
+                          scope,
+                          workflow,
+                          branch.rows,
+                          onMoveWorkflowStep,
+                          onDeleteWorkflowStep,
+                          workflowActionPending,
+                          groupPagePath,
+                        ),
+                    ],
+                  },
+                  branch.name,
+                ),
+              ),
+          ],
+        },
+        row.index,
+      );
+    }),
+  });
+}
+
+function countSiteWorkflowRows(rows) {
+  return rows.reduce(
+    (count, row) =>
+      count +
+      1 +
+      (row.branches
+        ? row.branches.reduce(
+            (branchCount, branch) => branchCount + countSiteWorkflowRows(branch.rows),
+            0,
+          )
+        : 0),
+    0,
+  );
+}
+
+function renderSiteWorkflowGroups(
+  scope,
+  workflow,
+  rows,
+  onMoveWorkflowStep,
+  onDeleteWorkflowStep,
+  workflowActionPending,
+) {
+  const groups = [];
+  for (const row of rows) {
+    const pagePath = row.page.path ?? `当前页`;
+    const routeIndex = Number.isInteger(row.step.routeIndex) ? row.step.routeIndex : undefined;
+    const groupKey =
+      routeIndex === undefined ? `page:${pagePath}` : `route:${routeIndex}:${pagePath}`;
+    const previousGroup = groups.at(-1);
+    if (previousGroup?.key === groupKey) previousGroup.rows.push(row);
+    else groups.push({ key: groupKey, pagePath, routeIndex, rows: [row] });
+  }
+  return (0, scope.W.jsx)(`div`, {
+    className: `mt-1.5 space-y-1.5`,
+    children: groups.map((group) =>
+      (0, scope.W.jsxs)(
+        `section`,
+        {
+          'data-workflow-page-group': group.pagePath,
+          className: `rounded-md bg-violet-50/60 p-1.5 dark:bg-violet-950/25`,
+          children: [
+            (0, scope.W.jsxs)(`p`, {
+              className: `mb-1 flex items-center justify-between gap-2 text-[9px] font-medium text-violet-700 dark:text-violet-300`,
+              children: [
+                (0, scope.W.jsx)(`code`, {
+                  title: group.pagePath,
+                  className: `truncate`,
+                  children:
+                    group.routeIndex === undefined
+                      ? group.pagePath
+                      : `${group.pagePath} · #${group.routeIndex + 1}`,
+                }),
+                (0, scope.W.jsxs)(`span`, {
+                  className: `shrink-0 tabular-nums opacity-70`,
+                  children: [countSiteWorkflowRows(group.rows), ` 步`],
+                }),
+              ],
+            }),
+            renderSiteWorkflowRows(
+              scope,
+              workflow,
+              group.rows,
+              onMoveWorkflowStep,
+              onDeleteWorkflowStep,
+              workflowActionPending,
+              group.pagePath,
+            ),
+          ],
+        },
+        group.key,
+      ),
+    ),
+  });
+}
+
+function countWorkflowRouteActions(steps, routeIndex) {
+  return steps.reduce((count, step) => {
+    const ownCount = step.routeIndex === routeIndex ? 1 : 0;
+    const branchCount =
+      step.type === `if`
+        ? countWorkflowRouteActions(step.then ?? [], routeIndex) +
+          countWorkflowRouteActions(step.else ?? [], routeIndex)
+        : 0;
+    return count + ownCount + branchCount;
+  }, 0);
+}
+
+function renderSiteWorkflowRoute(scope, site, workflow) {
+  const route = workflow.route ?? [];
+  if (route.length === 0)
+    return (0, scope.W.jsxs)(`div`, {
+      'data-workflow-route-map': !0,
+      className: `flex items-center gap-1.5 text-[10px]`,
+      children: [
+        (0, scope.W.jsx)(`span`, {
+          className: `font-medium text-violet-700 dark:text-violet-300`,
+          children: `学习路线`,
+        }),
+        (0, scope.W.jsx)(`code`, {
+          className: `rounded bg-violet-100/70 px-1.5 py-0.5 text-[9px] text-violet-700 dark:bg-violet-950/50 dark:text-violet-300`,
+          children: `页面路线未记录`,
+        }),
+      ],
+    });
+  return (0, scope.W.jsxs)(`div`, {
+    'data-workflow-route-map': !0,
+    className: `flex flex-wrap items-center gap-1 text-[10px]`,
+    children: [
+      (0, scope.W.jsx)(`span`, {
+        className: `mr-0.5 font-medium text-violet-700 dark:text-violet-300`,
+        children: `学习路线`,
+      }),
+      ...route.flatMap((page, index) => {
+        const safePath = formatSiteFlowUrl(site, page, page);
+        const actionCount = countWorkflowRouteActions(workflow.steps ?? [], index);
+        const node = (0, scope.W.jsxs)(
+          `div`,
+          {
+            'data-workflow-route-visit': index,
+            className: `inline-flex max-w-full items-center gap-1 rounded-md bg-white/85 px-1.5 py-1 ring-1 ring-violet-100 dark:bg-slate-950/85 dark:ring-violet-500/10`,
+            children: [
+              (0, scope.W.jsx)(`span`, {
+                className: `text-[9px] font-semibold tabular-nums text-violet-500 dark:text-violet-300`,
+                children: `#${index + 1}`,
+              }),
+              (0, scope.W.jsx)(`code`, {
+                title: safePath,
+                className: `max-w-[140px] truncate text-[9px] text-slate-700 dark:text-slate-200`,
+                children: safePath,
+              }),
+              page === workflow.identityPath &&
+                (0, scope.W.jsx)(`span`, {
+                  className: `rounded bg-blue-50 px-1 text-[9px] text-blue-700 dark:bg-blue-950/40 dark:text-blue-300`,
+                  children: `身份`,
+                }),
+              page === workflow.checkinPath &&
+                (0, scope.W.jsx)(`span`, {
+                  className: `rounded bg-emerald-50 px-1 text-[9px] text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300`,
+                  children: `签到`,
+                }),
+              actionCount > 0 &&
+                (0, scope.W.jsx)(`span`, {
+                  'data-workflow-route-step-count': index,
+                  className: `text-[9px] text-violet-600 dark:text-violet-300`,
+                  children: `${actionCount} 步`,
+                }),
+            ],
+          },
+          `${index}-${page}`,
+        );
+        return index === route.length - 1
+          ? [node]
+          : [
+              node,
+              (0, scope.W.jsx)(
+                `span`,
+                {
+                  'aria-hidden': `true`,
+                  className: `text-violet-400`,
+                  children: `→`,
+                },
+                `${index}-route-arrow`,
+              ),
+            ];
+      }),
+    ],
+  });
+}
+
+function renderRecordedSiteWorkflow(
+  scope,
+  site,
+  siteId,
+  workflow,
+  workflowView,
+  onMoveWorkflowStep,
+  onDeleteWorkflowStep,
+  workflowActionPending,
+  onRemoveWorkflow,
+) {
+  return (0, scope.W.jsxs)(`div`, {
+    'data-workflow-recorded-actions': siteId,
+    className: `mt-2 space-y-1.5`,
+    children: [
+      renderSiteWorkflowRoute(scope, site, workflow),
+      (0, scope.W.jsxs)(`details`, {
+        'data-workflow-actions-details': siteId,
+        open: !0,
+        className: `rounded-md bg-white/65 px-2 py-1.5 text-[10px] dark:bg-slate-950/80`,
+        children: [
+          (0, scope.W.jsxs)(`summary`, {
+            className: `cursor-pointer font-medium text-violet-700 dark:text-violet-300`,
+            children: [`学习动作 · `, workflowView.stepCount, ` 步`],
+          }),
+          (0, scope.W.jsxs)(`div`, {
+            className: `mt-1.5`,
+            children: [
+              (0, scope.W.jsx)(`p`, {
+                'data-workflow-editing-help': siteId,
+                className: `mb-1 text-[9px] text-violet-600/70 dark:text-violet-300/70`,
+                children: `↑↓ 调整同页顺序 · 删除动作保留路线`,
+              }),
+              workflowView.stepCount > 0
+                ? renderSiteWorkflowGroups(
+                    scope,
+                    workflow,
+                    workflowView.rows,
+                    onMoveWorkflowStep,
+                    onDeleteWorkflowStep,
+                    workflowActionPending,
+                  )
+                : (0, scope.W.jsx)(`p`, {
+                    className: `text-[9px] text-violet-600/70 dark:text-violet-300/70`,
+                    children: `没有记录额外动作`,
+                  }),
+              (0, scope.W.jsxs)(`div`, {
+                className: `mt-1.5 flex items-center justify-between gap-2 border-t border-violet-200/60 pt-1.5 dark:border-violet-500/20`,
+                children: [
+                  (0, scope.W.jsx)(`span`, {
+                    className: `text-[9px] text-violet-600/70 dark:text-violet-300/70`,
+                    children: `移除后回到自动识别`,
+                  }),
+                  (0, scope.W.jsx)(`button`, {
+                    type: `button`,
+                    'data-workflow-remove': siteId,
+                    disabled: workflowActionPending,
+                    onClick: onRemoveWorkflow,
+                    className: `rounded px-1.5 py-0.5 text-[9px] font-medium text-rose-700 ring-1 ring-rose-200 hover:bg-rose-50 disabled:cursor-not-allowed disabled:opacity-45 dark:text-rose-300 dark:ring-rose-500/30 dark:hover:bg-rose-950/40`,
+                    children: `移除整份流程`,
+                  }),
+                ],
+              }),
+            ],
+          }),
+        ],
+      }),
+    ],
+  });
+}
 
 export const sharedUiRuntime = createUiModuleRuntime({
   bindingNames: ['td', 'nd', 'Ed', 'Dd'],
@@ -317,28 +921,14 @@ export const appRuntime = createUiModuleRuntime({
     };
     scope.xn = function xn(builtinSite, savedSite) {
       if (!savedSite) return { ...builtinSite, builtin: !0 };
-      let useBuiltinCheckin = usesLegacyBuiltinCheckin(builtinSite.id, savedSite.checkin),
-        usesLearnedLoginAsCheckin = !!savedSite.checkin && (0, scope.hn)(savedSite);
-      return {
+      const mergedSite = {
         ...builtinSite,
         ...savedSite,
         selectors: { ...builtinSite.selectors, ...savedSite.selectors },
         closeModalSelectors: savedSite.closeModalSelectors?.length
           ? savedSite.closeModalSelectors
           : builtinSite.closeModalSelectors,
-        ...(builtinSite.checkin || savedSite.checkin
-          ? {
-              checkin: usesLearnedLoginAsCheckin
-                ? { ...savedSite.checkin, method: `none` }
-                : useBuiltinCheckin
-                  ? { ...builtinSite.checkin, method: builtinSite.checkin?.method ?? `auto` }
-                  : {
-                      ...builtinSite.checkin,
-                      ...savedSite.checkin,
-                      method: savedSite.checkin?.method ?? builtinSite.checkin?.method ?? `auto`,
-                    },
-            }
-          : {}),
+        checkin: savedSite.checkin ?? builtinSite.checkin,
         ...(builtinSite.adapter || savedSite.adapter
           ? { adapter: { ...builtinSite.adapter, ...savedSite.adapter } }
           : {}),
@@ -347,6 +937,7 @@ export const appRuntime = createUiModuleRuntime({
           : {}),
         builtin: !0,
       };
+      return savedSite.checkinConfigured === !0 ? clearSiteAdapterCheckin(mergedSite) : mergedSite;
     };
     scope.Sn = function Sn() {
       return {
@@ -512,7 +1103,7 @@ export const appRuntime = createUiModuleRuntime({
           checkin.logoutApiUrl &&
             !(0, scope.er)(site, checkin.logoutApiUrl) &&
             errors.push(`退出接口必须与登录站点同源`)),
-        (0, scope.mn)(site) && errors.push(...(0, scope.Yn)(site, checkin?.workflow)),
+        (0, scope.mn)(site) && errors.push(...validateLearnedWorkflow(site, checkin?.workflow)),
         errors
       );
     };
@@ -559,9 +1150,7 @@ export const appRuntime = createUiModuleRuntime({
       }
     };
     scope.qr = function qr(site) {
-      let presetCheckin = scope.en.checkin,
-        presetAdapter = scope.en.adapter,
-        savedCheckin = site.checkin,
+      let presetAdapter = scope.en.adapter,
         loginUrl = (() => {
           try {
             let url = new URL(site.loginUrl);
@@ -580,26 +1169,9 @@ export const appRuntime = createUiModuleRuntime({
           ? [...site.closeModalSelectors]
           : [...scope.en.closeModalSelectors],
         successIndicator: site.successIndicator ?? scope.en.successIndicator,
-        checkin: {
-          ...presetCheckin,
-          ...savedCheckin,
-          url: presetCheckin.url,
-          successText: savedCheckin?.successText
-            ? [...savedCheckin.successText]
-            : [...(presetCheckin.successText ?? [])],
-          alreadyText: savedCheckin?.alreadyText
-            ? [...savedCheckin.alreadyText]
-            : [...(presetCheckin.alreadyText ?? [])],
-        },
         adapter: {
           ...site.adapter,
           ...presetAdapter,
-          checkin: {
-            ...site.adapter?.checkin,
-            ...presetAdapter.checkin,
-            pathPatterns: [...(presetAdapter.checkin?.pathPatterns ?? [])],
-            titleWords: [...(presetAdapter.checkin?.titleWords ?? [])],
-          },
         },
       };
     };
@@ -670,7 +1242,6 @@ export const appRuntime = createUiModuleRuntime({
     };
     scope.Zr = function Zr(site) {
       let preset = scope.un,
-        presetCheckin = preset.checkin,
         presetAdapter = preset.adapter,
         loginUrl = (() => {
           try {
@@ -703,20 +1274,10 @@ export const appRuntime = createUiModuleRuntime({
         closeModalSelectors: site.closeModalSelectors?.length
           ? [...site.closeModalSelectors]
           : [...preset.closeModalSelectors],
-        checkin: {
-          ...presetCheckin,
-          successText: [...(presetCheckin.successText ?? [])],
-          alreadyText: [...(presetCheckin.alreadyText ?? [])],
-        },
         adapter: {
           ...site.adapter,
           siteType: presetAdapter.siteType,
           family: presetAdapter.family,
-          checkinPath: presetAdapter.checkinPath,
-          checkin: {
-            pathPatterns: [...(presetAdapter.checkin?.pathPatterns ?? [])],
-            titleWords: [...(presetAdapter.checkin?.titleWords ?? [])],
-          },
           quotaPerUnit: presetAdapter.quotaPerUnit,
         },
       };
@@ -761,60 +1322,12 @@ export const appRuntime = createUiModuleRuntime({
         closeModalSelectors: site.closeModalSelectors?.length
           ? [...site.closeModalSelectors]
           : [...preset.closeModalSelectors],
-        checkin: {
-          ...preset.checkin,
-          successText: [...(preset.checkin?.successText ?? [])],
-          alreadyText: [...(preset.checkin?.alreadyText ?? [])],
-        },
         adapter: {
           ...site.adapter,
           siteType: presetAdapter.siteType,
           family: presetAdapter.family,
-          checkinPath: presetAdapter.checkinPath,
-          checkin: {
-            pathPatterns: [...(presetAdapter.checkin?.pathPatterns ?? [])],
-            titleWords: [...(presetAdapter.checkin?.titleWords ?? [])],
-          },
           quotaPerUnit: site.adapter?.quotaPerUnit ?? presetAdapter.quotaPerUnit,
         },
-      };
-    };
-    scope.ei = function ei(site) {
-      if ((0, scope.zr)(site) !== `vsllm.com`) return site;
-      let workflowSteps = site.checkin?.workflow?.steps;
-      if (
-        !Array.isArray(workflowSteps) ||
-        !workflowSteps.some((workflowStep) => workflowStep?.type === `vsllm-daily`)
-      )
-        return site;
-      let presetCheckin = scope.cn.checkin;
-      return {
-        ...site,
-        checkin: {
-          ...presetCheckin,
-          successText: [...(presetCheckin.successText ?? [])],
-          alreadyText: [...(presetCheckin.alreadyText ?? [])],
-        },
-      };
-    };
-    scope.ni = function ni(site) {
-      let checkin = site.checkin;
-      if (
-        checkin?.method !== `none` ||
-        !checkin.learnedLoginAsCheckin ||
-        checkin.learnedLoginAsCheckinSource === `explicit` ||
-        (checkin.workflow?.steps.length ?? 0) > 0
-      )
-        return site;
-      try {
-        let url = new URL(site.loginUrl);
-        if (url.protocol !== `https:` || url.hostname !== scope.ti || url.port) return site;
-      } catch {
-        return site;
-      }
-      return {
-        ...site,
-        checkin: { method: `workflow`, workflow: { steps: [{ type: `leilei-daily` }] } },
       };
     };
     scope.ri = function ri(site) {
@@ -884,7 +1397,6 @@ export const appRuntime = createUiModuleRuntime({
     scope.ii = function ii(site) {
       let preset = scope.on,
         presetAdapter = preset.adapter,
-        presetWorkflow = preset.checkin?.workflow,
         loginUrl = (() => {
           try {
             let url = new URL(site.loginUrl);
@@ -903,21 +1415,10 @@ export const appRuntime = createUiModuleRuntime({
         closeModalSelectors: site.closeModalSelectors?.length
           ? [...site.closeModalSelectors]
           : [...preset.closeModalSelectors],
-        checkin: {
-          method: `workflow`,
-          workflow: {
-            steps: (presetWorkflow?.steps ?? []).map((workflowStep) => ({ ...workflowStep })),
-          },
-        },
         adapter: {
           ...site.adapter,
           siteType: presetAdapter.siteType,
           family: presetAdapter.family,
-          checkinPath: presetAdapter.checkinPath,
-          checkin: {
-            pathPatterns: [...(presetAdapter.checkin?.pathPatterns ?? [])],
-            titleWords: [...(presetAdapter.checkin?.titleWords ?? [])],
-          },
           quotaPerUnit: site.adapter?.quotaPerUnit ?? presetAdapter.quotaPerUnit,
         },
         ...(preset.authBootstrap ? { authBootstrap: { ...preset.authBootstrap } } : {}),
@@ -956,11 +1457,6 @@ export const appRuntime = createUiModuleRuntime({
           ...site.adapter,
           siteType: site.adapter?.siteType ?? presetAdapter.siteType,
           family: site.adapter?.family ?? presetAdapter.family,
-          checkinPath: presetAdapter.checkinPath,
-          checkin: {
-            pathPatterns: [...(presetAdapter.checkin?.pathPatterns ?? [])],
-            titleWords: [...(presetAdapter.checkin?.titleWords ?? [])],
-          },
           quotaPerUnit: site.adapter?.quotaPerUnit ?? presetAdapter.quotaPerUnit,
         },
       };
@@ -1035,27 +1531,8 @@ export const appRuntime = createUiModuleRuntime({
     scope.fi = function fi(site) {
       return scope.li.has((0, scope.zr)(site));
     };
-    scope.pi = function pi(site) {
-      let checkin = site.checkin;
-      return (
-        !checkin ||
-        !(
-          (0, scope.hn)(site) ||
-          (checkin.method !== `auto` && checkin.method !== `none`) ||
-          !Object.keys(checkin).every((propertyName) =>
-            [`method`, `url`, `apiUrl`].includes(propertyName),
-          ) ||
-          (checkin.url &&
-            !(0, scope.Y)(site, checkin.url, `/console/personal`) &&
-            !(0, scope.Y)(site, checkin.url, `/profile`)) ||
-          (checkin.apiUrl && !(0, scope.Y)(site, checkin.apiUrl, `/api/user/checkin`))
-        )
-      );
-    };
     scope.mi = function mi(site) {
       let preset = scope.nn,
-        usePresetCheckin = (0, scope.pi)(site),
-        useProfileCheckin = usePresetCheckin || (0, scope.Y)(site, site.checkin?.url, `/profile`),
         loginUrl = (() => {
           try {
             let url = new URL(site.loginUrl),
@@ -1075,7 +1552,6 @@ export const appRuntime = createUiModuleRuntime({
             return site.loginUrl;
           }
         })(),
-        presetCheckin = preset.checkin,
         presetAdapter = preset.adapter,
         usesDefaultSubmitSelector = site.selectors.submit === `button[type="submit"]`,
         usesDefaultSuccessIndicator =
@@ -1094,28 +1570,10 @@ export const appRuntime = createUiModuleRuntime({
           !site.successIndicator || usesDefaultSuccessIndicator
             ? preset.successIndicator
             : site.successIndicator,
-        ...(usePresetCheckin
-          ? {
-              checkin: {
-                ...presetCheckin,
-                successText: [...(presetCheckin.successText ?? [])],
-                alreadyText: [...(presetCheckin.alreadyText ?? [])],
-              },
-            }
-          : {}),
         adapter: {
           ...site.adapter,
           siteType: scope.V.NEW_API,
           family: scope.N.NEW_API,
-          ...(useProfileCheckin
-            ? {
-                checkinPath: `/profile`,
-                checkin: site.adapter?.checkin ?? {
-                  pathPatterns: [...(presetAdapter.checkin?.pathPatterns ?? [])],
-                  titleWords: [...(presetAdapter.checkin?.titleWords ?? [])],
-                },
-              }
-            : {}),
           quotaPerUnit: site.adapter?.quotaPerUnit ?? presetAdapter.quotaPerUnit,
         },
       };
@@ -1227,8 +1685,7 @@ export const appRuntime = createUiModuleRuntime({
               (0, scope.Y)(site, checkin.url, `/checkin`);
     };
     scope.vi = function vi(site) {
-      let presetCheckin = scope.Qt.checkin,
-        presetAdapter = scope.Qt.adapter,
+      let presetAdapter = scope.Qt.adapter,
         loginUrl = (() => {
           try {
             let url = new URL(site.loginUrl);
@@ -1245,20 +1702,9 @@ export const appRuntime = createUiModuleRuntime({
         ...(scope.Qt.tokenConfig || site.tokenConfig
           ? { tokenConfig: { ...scope.Qt.tokenConfig, ...site.tokenConfig } }
           : {}),
-        checkin: {
-          ...presetCheckin,
-          successText: [...(presetCheckin.successText ?? [])],
-          alreadyText: [...(presetCheckin.alreadyText ?? [])],
-        },
         adapter: {
           ...site.adapter,
           ...presetAdapter,
-          checkin: {
-            ...site.adapter?.checkin,
-            ...presetAdapter.checkin,
-            pathPatterns: [...(presetAdapter.checkin?.pathPatterns ?? [])],
-            titleWords: [...(presetAdapter.checkin?.titleWords ?? [])],
-          },
         },
       };
     };
@@ -1295,7 +1741,7 @@ export const appRuntime = createUiModuleRuntime({
         !workflow ||
         typeof workflow.identityPath != `string` ||
         !workflow.identityPath.trim() ||
-        (0, scope.Yn)(site, workflow).length > 0
+        validateLearnedWorkflow(site, workflow).length > 0
         ? site
         : { ...site, checkin: { ...checkin, method: `workflow` } };
     };
@@ -1303,13 +1749,10 @@ export const appRuntime = createUiModuleRuntime({
       return site.successIndicator === scope.Si ? { ...site, successIndicator: scope.Ci } : site;
     };
     scope.Ti = function Ti(site) {
-      let updatedSite = (0, scope.Kr)(site);
+      let updatedSite = (0, scope.xi)((0, scope.wi)((0, scope.Kr)(site))),
+        currentCheckin = updatedSite.checkin;
       if (
-        ((updatedSite = (0, scope.wi)(updatedSite)),
-        (updatedSite = (0, scope.xi)(updatedSite)),
-        (updatedSite = (0, scope.ei)(updatedSite)),
-        (updatedSite = (0, scope.ni)(updatedSite)),
-        (0, scope.ai)(updatedSite) && (updatedSite = (0, scope.ci)(updatedSite)),
+        ((0, scope.ai)(updatedSite) && (updatedSite = (0, scope.ci)(updatedSite)),
         (0, scope.oi)(updatedSite) && (updatedSite = (0, scope.si)(updatedSite)),
         (0, scope.Xr)(updatedSite))
       )
@@ -1328,73 +1771,50 @@ export const appRuntime = createUiModuleRuntime({
           (0, scope.zr)(updatedSite),
           scope.routerTemplates,
         );
-      return (0, scope.bi)(site, updatedSite);
+      if (updatedSite.checkinConfigured === !0)
+        updatedSite = clearSiteAdapterCheckin({ ...updatedSite, checkin: currentCheckin });
+      return (0, scope.bi)(site, cleanCheckinWorkflow(updatedSite));
     };
+    function cleanCheckinWorkflow(site) {
+      let checkin = site.checkin;
+      if (
+        !checkin ||
+        checkin.method === `workflow` ||
+        (checkin.method === `none` &&
+          checkin.learnedLoginAsCheckin === !0 &&
+          checkin.workflowReplayDisabled !== !0 &&
+          Array.isArray(checkin.workflow?.steps) &&
+          checkin.workflow.steps.length === 0)
+      )
+        return site;
+      if (checkin.workflow === void 0 && checkin.workflowReplayDisabled === void 0) return site;
+      let { workflow, workflowReplayDisabled, ...cleanedCheckin } = checkin;
+      return { ...site, checkin: cleanedCheckin };
+    }
     scope.Ei = function Ei(sites) {
       return sites.map(scope.Ti);
     };
     scope.Di = function Di(site) {
-      let usesDefaultCheckin =
-          !site.checkin ||
-          (site.checkin.method === `auto` &&
-            (!site.checkin.url || site.checkin.url === `/console/personal`) &&
-            !site.checkin.buttonSelector &&
-            !site.checkin.alreadySelector &&
-            !site.checkin.successSelector &&
-            Object.keys(site.checkin).every((propertyName) =>
-              [`method`, `url`].includes(propertyName),
-            )),
-        usesProfileButtonCheckin =
-          site.checkin?.method === `button` &&
-          (0, scope.Y)(site, site.checkin.url, `/profile`) &&
-          site.checkin.buttonSelector === `button >> text=立即签到, button >> text=签到` &&
-          site.checkin.alreadySelector === `button >> text=已签到` &&
-          !site.checkin.entry,
-        presetCheckin = scope.rn.checkin,
-        checkinEntry = presetCheckin.entry
-          ? {
-              ...presetCheckin.entry,
-              steps: presetCheckin.entry.steps.map((entryStep) => ({ ...entryStep })),
-            }
-          : void 0,
-        loginUrl = (() => {
-          try {
-            let url = new URL(site.loginUrl);
-            return url.pathname.replace(/\/+$/, ``) === `/login`
-              ? ((url.pathname = `/sign-in`), (url.search = ``), (url.hash = ``), url.href)
-              : site.loginUrl;
-          } catch {
-            return site.loginUrl;
-          }
-        })();
+      let loginUrl = (() => {
+        try {
+          let url = new URL(site.loginUrl);
+          return url.pathname.replace(/\/+$/, ``) === `/login`
+            ? ((url.pathname = `/sign-in`), (url.search = ``), (url.hash = ``), url.href)
+            : site.loginUrl;
+        } catch {
+          return site.loginUrl;
+        }
+      })();
       return {
         ...site,
         loginUrl: loginUrl,
         loginMethod: site.loginMethod || `auto`,
         pointerMode: site.pointerMode ?? `trusted`,
         successIndicator: site.successIndicator ?? scope.rn.successIndicator,
-        ...(usesDefaultCheckin
-          ? {
-              checkin: {
-                ...presetCheckin,
-                successText: [...(presetCheckin.successText ?? [])],
-                alreadyText: [...(presetCheckin.alreadyText ?? [])],
-                ...(checkinEntry ? { entry: checkinEntry } : {}),
-              },
-            }
-          : usesProfileButtonCheckin && checkinEntry
-            ? { checkin: { ...withTaBiAiButtons(site.checkin), entry: checkinEntry } }
-            : {}),
         adapter: {
           ...site.adapter,
           siteType: scope.V.NEW_API,
           family: scope.N.NEW_API,
-          ...(usesDefaultCheckin || usesProfileButtonCheckin
-            ? {
-                checkinPath: `/profile`,
-                checkin: { pathPatterns: [`/profile*`], titleWords: [`每日签到`] },
-              }
-            : {}),
           quotaPerUnit: site.adapter?.quotaPerUnit ?? 5e5,
         },
       };
@@ -1506,7 +1926,6 @@ export const appRuntime = createUiModuleRuntime({
     };
     scope.ro = function ro({
       site: site,
-      sharedFlowFrom: sharedFlowFrom,
       accounts: accounts,
       proxy: proxy,
       proxies: proxies,
@@ -1539,6 +1958,8 @@ export const appRuntime = createUiModuleRuntime({
       onAddAccount: onAddAccount,
       onEditSite: onEditSite,
       onRemoveSite: onRemoveSite,
+      onSaveWorkflow: onSaveWorkflow,
+      onRemoveWorkflow: onRemoveWorkflow,
       canMoveUp: canMoveUp = !1,
       canMoveDown: canMoveDown = !1,
       onMove: onMove,
@@ -1550,6 +1971,9 @@ export const appRuntime = createUiModuleRuntime({
       onToggleAccount: onToggleAccount,
       ref: siteRef,
     }) {
+      const workflow = site.checkin?.workflow;
+      const workflowView = workflow ? createSiteWorkflowView(workflow) : null;
+      const processView = createSiteProcessView(site, workflow, workflowView?.stepCount ?? 0);
       let [accountsCollapsed, setAccountsCollapsed] = (0, scope.G.useState)(
           () => accounts.length > 0 && accounts.every((account) => statusOf(account.id) === `done`),
         ),
@@ -1613,6 +2037,51 @@ export const appRuntime = createUiModuleRuntime({
           failedResult && !failedResult.ok
             ? (0, scope.ua)(failedResult.message, failedResult.steps)
             : null;
+      let [workflowActionPending, setWorkflowActionPending] = (0, scope.G.useState)(!1),
+        [workflowActionNotice, setWorkflowActionNotice] = (0, scope.G.useState)(``),
+        [workflowActionError, setWorkflowActionError] = (0, scope.G.useState)(``),
+        [selectedProcessStage, setSelectedProcessStage] = (0, scope.G.useState)(`login`);
+      async function saveWorkflowChange(updatedWorkflow) {
+        setWorkflowActionPending(!0);
+        setWorkflowActionNotice(``);
+        setWorkflowActionError(``);
+        try {
+          await onSaveWorkflow(updatedWorkflow);
+          setWorkflowActionNotice(`已保存。本站后续签到会使用新步骤，正在执行的任务不变。`);
+        } catch (error) {
+          setWorkflowActionError(
+            `流程修改没有保存：${error instanceof Error ? error.message : String(error)}`,
+          );
+        } finally {
+          setWorkflowActionPending(!1);
+        }
+      }
+      function saveMovedWorkflowStep(location, direction) {
+        saveWorkflowChange(moveWorkflowStep(workflow, location, direction));
+      }
+      function saveDeletedWorkflowStep(location) {
+        saveWorkflowChange(removeWorkflowStep(workflow, location));
+      }
+      async function removeWholeWorkflow() {
+        if (
+          !globalThis.confirm(
+            `确定移除「${site.name}」的学习流程吗？移除后会改回自动识别，需要重新学习才能恢复。`,
+          )
+        )
+          return;
+        setWorkflowActionPending(!0);
+        setWorkflowActionNotice(``);
+        setWorkflowActionError(``);
+        try {
+          await onRemoveWorkflow();
+        } catch (error) {
+          setWorkflowActionError(
+            `流程没有移除：${error instanceof Error ? error.message : String(error)}`,
+          );
+        } finally {
+          setWorkflowActionPending(!1);
+        }
+      }
       return (0, scope.W.jsxs)(scope.w.section, {
         ref: siteRef,
         'data-site-status': siteStatus,
@@ -1669,16 +2138,15 @@ export const appRuntime = createUiModuleRuntime({
                           }),
                           (0, scope.W.jsx)(`span`, {
                             className: `rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium text-slate-600 dark:bg-slate-900 dark:text-slate-300`,
-                            children:
-                              (0, scope.mn)(site) || sharedFlowFrom
-                                ? `学习流程回放`
-                                : checkinMethod === `none`
-                                  ? `登录即签到`
-                                  : checkinMethod === `relogin`
-                                    ? `退出再登录`
-                                    : checkinMethod === `auto`
-                                      ? `自动识别`
-                                      : `本站适配`,
+                            children: (0, scope.mn)(site)
+                              ? `学习流程回放`
+                              : checkinMethod === `none`
+                                ? `登录即签到`
+                                : checkinMethod === `relogin`
+                                  ? `退出再登录`
+                                  : checkinMethod === `auto`
+                                    ? `自动识别`
+                                    : `本站适配`,
                           }),
                           proxy &&
                             (0, scope.W.jsxs)(`span`, {
@@ -1809,6 +2277,52 @@ export const appRuntime = createUiModuleRuntime({
                       className: `mt-1 text-[11px] font-medium text-blue-600 hover:underline dark:text-blue-400`,
                       children: `展开账号查看完整排查步骤`,
                     }),
+                  ],
+                }),
+              processView &&
+                (0, scope.W.jsxs)(`details`, {
+                  'data-site-workflow': site.id,
+                  'data-workflow-method': processView.mode.id,
+                  className: `mt-3 rounded-lg border border-violet-200/60 bg-violet-50/60 p-2.5 dark:border-violet-500/20 dark:bg-violet-950/20`,
+                  children: [
+                    (0, scope.W.jsxs)(`summary`, {
+                      className: `cursor-pointer text-[11px] font-semibold text-violet-800 dark:text-violet-200`,
+                      children: processView.title,
+                    }),
+                    workflowActionNotice &&
+                      (0, scope.W.jsx)(`p`, {
+                        'data-workflow-action-notice': !0,
+                        'aria-live': `polite`,
+                        className: `mt-1 text-[10px] font-medium text-emerald-700 dark:text-emerald-300`,
+                        children: workflowActionNotice,
+                      }),
+                    workflowActionError &&
+                      (0, scope.W.jsx)(`p`, {
+                        'data-workflow-action-error': !0,
+                        role: `alert`,
+                        className: `mt-1 text-[10px] font-medium text-rose-700 dark:text-rose-300`,
+                        children: workflowActionError,
+                      }),
+                    renderSiteProcessView(
+                      scope,
+                      site.id,
+                      processView,
+                      selectedProcessStage,
+                      setSelectedProcessStage,
+                      workflow &&
+                        renderRecordedSiteWorkflow(
+                          scope,
+                          site,
+                          site.id,
+                          workflow,
+                          workflowView,
+                          saveMovedWorkflowStep,
+                          saveDeletedWorkflowStep,
+                          workflowActionPending,
+                          removeWholeWorkflow,
+                        ),
+                    ),
+                    renderSiteExceptions(scope, site.id),
                   ],
                 }),
               (0, scope.W.jsxs)(`div`, {
@@ -1987,7 +2501,7 @@ export const appRuntime = createUiModuleRuntime({
     };
     scope.io = function io(site) {
       return (0, scope.mn)(site)
-        ? `登录并确认账号后，执行本站已保存流程。`
+        ? `登录并确认账号后，执行本站已保存流程.`
         : site.checkin?.method === `none`
           ? `先核对今天是否已签到。本轮登录后出现签到成功提示或总额度增加，才记录签到成功；证据不足时不记成功，队列继续处理下一个账号。`
           : site.checkin?.method === `relogin`
@@ -2053,1696 +2567,8 @@ export const appRuntime = createUiModuleRuntime({
               ? `bg-rose-500`
               : `bg-amber-400`;
     };
-    scope.mo = function mo(bookmarkText) {
-      let trimmedText = bookmarkText.trim();
-      if (!trimmedText) throw Error(`书签文件是空的`);
-      return trimmedText.startsWith(`{`) ? (0, scope.ho)(trimmedText) : (0, scope.vo)(bookmarkText);
-    };
-    scope.ho = function ho(bookmarkJson) {
-      let bookmarkTree;
-      try {
-        bookmarkTree = JSON.parse(bookmarkJson);
-      } catch {
-        throw Error(`无法解析 Chrome Bookmarks JSON`);
-      }
-      if (!bookmarkTree.roots) throw Error(`没有找到 Chrome 书签根节点`);
-      let collector = (0, scope.yo)(),
-        rootEntries = Object.entries(bookmarkTree.roots);
-      for (let [rootId, rootNode] of rootEntries) {
-        let folderPath = [scope.po[rootId] || rootNode.name?.trim() || rootId];
-        collector.rememberFolder(folderPath);
-        for (let bookmarkNode of rootNode.children ?? [])
-          (0, scope._o)(bookmarkNode, folderPath, collector);
-      }
-      return { source: `chrome-json`, folders: collector.folders(), links: collector.links };
-    };
-    scope.go = function go(bookmarkRoots) {
-      let collector = (0, scope.yo)();
-      for (let rootNode of bookmarkRoots)
-        for (let bookmarkNode of rootNode.children ?? []) {
-          let folderName = (bookmarkNode.title ?? ``).trim() || `未命名`;
-          if (bookmarkNode.url) collector.addLink([], bookmarkNode.title ?? ``, bookmarkNode.url);
-          else {
-            collector.rememberFolder([folderName]);
-            for (let childNode of bookmarkNode.children ?? [])
-              (0, scope._o)(childNode, [folderName], collector);
-          }
-        }
-      if (collector.links.length === 0) throw Error(`浏览器书签里还没有任何网址书签`);
-      return { source: `browser`, folders: collector.folders(), links: collector.links };
-    };
-    scope._o = function _o(bookmarkNode, folderPath, collector) {
-      let bookmarkName = (bookmarkNode.name ?? bookmarkNode.title ?? ``).trim();
-      if (bookmarkNode.url) {
-        collector.addLink(folderPath, bookmarkName, bookmarkNode.url);
-        return;
-      }
-      let childFolderPath = bookmarkName ? [...folderPath, bookmarkName] : folderPath;
-      collector.rememberFolder(childFolderPath);
-      for (let childNode of bookmarkNode.children ?? [])
-        (0, scope._o)(childNode, childFolderPath, collector);
-    };
-    scope.vo = function vo(bookmarkHtml) {
-      let collector = (0, scope.yo)(),
-        folderPath = [],
-        pendingFolderName = null,
-        hasLinks = !1;
-      for (let tagMatch of bookmarkHtml.matchAll(
-        /<(\/?DL)\b[^>]*>|<H3\b[^>]*>([\s\S]*?)<\/H3>|<A\b([^>]*)>([\s\S]*?)<\/A>/gi,
-      )) {
-        let listTag = tagMatch[1]?.toUpperCase();
-        if (listTag === `DL`) {
-          pendingFolderName &&=
-            (folderPath.push(pendingFolderName), collector.rememberFolder(folderPath), null);
-          continue;
-        }
-        if (listTag === `/DL`) {
-          (folderPath.length > 0 && folderPath.pop(), (pendingFolderName = null));
-          continue;
-        }
-        if (tagMatch[2] != null) {
-          pendingFolderName = (0, scope.xo)(tagMatch[2]);
-          continue;
-        }
-        let linkAttributes = tagMatch[3],
-          linkHtml = tagMatch[4],
-          linkUrl = linkAttributes ? (0, scope.bo)(linkAttributes, `href`) : ``;
-        linkUrl &&
-          (collector.addLink(folderPath, (0, scope.xo)(linkHtml ?? ``), (0, scope.So)(linkUrl)),
-          (hasLinks = !0));
-      }
-      if (!hasLinks) throw Error(`没有找到 Google/Chrome 书签链接`);
-      return { source: `chrome-html`, folders: collector.folders(), links: collector.links };
-    };
-    scope.yo = function yo() {
-      let foldersByPath = new Map(),
-        links = [];
-      function n(folderPath) {
-        if (folderPath.length === 0) return;
-        let folderId = folderPath.join(` / `);
-        foldersByPath.has(folderId) ||
-          foldersByPath.set(folderId, {
-            id: folderId,
-            name: folderPath[folderPath.length - 1] ?? folderId,
-            path: folderId,
-            depth: folderPath.length,
-            count: 0,
-          });
-      }
-      function r(folderPath, bookmarkName, bookmarkUrl) {
-        let normalizedUrl = (0, scope.Co)(bookmarkUrl);
-        if (!normalizedUrl) return;
-        for (let folderDepth = 1; folderDepth <= folderPath.length; folderDepth += 1) {
-          let parentFolderPath = folderPath.slice(0, folderDepth);
-          n(parentFolderPath);
-          let folder = foldersByPath.get(parentFolderPath.join(` / `));
-          folder && (folder.count += 1);
-        }
-        let folderId = folderPath.join(` / `);
-        links.push({
-          id: `bookmark-${links.length + 1}`,
-          name: bookmarkName.trim() || normalizedUrl,
-          url: normalizedUrl,
-          folderId: folderId || `__all_bookmarks__`,
-          folderPath: folderId,
-          depth: folderPath.length,
-        });
-      }
-      return {
-        rememberFolder: n,
-        addLink: r,
-        get links() {
-          return links;
-        },
-        folders() {
-          return Array.from(foldersByPath.values());
-        },
-      };
-    };
-    scope.bo = function bo(attributes, attributeName) {
-      let attributeMatch = attributes.match(
-        RegExp(`\\s${attributeName}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))`, `i`),
-      );
-      return (0, scope.So)(attributeMatch?.[1] || attributeMatch?.[2] || attributeMatch?.[3] || ``);
-    };
-    scope.xo = function xo(html) {
-      return (0, scope.So)(
-        html
-          .replace(/<[^>]+>/g, ` `)
-          .replace(/\s+/g, ` `)
-          .trim(),
-      );
-    };
-    scope.So = function So(text) {
-      let namedEntities = {
-        amp: `&`,
-        lt: `<`,
-        gt: `>`,
-        quot: `"`,
-        apos: `'`,
-        '#39': `'`,
-        nbsp: ` `,
-      };
-      return text.replace(/&(#x[\da-f]+|#\d+|[a-z]+);/gi, (entityMatch, entityName) => {
-        let normalizedEntityName = entityName.toLowerCase();
-        return normalizedEntityName.startsWith(`#x`)
-          ? String.fromCodePoint(Number.parseInt(normalizedEntityName.slice(2), 16))
-          : normalizedEntityName.startsWith(`#`)
-            ? String.fromCodePoint(Number.parseInt(normalizedEntityName.slice(1), 10))
-            : (namedEntities[normalizedEntityName] ?? entityMatch);
-      });
-    };
-    scope.Co = function Co(bookmarkUrl) {
-      try {
-        let url = new URL(bookmarkUrl);
-        if (url.protocol !== `http:` && url.protocol !== `https:`) return ``;
-        if (!isRouterHostname(url.hostname)) url.hash = ``;
-        return url.toString();
-      } catch {
-        return ``;
-      }
-    };
-    scope.wo = function wo(siteUrl) {
-      try {
-        let url = new URL(siteUrl);
-        if (url.protocol !== `http:` && url.protocol !== `https:`) return null;
-        let port = url.port || (url.protocol === `https:` ? `443` : `80`);
-        return `${url.hostname.toLowerCase()}:${port}`;
-      } catch {
-        return null;
-      }
-    };
-    scope.To = function To(loginUrl, sites) {
-      let siteAddress = (0, scope.wo)(loginUrl);
-      if (siteAddress === null) return { kind: `none` };
-      let matchingSites = sites.filter((site) => (0, scope.wo)(site.loginUrl) === siteAddress);
-      return matchingSites.length === 1
-        ? matchingSites[0].loginUrl === loginUrl
-          ? { kind: `exact`, site: matchingSites[0] }
-          : { kind: `normalized`, site: matchingSites[0] }
-        : matchingSites.length > 1
-          ? {
-              kind: `ambiguous`,
-              matchKind: matchingSites.every((site) => site.loginUrl === loginUrl)
-                ? `exact`
-                : `normalized`,
-              sites: matchingSites,
-            }
-          : { kind: `none` };
-    };
-    scope.Eo = function Eo(bookmark) {
-      let loginUrl = (0, scope.Zn)(bookmark.url);
-      if (!loginUrl) return null;
-      let defaultSite = (0, scope.Sn)(),
-        siteTemplate = (0, scope.vn)(loginUrl) ?? (0, scope.vn)(bookmark.name);
-      return siteTemplate
-        ? {
-            ...defaultSite,
-            ...siteTemplate.preset,
-            name: bookmark.name.trim() || (0, scope.Lt)(loginUrl),
-            loginUrl: (0, scope._n)(loginUrl, siteTemplate),
-          }
-        : {
-            ...defaultSite,
-            name: bookmark.name.trim() || (0, scope.Lt)(loginUrl),
-            loginUrl: loginUrl,
-          };
-    };
-    scope.Do = function Do(siteInputs, sites, options = {}) {
-      let importPlan = {
-          additions: [],
-          updates: [],
-          ambiguous: 0,
-          duplicates: 0,
-          invalid: 0,
-          alreadyExists: 0,
-        },
-        seenAddresses = new Set(),
-        updatesBySiteId = new Map();
-      for (let siteInput of siteInputs) {
-        let siteAddress = (0, scope.wo)(siteInput.loginUrl);
-        if (!siteAddress) {
-          importPlan.invalid += 1;
-          continue;
-        }
-        if (seenAddresses.has(siteAddress)) {
-          importPlan.duplicates += 1;
-          continue;
-        }
-        seenAddresses.add(siteAddress);
-        let siteMatch = (0, scope.To)(siteInput.loginUrl, sites);
-        siteMatch.kind === `ambiguous`
-          ? (importPlan.ambiguous += 1)
-          : siteMatch.kind === `none`
-            ? importPlan.additions.push(siteInput)
-            : options.overwriteExisting
-              ? updatesBySiteId.set(siteMatch.site.id, {
-                  name: siteInput.name,
-                  loginUrl: siteInput.loginUrl,
-                })
-              : (importPlan.alreadyExists += 1);
-      }
-      return (
-        (importPlan.updates = [...updatesBySiteId].map(([siteId, patch]) => ({
-          siteId: siteId,
-          patch: patch,
-        }))),
-        importPlan
-      );
-    };
-    scope.Oo = function Oo({ sites: sites, disabled: disabled, onImport: onImport }) {
-      let fileInputRef = (0, scope.G.useRef)(null),
-        [bookmarkData, setBookmarkData] = (0, scope.G.useState)(null),
-        [loading, setLoading] = (0, scope.G.useState)(!0),
-        [errorMessage, setErrorMessage] = (0, scope.G.useState)(``),
-        [currentFolderPath, setCurrentFolderPath] = (0, scope.G.useState)(``),
-        [searchText, setSearchText] = (0, scope.G.useState)(``),
-        [selectedBookmarkIds, setSelectedBookmarkIds] = (0, scope.G.useState)(new Set()),
-        [duplicateMode, setDuplicateMode] = (0, scope.G.useState)(`skip`),
-        [folderDirection, setFolderDirection] = (0, scope.G.useState)(1),
-        [importing, setImporting] = (0, scope.G.useState)(!1);
-      function E(nextBookmarkData) {
-        (setBookmarkData(nextBookmarkData),
-          setCurrentFolderPath(``),
-          setSearchText(``),
-          setSelectedBookmarkIds(new Set()),
-          setFolderDirection(1),
-          setErrorMessage(``));
-      }
-      async function D() {
-        (setLoading(!0), setErrorMessage(``));
-        try {
-          if (typeof chrome > `u` || !chrome.bookmarks?.getTree)
-            throw Error(`当前环境读不到浏览器书签，请改用书签文件导入`);
-          E({ ...(0, scope.go)(await chrome.bookmarks.getTree()), label: `浏览器书签` });
-        } catch (error) {
-          (setBookmarkData(null),
-            setErrorMessage(error instanceof Error ? error.message : `读取浏览器书签失败`));
-        } finally {
-          setLoading(!1);
-        }
-      }
-      (0, scope.G.useEffect)(() => {
-        D();
-      }, []);
-      async function k(bookmarkFile) {
-        if (bookmarkFile) {
-          setLoading(!0);
-          try {
-            E({ ...(0, scope.mo)(await bookmarkFile.text()), label: bookmarkFile.name });
-          } catch (error) {
-            (setBookmarkData(null),
-              setErrorMessage(error instanceof Error ? error.message : `无法读取书签文件`));
-          } finally {
-            setLoading(!1);
-          }
-        }
-      }
-      let folderSegments = currentFolderPath ? currentFolderPath.split(` / `) : [],
-        folderDepth = folderSegments.length,
-        searchActive = searchText.trim().length > 0,
-        visibleFolders = (0, scope.G.useMemo)(
-          () =>
-            bookmarkData
-              ? bookmarkData.folders.filter(
-                  (folder) =>
-                    folder.depth === folderDepth + 1 &&
-                    (!currentFolderPath || folder.path.startsWith(`${currentFolderPath} / `)),
-                )
-              : [],
-          [bookmarkData, folderDepth, currentFolderPath],
-        ),
-        visibleLinks = (0, scope.G.useMemo)(() => {
-          if (!bookmarkData) return [];
-          let normalizedSearchText = searchText.trim().toLowerCase();
-          return normalizedSearchText
-            ? bookmarkData.links.filter(
-                (bookmark) =>
-                  bookmark.name.toLowerCase().includes(normalizedSearchText) ||
-                  bookmark.url.toLowerCase().includes(normalizedSearchText) ||
-                  bookmark.folderPath.toLowerCase().includes(normalizedSearchText),
-              )
-            : bookmarkData.links.filter((bookmark) => bookmark.folderPath === currentFolderPath);
-        }, [bookmarkData, searchText, currentFolderPath]),
-        validLinks = (0, scope.G.useMemo)(
-          () => bookmarkData?.links.filter((bookmark) => (0, scope.Qn)(bookmark.url)) ?? [],
-          [bookmarkData],
-        ),
-        siteMatchesByBookmarkId = (0, scope.G.useMemo)(
-          () =>
-            new Map(
-              validLinks.map((bookmark) => [bookmark.id, (0, scope.To)(bookmark.url, sites)]),
-            ),
-          [validLinks, sites],
-        ),
-        selectableLinks = (0, scope.G.useMemo)(
-          () =>
-            validLinks.filter((bookmark) => {
-              let siteMatch = siteMatchesByBookmarkId.get(bookmark.id);
-              return !siteMatch || siteMatch.kind === `ambiguous`
-                ? !1
-                : duplicateMode === `overwrite` || siteMatch.kind === `none`;
-            }),
-          [validLinks, siteMatchesByBookmarkId, duplicateMode],
-        ),
-        selectableBookmarkIds = (0, scope.G.useMemo)(
-          () => new Set(selectableLinks.map((bookmark) => bookmark.id)),
-          [selectableLinks],
-        ),
-        visibleSelectableLinks = (0, scope.G.useMemo)(
-          () => visibleLinks.filter((bookmark) => selectableBookmarkIds.has(bookmark.id)),
-          [visibleLinks, selectableBookmarkIds],
-        ),
-        selectedLinks = (0, scope.G.useMemo)(
-          () => selectableLinks.filter((bookmark) => selectedBookmarkIds.has(bookmark.id)),
-          [selectableLinks, selectedBookmarkIds],
-        ),
-        visibleSelectedCount = visibleSelectableLinks.filter((bookmark) =>
-          selectedBookmarkIds.has(bookmark.id),
-        ).length,
-        allVisibleSelected =
-          visibleSelectableLinks.length > 0 &&
-          visibleSelectedCount === visibleSelectableLinks.length,
-        allSelectableSelected =
-          selectableLinks.length > 0 && selectedLinks.length === selectableLinks.length,
-        invalidLinkCount = (bookmarkData?.links.length ?? 0) - validLinks.length,
-        existingSiteCount = validLinks.filter((bookmark) => {
-          let siteMatch = siteMatchesByBookmarkId.get(bookmark.id);
-          return siteMatch && siteMatch.kind !== `none` && siteMatch.kind !== `ambiguous`;
-        }).length,
-        ambiguousLinkCount = validLinks.filter(
-          (bookmark) => siteMatchesByBookmarkId.get(bookmark.id)?.kind === `ambiguous`,
-        ).length;
-      function le(folderPath, direction) {
-        (setFolderDirection(direction), setCurrentFolderPath(folderPath), setSearchText(``));
-      }
-      function ue(bookmarkId) {
-        selectableBookmarkIds.has(bookmarkId) &&
-          setSelectedBookmarkIds((previousSelection) => {
-            let nextSelection = new Set(previousSelection);
-            return (
-              nextSelection.has(bookmarkId)
-                ? nextSelection.delete(bookmarkId)
-                : nextSelection.add(bookmarkId),
-              nextSelection
-            );
-          });
-      }
-      function de() {
-        setSelectedBookmarkIds((previousSelection) => {
-          let nextSelection = new Set(previousSelection);
-          for (let bookmark of visibleSelectableLinks)
-            allVisibleSelected ? nextSelection.delete(bookmark.id) : nextSelection.add(bookmark.id);
-          return nextSelection;
-        });
-      }
-      function z() {
-        setSelectedBookmarkIds((previousSelection) =>
-          selectableLinks.length > 0 &&
-          selectableLinks.every((bookmark) => previousSelection.has(bookmark.id))
-            ? new Set()
-            : new Set(selectableLinks.map((bookmark) => bookmark.id)),
-        );
-      }
-      async function V() {
-        if (!(selectedLinks.length === 0 || importing || disabled)) {
-          (setImporting(!0), setErrorMessage(``));
-          try {
-            let siteInputs = [];
-            for (let bookmark of selectedLinks) {
-              let siteInput = (0, scope.Eo)(bookmark);
-              siteInput && siteInputs.push(siteInput);
-            }
-            if (siteInputs.length === 0)
-              throw Error(`所选书签没有可导入的 HTTPS 或本机 localhost HTTP 地址`);
-            await onImport(siteInputs, { overwriteExisting: duplicateMode === `overwrite` });
-          } catch (error) {
-            setErrorMessage(error instanceof Error ? error.message : `书签导入失败`);
-          } finally {
-            setImporting(!1);
-          }
-        }
-      }
-      let listKey = searchActive ? `q:${searchText.trim()}` : currentFolderPath || `__root__`;
-      return (0, scope.W.jsxs)(`section`, {
-        className: `overflow-hidden rounded-xl bg-ink-50 ring-1 ring-black/5 dark:bg-ink-900/60 dark:ring-white/10`,
-        children: [
-          (0, scope.W.jsxs)(`div`, {
-            className: `flex items-center justify-between gap-2 px-3 pt-3`,
-            children: [
-              (0, scope.W.jsxs)(`div`, {
-                className: `flex min-w-0 items-center gap-2`,
-                children: [
-                  (0, scope.W.jsx)(scope.w.span, {
-                    initial: { rotate: -12, scale: 0.8 },
-                    animate: { rotate: 0, scale: 1 },
-                    transition: { type: `spring`, stiffness: 300, damping: 18 },
-                    className: `flex size-8 shrink-0 items-center justify-center rounded-lg bg-brand-500/10 text-brand-600 dark:text-brand-400`,
-                    children: (0, scope.W.jsx)(scope.we, { className: `size-4` }),
-                  }),
-                  (0, scope.W.jsxs)(`div`, {
-                    className: `min-w-0`,
-                    children: [
-                      (0, scope.W.jsx)(`h4`, {
-                        className: `text-xs font-semibold text-ink-900 dark:text-ink-50`,
-                        children: `从书签导入`,
-                      }),
-                      (0, scope.W.jsx)(`p`, {
-                        className: `truncate text-[11px] text-ink-800/45 dark:text-ink-100/35`,
-                        children: bookmarkData
-                          ? `${bookmarkData.label} · ${bookmarkData.links.length} 个链接`
-                          : `与 Chrome 书签管理器结构一致`,
-                      }),
-                    ],
-                  }),
-                ],
-              }),
-              (0, scope.W.jsxs)(`div`, {
-                className: `flex shrink-0 items-center gap-1`,
-                children: [
-                  (0, scope.W.jsx)(`input`, {
-                    ref: fileInputRef,
-                    type: `file`,
-                    accept: `.html,.htm,.json`,
-                    className: `hidden`,
-                    onChange: (event) => {
-                      (k(event.target.files?.[0]), (event.target.value = ``));
-                    },
-                  }),
-                  (0, scope.W.jsx)(scope.w.button, {
-                    whileTap: { scale: 0.9, rotate: -30 },
-                    type: `button`,
-                    title: `重新读取浏览器书签`,
-                    disabled: disabled || importing || loading,
-                    onClick: () => void D(),
-                    className: `rounded-lg p-2 text-ink-800/55 hover:bg-black/5 disabled:opacity-40 dark:text-ink-100/55 dark:hover:bg-white/10`,
-                    children: (0, scope.W.jsx)(scope.dt, {
-                      className: (0, scope.R)(`size-4`, loading && `animate-spin`),
-                    }),
-                  }),
-                  (0, scope.W.jsx)(scope.w.button, {
-                    whileTap: { scale: 0.9 },
-                    type: `button`,
-                    title: `从导出的书签文件导入（HTML / JSON）`,
-                    disabled: disabled || importing,
-                    onClick: () => fileInputRef.current?.click(),
-                    className: `rounded-lg p-2 text-ink-800/55 hover:bg-black/5 disabled:opacity-40 dark:text-ink-100/55 dark:hover:bg-white/10`,
-                    children: (0, scope.W.jsx)(scope.B, { className: `size-4` }),
-                  }),
-                ],
-              }),
-            ],
-          }),
-          (0, scope.W.jsxs)(`div`, {
-            className: `space-y-2.5 p-3`,
-            children: [
-              errorMessage &&
-                (0, scope.W.jsxs)(scope.w.div, {
-                  initial: { opacity: 0, y: -6 },
-                  animate: { opacity: 1, y: 0 },
-                  className: `flex items-center justify-between gap-2 rounded-lg bg-rose-500/10 px-3 py-2 text-[11px] leading-relaxed text-rose-700 dark:text-rose-300`,
-                  children: [
-                    (0, scope.W.jsx)(`span`, { children: errorMessage }),
-                    (0, scope.W.jsx)(`button`, {
-                      type: `button`,
-                      onClick: () => void D(),
-                      className: `shrink-0 font-medium hover:underline`,
-                      children: `重试`,
-                    }),
-                  ],
-                }),
-              loading &&
-                !bookmarkData &&
-                (0, scope.W.jsxs)(`div`, {
-                  className: `flex items-center justify-center gap-2 py-10 text-xs text-ink-800/45 dark:text-ink-100/35`,
-                  children: [
-                    (0, scope.W.jsx)(scope.u, { className: `size-4 animate-spin` }),
-                    `正在读取浏览器书签...`,
-                  ],
-                }),
-              bookmarkData &&
-                (0, scope.W.jsxs)(scope.W.Fragment, {
-                  children: [
-                    invalidLinkCount > 0 &&
-                      (0, scope.W.jsxs)(`p`, {
-                        className: `rounded-lg bg-amber-500/10 px-3 py-2 text-[11px] leading-relaxed text-amber-800 dark:text-amber-300`,
-                        children: [
-                          invalidLinkCount,
-                          ` 个地址不符合导入安全规则，已从选择中排除（HTTPS 和本机 localhost HTTP 可导入）。`,
-                        ],
-                      }),
-                    (0, scope.W.jsxs)(`div`, {
-                      className: `flex flex-wrap items-center justify-between gap-2 rounded-lg bg-white px-3 py-2 ring-1 ring-black/5 dark:bg-ink-950/40 dark:ring-white/10`,
-                      children: [
-                        (0, scope.W.jsxs)(`div`, {
-                          className: `flex items-center gap-2 text-[11px]`,
-                          children: [
-                            (0, scope.W.jsx)(`span`, {
-                              className: `font-medium text-ink-800/65 dark:text-ink-100/55`,
-                              children: `重复站点`,
-                            }),
-                            (0, scope.W.jsx)(`button`, {
-                              type: `button`,
-                              'aria-pressed': duplicateMode === `skip`,
-                              onClick: () => setDuplicateMode(`skip`),
-                              className: (0, scope.R)(
-                                `rounded-md px-2 py-1 transition-colors`,
-                                duplicateMode === `skip`
-                                  ? `bg-brand-500/10 font-semibold text-brand-700 dark:text-brand-300`
-                                  : `text-ink-800/50 hover:bg-ink-50 dark:text-ink-100/40 dark:hover:bg-white/5`,
-                              ),
-                              children: `跳过已有`,
-                            }),
-                            (0, scope.W.jsx)(`button`, {
-                              type: `button`,
-                              'aria-pressed': duplicateMode === `overwrite`,
-                              onClick: () => setDuplicateMode(`overwrite`),
-                              className: (0, scope.R)(
-                                `rounded-md px-2 py-1 transition-colors`,
-                                duplicateMode === `overwrite`
-                                  ? `bg-brand-500/10 font-semibold text-brand-700 dark:text-brand-300`
-                                  : `text-ink-800/50 hover:bg-ink-50 dark:text-ink-100/40 dark:hover:bg-white/5`,
-                              ),
-                              children: `更新已有站点`,
-                            }),
-                          ],
-                        }),
-                        (0, scope.W.jsxs)(`span`, {
-                          className: `text-[10px] text-ink-800/40 dark:text-ink-100/30`,
-                          children: [
-                            `更新只替换名称和登录地址，保留原配置 · 已匹配 `,
-                            existingSiteCount,
-                            ` · 歧义 `,
-                            ambiguousLinkCount,
-                          ],
-                        }),
-                      ],
-                    }),
-                    (0, scope.W.jsxs)(`div`, {
-                      className: `relative`,
-                      children: [
-                        (0, scope.W.jsx)(scope.l, {
-                          className: `pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-ink-800/30 dark:text-ink-100/25`,
-                        }),
-                        (0, scope.W.jsx)(`input`, {
-                          className: `h-9 w-full rounded-lg bg-white pl-8 pr-2.5 text-xs text-ink-900 outline-none ring-1 ring-black/5 transition-shadow placeholder:text-ink-800/30 focus:ring-2 focus:ring-brand-500/45 dark:bg-ink-950/40 dark:text-ink-50 dark:ring-white/10 dark:placeholder:text-ink-100/25`,
-                          value: searchText,
-                          onChange: (event) => setSearchText(event.target.value),
-                          placeholder: `搜索全部书签：站点名 / 域名 / 文件夹`,
-                        }),
-                      ],
-                    }),
-                    !searchActive &&
-                      (0, scope.W.jsxs)(`div`, {
-                        className: `flex items-center gap-1 overflow-x-auto whitespace-nowrap text-[11px]`,
-                        children: [
-                          (0, scope.W.jsxs)(`button`, {
-                            type: `button`,
-                            onClick: () => le(``, -1),
-                            className: (0, scope.R)(
-                              `flex items-center gap-1 rounded-md px-1.5 py-1 font-medium transition-colors`,
-                              folderSegments.length === 0
-                                ? `text-ink-900 dark:text-ink-50`
-                                : `text-brand-600 hover:bg-brand-500/10 dark:text-brand-400`,
-                            ),
-                            children: [
-                              (0, scope.W.jsx)(scope.Ve, { className: `size-3` }),
-                              `全部书签`,
-                            ],
-                          }),
-                          folderSegments.map((folderName, segmentIndex) =>
-                            (0, scope.W.jsxs)(
-                              scope.G.Fragment,
-                              {
-                                children: [
-                                  (0, scope.W.jsx)(scope.ke, {
-                                    className: `size-3 shrink-0 text-ink-800/25 dark:text-ink-100/20`,
-                                  }),
-                                  segmentIndex === folderSegments.length - 1
-                                    ? (0, scope.W.jsx)(`span`, {
-                                        className: `px-1.5 py-1 font-medium text-ink-900 dark:text-ink-50`,
-                                        children: folderName,
-                                      })
-                                    : (0, scope.W.jsx)(`button`, {
-                                        type: `button`,
-                                        onClick: () =>
-                                          le(
-                                            folderSegments.slice(0, segmentIndex + 1).join(` / `),
-                                            -1,
-                                          ),
-                                        className: `rounded-md px-1.5 py-1 font-medium text-brand-600 transition-colors hover:bg-brand-500/10 dark:text-brand-400`,
-                                        children: folderName,
-                                      }),
-                                ],
-                              },
-                              segmentIndex,
-                            ),
-                          ),
-                        ],
-                      }),
-                    (0, scope.W.jsx)(`div`, {
-                      className: `overflow-hidden rounded-lg bg-white ring-1 ring-black/5 dark:bg-ink-950/40 dark:ring-white/10`,
-                      children: (0, scope.W.jsx)(scope.O, {
-                        mode: `wait`,
-                        initial: !1,
-                        children: (0, scope.W.jsxs)(
-                          scope.w.div,
-                          {
-                            initial: { opacity: 0, x: 26 * folderDirection },
-                            animate: { opacity: 1, x: 0 },
-                            exit: { opacity: 0, x: -26 * folderDirection },
-                            transition: { duration: 0.16, ease: `easeOut` },
-                            className: `max-h-56 overflow-y-auto`,
-                            children: [
-                              !searchActive &&
-                                visibleFolders.map((folder, folderIndex) =>
-                                  (0, scope.W.jsxs)(
-                                    scope.w.button,
-                                    {
-                                      type: `button`,
-                                      initial: { opacity: 0, y: 6 },
-                                      animate: { opacity: 1, y: 0 },
-                                      transition: { delay: Math.min(folderIndex * 0.03, 0.24) },
-                                      onClick: () => le(folder.path, 1),
-                                      className: `flex w-full items-center gap-2.5 border-b border-black/5 px-3 py-2 text-left transition-colors hover:bg-ink-50 dark:border-white/5 dark:hover:bg-white/[0.04]`,
-                                      children: [
-                                        (0, scope.W.jsx)(`span`, {
-                                          className: `flex size-7 shrink-0 items-center justify-center rounded-lg bg-amber-500/10 text-amber-600 dark:text-amber-400`,
-                                          children: (0, scope.W.jsx)(scope.Le, {
-                                            className: `size-3.5`,
-                                          }),
-                                        }),
-                                        (0, scope.W.jsx)(`span`, {
-                                          className: `min-w-0 flex-1 truncate text-xs font-medium text-ink-900 dark:text-ink-50`,
-                                          children: folder.name,
-                                        }),
-                                        (0, scope.W.jsxs)(`span`, {
-                                          className: `shrink-0 text-[10px] text-ink-800/35 dark:text-ink-100/25`,
-                                          children: [folder.count, ` 个链接`],
-                                        }),
-                                        (0, scope.W.jsx)(scope.ke, {
-                                          className: `size-3.5 shrink-0 text-ink-800/25 dark:text-ink-100/20`,
-                                        }),
-                                      ],
-                                    },
-                                    folder.id,
-                                  ),
-                                ),
-                              visibleLinks.map((bookmark, bookmarkIndex) => {
-                                let siteMatch = siteMatchesByBookmarkId.get(bookmark.id),
-                                  isValidUrl = (0, scope.Qn)(bookmark.url),
-                                  isAmbiguous = siteMatch?.kind === `ambiguous`,
-                                  siteExists =
-                                    !!siteMatch && siteMatch.kind !== `none` && !isAmbiguous,
-                                  selectable =
-                                    isValidUrl &&
-                                    !isAmbiguous &&
-                                    (duplicateMode === `overwrite` || !siteExists),
-                                  detail = isValidUrl
-                                    ? isAmbiguous
-                                      ? `匹配到 ${siteMatch.sites.length} 个相同地址的站点，请先整理重复项`
-                                      : siteExists
-                                        ? duplicateMode === `overwrite`
-                                          ? `将更新「${siteMatch.site.name}」的名称和登录地址`
-                                          : `站点已存在；选择“更新已有站点”可覆盖名称和登录地址`
-                                        : `将新建站点`
-                                    : `请使用 HTTPS（本机 localhost 可使用 HTTP）`;
-                                return (0, scope.W.jsx)(
-                                  scope.w.div,
-                                  {
-                                    initial: { opacity: 0, y: 6 },
-                                    animate: { opacity: 1, y: 0 },
-                                    transition: {
-                                      delay: Math.min(
-                                        (visibleFolders.length + bookmarkIndex) * 0.03,
-                                        0.3,
-                                      ),
-                                    },
-                                    children: (0, scope.W.jsx)(scope.ko, {
-                                      link: bookmark,
-                                      checked: selectedBookmarkIds.has(bookmark.id),
-                                      selectable: selectable,
-                                      detail: detail,
-                                      onToggle: () => ue(bookmark.id),
-                                    }),
-                                  },
-                                  bookmark.id,
-                                );
-                              }),
-                              !searchActive &&
-                                visibleFolders.length === 0 &&
-                                visibleLinks.length === 0 &&
-                                (0, scope.W.jsx)(`div`, {
-                                  className: `px-3 py-8 text-center text-xs text-ink-800/40 dark:text-ink-100/30`,
-                                  children: `这个文件夹是空的`,
-                                }),
-                              searchActive &&
-                                visibleLinks.length === 0 &&
-                                (0, scope.W.jsx)(`div`, {
-                                  className: `px-3 py-8 text-center text-xs text-ink-800/40 dark:text-ink-100/30`,
-                                  children: `没有匹配的书签`,
-                                }),
-                            ],
-                          },
-                          listKey,
-                        ),
-                      }),
-                    }),
-                    (0, scope.W.jsxs)(`div`, {
-                      className: `flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5`,
-                      children: [
-                        (0, scope.W.jsxs)(`div`, {
-                          className: `flex flex-wrap items-center gap-x-3 gap-y-1`,
-                          children: [
-                            (0, scope.W.jsxs)(`button`, {
-                              type: `button`,
-                              onClick: z,
-                              disabled: !selectableLinks.length || importing || disabled,
-                              className: `inline-flex items-center gap-1.5 text-[11px] font-medium text-brand-600 hover:underline disabled:opacity-40 dark:text-brand-400`,
-                              children: [
-                                allSelectableSelected
-                                  ? (0, scope.W.jsx)(scope.o, { className: `size-3.5` })
-                                  : (0, scope.W.jsx)(scope.ve, { className: `size-3.5` }),
-                                allSelectableSelected ? `取消全选` : `全选全部书签`,
-                              ],
-                            }),
-                            (0, scope.W.jsxs)(`button`, {
-                              type: `button`,
-                              onClick: de,
-                              disabled:
-                                visibleSelectableLinks.length === 0 || importing || disabled,
-                              className: `inline-flex items-center gap-1.5 text-[11px] font-medium text-brand-600 hover:underline disabled:opacity-40 dark:text-brand-400`,
-                              children: [
-                                allVisibleSelected
-                                  ? (0, scope.W.jsx)(scope.o, { className: `size-3.5` })
-                                  : (0, scope.W.jsx)(scope.ve, { className: `size-3.5` }),
-                                allVisibleSelected ? `取消当前列表` : `选择当前列表`,
-                              ],
-                            }),
-                          ],
-                        }),
-                        (0, scope.W.jsxs)(`span`, {
-                          className: `text-[11px] text-ink-800/45 dark:text-ink-100/35`,
-                          children: [
-                            `已选 `,
-                            selectedLinks.length,
-                            ` / 可选择 `,
-                            selectableLinks.length,
-                            ` · 共 `,
-                            bookmarkData.links.length,
-                          ],
-                        }),
-                      ],
-                    }),
-                    (0, scope.W.jsxs)(scope.w.button, {
-                      whileTap: { scale: 0.98 },
-                      type: `button`,
-                      disabled: selectedLinks.length === 0 || importing || disabled,
-                      onClick: V,
-                      className: `inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-brand-500 px-4 py-2 text-sm font-medium text-white shadow-lg shadow-brand-500/20 transition-colors hover:bg-brand-600 disabled:opacity-40 disabled:shadow-none`,
-                      children: [
-                        (0, scope.W.jsx)(scope.B, { className: `size-4` }),
-                        importing ? `导入中...` : `导入选中站点 (${selectedLinks.length})`,
-                      ],
-                    }),
-                  ],
-                }),
-            ],
-          }),
-        ],
-      });
-    };
-    scope.Io = function Io(loginMethod) {
-      return [`form`, `github`, `oauth`, `passkey`, `manual`].includes(loginMethod);
-    };
-    scope.Ro = function Ro({ form: form, onChange: onChange }) {
-      let loginMethod = form.loginMethod ?? `form`,
-        legacyLoginMethod = (0, scope.Io)(loginMethod) ? null : loginMethod;
-      return (0, scope.W.jsxs)(scope.W.Fragment, {
-        children: [
-          (0, scope.W.jsxs)(`div`, {
-            className: `space-y-2`,
-            children: [
-              (0, scope.W.jsx)(`span`, {
-                className: `text-xs font-medium text-ink-800/70 dark:text-ink-100/60`,
-                children: `登录方式`,
-              }),
-              (0, scope.W.jsx)(`div`, {
-                className: `grid gap-2`,
-                children: scope.Po.map((loginOption) =>
-                  (0, scope.W.jsxs)(
-                    `button`,
-                    {
-                      type: `button`,
-                      onClick: () => onChange({ loginMethod: loginOption.value }),
-                      className: (0, scope.R)(
-                        `flex items-start gap-2.5 rounded-xl px-3 py-2.5 text-left transition-colors`,
-                        loginMethod === loginOption.value
-                          ? `bg-brand-500/10 ring-2 ring-brand-500/50`
-                          : `bg-ink-50 ring-1 ring-black/5 hover:bg-ink-100 dark:bg-ink-900 dark:ring-white/10`,
-                      ),
-                      children: [
-                        (0, scope.W.jsx)(`span`, {
-                          className: (0, scope.R)(
-                            `mt-0.5 size-3.5 shrink-0 rounded-full ring-2 transition-colors`,
-                            loginMethod === loginOption.value
-                              ? `bg-brand-500 ring-brand-500/40`
-                              : `ring-black/15 dark:ring-white/20`,
-                          ),
-                        }),
-                        (0, scope.W.jsxs)(`span`, {
-                          className: `min-w-0`,
-                          children: [
-                            (0, scope.W.jsx)(`span`, {
-                              className: `block text-xs font-medium text-ink-900 dark:text-ink-50`,
-                              children: loginOption.label,
-                            }),
-                            (0, scope.W.jsx)(`span`, {
-                              className: `block text-[11px] text-ink-800/50 dark:text-ink-100/40`,
-                              children: loginOption.description,
-                            }),
-                          ],
-                        }),
-                      ],
-                    },
-                    loginOption.value,
-                  ),
-                ),
-              }),
-              legacyLoginMethod &&
-                (0, scope.W.jsxs)(`p`, {
-                  role: `status`,
-                  className: `text-[11px] text-ink-800/45 dark:text-ink-100/40`,
-                  children: [`当前兼容配置：`, scope.Fo[legacyLoginMethod]],
-                }),
-            ],
-          }),
-          (loginMethod === `oauth` ||
-            loginMethod === `github` ||
-            loginMethod === `passkey` ||
-            loginMethod === `auto`) &&
-            (0, scope.W.jsxs)(scope.w.div, {
-              initial: { opacity: 0, height: 0 },
-              animate: { opacity: 1, height: `auto` },
-              className: `space-y-3 overflow-hidden rounded-xl bg-ink-50 p-3 dark:bg-ink-900/60`,
-              children: [
-                (0, scope.W.jsx)(scope.Q, {
-                  label:
-                    loginMethod === `passkey`
-                      ? `Passkey 按钮选择器`
-                      : loginMethod === `github`
-                        ? `GitHub 按钮选择器`
-                        : `OAuth 按钮选择器`,
-                  hint:
-                    loginMethod === `oauth`
-                      ? `可选。留空会自动识别 GitHub/SSO 按钮；识别不准时再填精确选择器`
-                      : loginMethod === `passkey`
-                        ? `可选。留空会自动识别 Passkey 按钮`
-                        : `可选。留空会自动识别 GitHub OAuth 按钮`,
-                  children: (0, scope.W.jsx)(`input`, {
-                    className: `w-full rounded-xl bg-ink-50 px-3 py-2 text-sm text-ink-900 outline-none ring-1 ring-black/5 transition-shadow placeholder:text-ink-800/30 focus:ring-2 focus:ring-brand-500/50 dark:bg-ink-900 dark:text-ink-50 dark:ring-white/10 dark:placeholder:text-ink-100/25`,
-                    placeholder: `text=使用 GitHub 继续, .oauth-github`,
-                    value: form.oauthButtonSelector ?? ``,
-                    onChange: (event) => onChange({ oauthButtonSelector: event.target.value }),
-                  }),
-                }),
-                (0, scope.W.jsxs)(`p`, {
-                  className: `text-[11px] leading-relaxed text-amber-700 dark:text-amber-400`,
-                  children: [
-                    loginMethod === `github` &&
-                      `站点会点站点的 OAuth 按钮跳到 GitHub；扩展在 GitHub 登录页自动填 GitHub 账密。`,
-                    loginMethod === `passkey` &&
-                      `Passkey 会触发浏览器/系统原生确认；扩展不会保存或模拟 Passkey 私钥。`,
-                    loginMethod === `oauth` &&
-                      `OAuth 会优先使用上面的选择器；留空时会自动寻找 GitHub / Google / LinuxDO / SSO 登录按钮。浏览器里需要已经登录过对应平台，否则会停在授权页等你手动操作。`,
-                  ],
-                }),
-              ],
-            }),
-          loginMethod === `token` &&
-            (0, scope.W.jsxs)(scope.w.div, {
-              initial: { opacity: 0, height: 0 },
-              animate: { opacity: 1, height: `auto` },
-              className: `space-y-3 overflow-hidden rounded-xl bg-ink-50 p-3 dark:bg-ink-900/60`,
-              children: [
-                (0, scope.W.jsx)(scope.Q, {
-                  label: `Token 存储键名`,
-                  hint: `必填。站点把 token 存在哪个键下，F12 → Application → Local Storage 里能看到`,
-                  children: (0, scope.W.jsx)(`input`, {
-                    className: `w-full rounded-xl bg-ink-50 px-3 py-2 text-sm text-ink-900 outline-none ring-1 ring-black/5 transition-shadow placeholder:text-ink-800/30 focus:ring-2 focus:ring-brand-500/50 dark:bg-ink-900 dark:text-ink-50 dark:ring-white/10 dark:placeholder:text-ink-100/25`,
-                    placeholder: `auth_token`,
-                    value: form.tokenConfig?.storageKey ?? ``,
-                    onChange: (event) =>
-                      onChange({
-                        tokenConfig: {
-                          ...scope.Lo,
-                          ...form.tokenConfig,
-                          storageKey: event.target.value,
-                        },
-                      }),
-                  }),
-                }),
-                (0, scope.W.jsx)(scope.Q, {
-                  label: `存储位置`,
-                  hint: `多数站点用 localStorage；关掉标签页就失效的站点用 sessionStorage`,
-                  children: (0, scope.W.jsxs)(`select`, {
-                    className: `w-full rounded-xl bg-ink-50 px-3 py-2 text-sm text-ink-900 outline-none ring-1 ring-black/5 transition-shadow placeholder:text-ink-800/30 focus:ring-2 focus:ring-brand-500/50 dark:bg-ink-900 dark:text-ink-50 dark:ring-white/10 dark:placeholder:text-ink-100/25`,
-                    value: form.tokenConfig?.storageType ?? `localStorage`,
-                    onChange: (event) =>
-                      onChange({
-                        tokenConfig: {
-                          ...scope.Lo,
-                          ...form.tokenConfig,
-                          storageType: event.target.value,
-                        },
-                      }),
-                    children: [
-                      (0, scope.W.jsx)(`option`, {
-                        value: `localStorage`,
-                        children: `localStorage`,
-                      }),
-                      (0, scope.W.jsx)(`option`, {
-                        value: `sessionStorage`,
-                        children: `sessionStorage`,
-                      }),
-                    ],
-                  }),
-                }),
-                (0, scope.W.jsx)(scope.Q, {
-                  label: `请求头名称`,
-                  hint: `必填。验证身份时用哪个头发 token，一般是 Authorization`,
-                  children: (0, scope.W.jsx)(`input`, {
-                    className: `w-full rounded-xl bg-ink-50 px-3 py-2 text-sm text-ink-900 outline-none ring-1 ring-black/5 transition-shadow placeholder:text-ink-800/30 focus:ring-2 focus:ring-brand-500/50 dark:bg-ink-900 dark:text-ink-50 dark:ring-white/10 dark:placeholder:text-ink-100/25`,
-                    placeholder: `Authorization`,
-                    value: form.tokenConfig?.headerName ?? ``,
-                    onChange: (event) =>
-                      onChange({
-                        tokenConfig: {
-                          ...scope.Lo,
-                          ...form.tokenConfig,
-                          headerName: event.target.value,
-                        },
-                      }),
-                  }),
-                }),
-                (0, scope.W.jsx)(scope.Q, {
-                  label: `请求头前缀`,
-                  hint: `一般是 Bearer 加一个空格；有的站点不需要前缀，留空即可`,
-                  children: (0, scope.W.jsx)(`input`, {
-                    className: `w-full rounded-xl bg-ink-50 px-3 py-2 text-sm text-ink-900 outline-none ring-1 ring-black/5 transition-shadow placeholder:text-ink-800/30 focus:ring-2 focus:ring-brand-500/50 dark:bg-ink-900 dark:text-ink-50 dark:ring-white/10 dark:placeholder:text-ink-100/25`,
-                    placeholder: `Bearer `,
-                    value: form.tokenConfig?.headerPrefix ?? ``,
-                    onChange: (event) =>
-                      onChange({
-                        tokenConfig: {
-                          ...scope.Lo,
-                          ...form.tokenConfig,
-                          headerPrefix: event.target.value,
-                        },
-                      }),
-                  }),
-                }),
-                (0, scope.W.jsx)(scope.Q, {
-                  label: `身份接口`,
-                  hint: `可选。填写本站实际的当前用户接口；留空使用网页已访问或本页已独立读取过的地址。没有地址会提示补充，不猜测接口或判定 Token 过期`,
-                  children: (0, scope.W.jsx)(`input`, {
-                    className: `w-full rounded-xl bg-ink-50 px-3 py-2 text-sm text-ink-900 outline-none ring-1 ring-black/5 transition-shadow placeholder:text-ink-800/30 focus:ring-2 focus:ring-brand-500/50 dark:bg-ink-900 dark:text-ink-50 dark:ring-white/10 dark:placeholder:text-ink-100/25`,
-                    placeholder: `/api/v1/auth/me`,
-                    value: form.tokenConfig?.identityEndpoint ?? ``,
-                    onChange: (event) =>
-                      onChange({
-                        tokenConfig: {
-                          ...scope.Lo,
-                          ...form.tokenConfig,
-                          identityEndpoint: event.target.value,
-                        },
-                      }),
-                  }),
-                }),
-                (0, scope.W.jsx)(`p`, {
-                  className: `text-[11px] leading-relaxed text-amber-700 dark:text-amber-400`,
-                  children: `Token 填在**每个账号**的设置里，这里只描述站点怎么存和怎么用。 同一站点的多个账号各自持有独立 token，切换时会自动覆盖。`,
-                }),
-              ],
-            }),
-          (0, scope.W.jsx)(scope.Q, {
-            label: `登录成功标志选择器`,
-            hint: `可选。只在登录后才出现的元素（控制台导航、头像菜单等）。打开站点时用它判断是否已经登录、提交登录后用它确认成功；留空则看登录表单是否消失、是否离开登录页`,
-            children: (0, scope.W.jsx)(`input`, {
-              className: scope.$,
-              placeholder: `.dashboard, #user-avatar`,
-              value: form.successIndicator ?? ``,
-              onChange: (event) => onChange({ successIndicator: event.target.value }),
-            }),
-          }),
-          (0, scope.W.jsxs)(`div`, {
-            className: `space-y-3 rounded-xl bg-ink-50 p-3 dark:bg-ink-900/60`,
-            children: [
-              (0, scope.W.jsx)(`span`, {
-                className: `text-xs font-medium text-ink-800/70 dark:text-ink-100/60`,
-                children: `统一账号身份识别（可选配置）`,
-              }),
-              (0, scope.W.jsx)(`p`, {
-                className: `text-[11px] leading-relaxed text-ink-800/50 dark:text-ink-100/40`,
-                children: `所有站点共用同一套身份核验。默认读取当前用户接口和明确的个人资料字段；接口读不到时，可自动进入本站资料页。这里只补充本站的读取位置，用户 ID、完整登录名和邮箱保存在每个账号中。`,
-              }),
-              (0, scope.W.jsx)(scope.Q, {
-                label: `身份资料页`,
-                hint: `可选。填写本站显示当前用户 ID 或登录名的页面；接口字段不足时自动进入这里核对。也会识别页面导航中的「个人资料 / 个人设置」入口`,
-                children: (0, scope.W.jsx)(`input`, {
-                  className: scope.$,
-                  placeholder: `/console/personal`,
-                  value: form.identitySource?.pagePath ?? ``,
-                  onChange: (event) =>
-                    onChange({
-                      identitySource: { ...form.identitySource, pagePath: event.target.value },
-                    }),
-                }),
-              }),
-              (0, scope.W.jsx)(scope.Q, {
-                label: `身份存储键`,
-                hint: `可选。本站保存用户信息 JSON 的键名；只用于提供接口需要的当前用户提示，不直接作为登录身份的证明`,
-                children: (0, scope.W.jsx)(`input`, {
-                  className: scope.$,
-                  placeholder: `auth-user`,
-                  value: form.identitySource?.storageKey ?? ``,
-                  onChange: (event) =>
-                    onChange({
-                      identitySource: { ...form.identitySource, storageKey: event.target.value },
-                    }),
-                }),
-              }),
-              (0, scope.W.jsx)(scope.Q, {
-                label: `身份存储位置`,
-                hint: `可选。不确定就留在「自动」：依次查 localStorage 和 sessionStorage`,
-                children: (0, scope.W.jsxs)(`select`, {
-                  className: scope.$,
-                  value: form.identitySource?.storageType ?? ``,
-                  onChange: (event) =>
-                    onChange({
-                      identitySource: {
-                        ...form.identitySource,
-                        storageType: event.target.value || void 0,
-                      },
-                    }),
-                  children: [
-                    (0, scope.W.jsx)(`option`, { value: ``, children: `自动（推荐）` }),
-                    (0, scope.W.jsx)(`option`, { value: `localStorage`, children: `localStorage` }),
-                    (0, scope.W.jsx)(`option`, {
-                      value: `sessionStorage`,
-                      children: `sessionStorage`,
-                    }),
-                  ],
-                }),
-              }),
-              (0, scope.W.jsx)(scope.Q, {
-                label: `当前用户接口`,
-                hint: `可选。填写本站实际的当前用户接口，或通过学习保存；留空只从页面已访问的请求中查找。父 / 子域接口使用 HTTPS 并配置下方 Token，不填写用户列表接口`,
-                children: (0, scope.W.jsx)(`input`, {
-                  className: scope.$,
-                  placeholder: `https://server.orevx.ai/api/user/me`,
-                  value: form.identitySource?.endpoint ?? ``,
-                  onChange: (event) =>
-                    onChange({
-                      identitySource: { ...form.identitySource, endpoint: event.target.value },
-                    }),
-                }),
-              }),
-              (0, scope.W.jsx)(scope.Q, {
-                label: `接口 Token 存储键`,
-                hint: `父 / 子域接口必填。同源接口通常留空；只在本站明确使用 Token 认证时填写，如 auth-token`,
-                children: (0, scope.W.jsx)(`input`, {
-                  className: scope.$,
-                  placeholder: `auth-token`,
-                  value: form.identitySource?.tokenKey ?? ``,
-                  onChange: (event) =>
-                    onChange({
-                      identitySource: { ...form.identitySource, tokenKey: event.target.value },
-                    }),
-                }),
-              }),
-              (0, scope.W.jsx)(scope.Q, {
-                label: `Token 存储位置`,
-                hint: `可选。不确定就留在「自动」`,
-                children: (0, scope.W.jsxs)(`select`, {
-                  className: scope.$,
-                  value: form.identitySource?.tokenStorageType ?? ``,
-                  onChange: (event) =>
-                    onChange({
-                      identitySource: {
-                        ...form.identitySource,
-                        tokenStorageType: event.target.value || void 0,
-                      },
-                    }),
-                  children: [
-                    (0, scope.W.jsx)(`option`, { value: ``, children: `自动（推荐）` }),
-                    (0, scope.W.jsx)(`option`, { value: `localStorage`, children: `localStorage` }),
-                    (0, scope.W.jsx)(`option`, {
-                      value: `sessionStorage`,
-                      children: `sessionStorage`,
-                    }),
-                  ],
-                }),
-              }),
-              (0, scope.W.jsxs)(`details`, {
-                className: `space-y-3`,
-                children: [
-                  (0, scope.W.jsx)(`summary`, {
-                    className: `cursor-pointer text-xs text-ink-800/60 dark:text-ink-100/50`,
-                    children: `身份字段与已学习的读取位置`,
-                  }),
-                  ...[
-                    [`userId`, `用户 ID`],
-                    [`username`, `真实登录名`],
-                    [`email`, `完整邮箱`],
-                  ].flatMap(([field, label]) => [
-                    (0, scope.W.jsx)(
-                      scope.Q,
-                      {
-                        label: `${label}接口字段`,
-                        hint: `可选。本站接口字段名称不常见时填写 JSON 路径，例如 data.account.uid`,
-                        children: (0, scope.W.jsx)(`input`, {
-                          className: scope.$,
-                          placeholder: field === `userId` ? `data.user.id` : `data.user.${field}`,
-                          value: form.identitySource?.responseFields?.[field] ?? ``,
-                          onChange: (event) =>
-                            onChange({
-                              identitySource: {
-                                ...form.identitySource,
-                                responseFields: {
-                                  ...form.identitySource?.responseFields,
-                                  [field]: event.target.value,
-                                },
-                              },
-                            }),
-                        }),
-                      },
-                      `${field}-response`,
-                    ),
-                    (0, scope.W.jsx)(
-                      scope.Q,
-                      {
-                        label: `${label}页面字段`,
-                        hint: `学习时点选自己的身份值，会自动记录这个位置。也可填写只指向当前用户资料的 CSS 选择器`,
-                        children: (0, scope.W.jsx)(`input`, {
-                          className: scope.$,
-                          placeholder:
-                            field === `userId` ? `#profile-user-id` : `#profile-${field}`,
-                          value: form.identitySource?.pageFields?.[field] ?? ``,
-                          onChange: (event) =>
-                            onChange({
-                              identitySource: {
-                                ...form.identitySource,
-                                pageFields: {
-                                  ...form.identitySource?.pageFields,
-                                  [field]: event.target.value,
-                                },
-                                pageFieldRules: {
-                                  ...form.identitySource?.pageFieldRules,
-                                  [field]: void 0,
-                                },
-                              },
-                            }),
-                        }),
-                      },
-                      `${field}-page`,
-                    ),
-                    (0, scope.W.jsx)(
-                      scope.Q,
-                      {
-                        label: `${label}标签前缀`,
-                        hint: `点选时自动学习。例如页面显示「ID: 123」，这里只保存「ID: 」；账号自己的身份值单独保存`,
-                        children: (0, scope.W.jsx)(`input`, {
-                          className: scope.$,
-                          placeholder: field === `userId` ? `ID: ` : `没有标签时留空`,
-                          value: form.identitySource?.pageFieldRules?.[field]?.prefix ?? ``,
-                          onChange: (event) =>
-                            onChange({
-                              identitySource: {
-                                ...form.identitySource,
-                                pageFieldRules: {
-                                  ...form.identitySource?.pageFieldRules,
-                                  [field]: {
-                                    kind: `text`,
-                                    ...form.identitySource?.pageFieldRules?.[field],
-                                    prefix: event.target.value,
-                                  },
-                                },
-                              },
-                            }),
-                        }),
-                      },
-                      `${field}-prefix`,
-                    ),
-                  ]),
-                ],
-              }),
-            ],
-          }),
-          (0, scope.W.jsx)(scope.Q, {
-            label: `令牌引导接口`,
-            hint: `可选。站点用「会话 cookie 换短命 Bearer 令牌」时填（新版 new-api 分叉常见，如一梦五千年的 /api/user/auth/refresh）。填了之后，扩展读余额与身份之前会先换一枚令牌再用 —— 否则这类站点的接口一律 401，余额和签到前后的快照都读不到。只允许本站同源地址`,
-            children: (0, scope.W.jsx)(`input`, {
-              className: scope.$,
-              placeholder: `/api/user/auth/refresh`,
-              value: form.authBootstrap?.endpoint ?? ``,
-              onChange: (event) =>
-                onChange({
-                  authBootstrap: event.target.value.trim()
-                    ? { ...form.authBootstrap, endpoint: event.target.value }
-                    : void 0,
-                }),
-            }),
-          }),
-          (0, scope.W.jsx)(scope.Q, {
-            label: `退出接口`,
-            hint: `强烈建议填。同站多账号切换时，只有调它才能清掉服务端 cookie；不填则改用重载登录页，部分站点会失败`,
-            children: (0, scope.W.jsx)(`input`, {
-              className: scope.$,
-              placeholder: `/api/user/logout`,
-              value: form.logoutApiUrl ?? ``,
-              onChange: (event) => onChange({ logoutApiUrl: event.target.value }),
-            }),
-          }),
-          (loginMethod === `form` || loginMethod === `auto`) &&
-            (0, scope.W.jsx)(scope.Q, {
-              label: `展开表单的前置点击`,
-              hint: `可选。新版 new-api 登录页要先点「使用 邮箱或用户名 登录」才出现账密框。可写 text=按钮文字`,
-              children: (0, scope.W.jsx)(`input`, {
-                className: `w-full rounded-xl bg-ink-50 px-3 py-2 text-sm text-ink-900 outline-none ring-1 ring-black/5 transition-shadow placeholder:text-ink-800/30 focus:ring-2 focus:ring-brand-500/50 dark:bg-ink-900 dark:text-ink-50 dark:ring-white/10 dark:placeholder:text-ink-100/25`,
-                placeholder: `text=使用 邮箱或用户名 登录`,
-                value: form.preLoginClickSelector ?? ``,
-                onChange: (event) => onChange({ preLoginClickSelector: event.target.value }),
-              }),
-            }),
-        ],
-      });
-    };
-    scope.zo = function zo({
-      form: form,
-      advanced: advanced,
-      onToggle: onToggle,
-      onChange: onChange,
-    }) {
-      return (0, scope.W.jsxs)(scope.W.Fragment, {
-        children: [
-          (0, scope.W.jsxs)(`button`, {
-            type: `button`,
-            onClick: onToggle,
-            className: `text-xs font-medium text-brand-600 hover:underline dark:text-brand-400`,
-            children: [advanced ? `收起` : `展开`, `登录表单选择器`],
-          }),
-          advanced &&
-            (0, scope.W.jsxs)(scope.w.div, {
-              initial: { opacity: 0, height: 0 },
-              animate: { opacity: 1, height: `auto` },
-              className: `space-y-3 overflow-hidden rounded-xl bg-ink-50 p-3 dark:bg-ink-900/60`,
-              children: [
-                (0, scope.W.jsx)(scope.Q, {
-                  label: `用户名输入框选择器`,
-                  children: (0, scope.W.jsx)(`input`, {
-                    className: `w-full rounded-xl bg-ink-50 px-3 py-2 text-sm text-ink-900 outline-none ring-1 ring-black/5 transition-shadow placeholder:text-ink-800/30 focus:ring-2 focus:ring-brand-500/50 dark:bg-ink-900 dark:text-ink-50 dark:ring-white/10 dark:placeholder:text-ink-100/25`,
-                    value: form.selectors.username,
-                    onChange: (event) =>
-                      onChange({ selectors: { ...form.selectors, username: event.target.value } }),
-                  }),
-                }),
-                (0, scope.W.jsx)(scope.Q, {
-                  label: `密码输入框选择器`,
-                  children: (0, scope.W.jsx)(`input`, {
-                    className: `w-full rounded-xl bg-ink-50 px-3 py-2 text-sm text-ink-900 outline-none ring-1 ring-black/5 transition-shadow placeholder:text-ink-800/30 focus:ring-2 focus:ring-brand-500/50 dark:bg-ink-900 dark:text-ink-50 dark:ring-white/10 dark:placeholder:text-ink-100/25`,
-                    value: form.selectors.password,
-                    onChange: (event) =>
-                      onChange({ selectors: { ...form.selectors, password: event.target.value } }),
-                  }),
-                }),
-                (0, scope.W.jsx)(scope.Q, {
-                  label: `登录按钮选择器`,
-                  children: (0, scope.W.jsx)(`input`, {
-                    className: `w-full rounded-xl bg-ink-50 px-3 py-2 text-sm text-ink-900 outline-none ring-1 ring-black/5 transition-shadow placeholder:text-ink-800/30 focus:ring-2 focus:ring-brand-500/50 dark:bg-ink-900 dark:text-ink-50 dark:ring-white/10 dark:placeholder:text-ink-100/25`,
-                    value: form.selectors.submit,
-                    onChange: (event) =>
-                      onChange({ selectors: { ...form.selectors, submit: event.target.value } }),
-                  }),
-                }),
-                (0, scope.W.jsx)(scope.Q, {
-                  label: `公告弹窗关闭选择器`,
-                  hint: `每行一个，已预填常见中转站的通用选择器`,
-                  children: (0, scope.W.jsx)(`textarea`, {
-                    rows: 4,
-                    className: `w-full rounded-xl bg-ink-50 px-3 py-2 text-sm text-ink-900 outline-none ring-1 ring-black/5 transition-shadow placeholder:text-ink-800/30 focus:ring-2 focus:ring-brand-500/50 dark:bg-ink-900 dark:text-ink-50 dark:ring-white/10 dark:placeholder:text-ink-100/25`,
-                    value: (form.closeModalSelectors ?? []).join(`
-`),
-                    onChange: (event) =>
-                      onChange({
-                        closeModalSelectors: event.target.value
-                          .split(
-                            `
-`,
-                          )
-                          .map((selector) => selector.trim())
-                          .filter(Boolean),
-                      }),
-                  }),
-                }),
-                (0, scope.W.jsx)(`button`, {
-                  type: `button`,
-                  onClick: () => onChange({ closeModalSelectors: [...scope.Rt] }),
-                  className: `text-xs text-brand-600 hover:underline dark:text-brand-400`,
-                  children: `重置为通用选择器`,
-                }),
-              ],
-            }),
-        ],
-      });
-    };
-    scope.Bo = function Bo({
-      form: form,
-      proxies: proxies,
-      onChange: onChange,
-      onUrlSettled: onUrlSettled,
-    }) {
-      let availableProxies = proxies.filter((proxy) => proxy.nameOnly !== !0);
-      return (0, scope.W.jsxs)(scope.W.Fragment, {
-        children: [
-          (0, scope.W.jsx)(scope.Q, {
-            label: `登录页地址`,
-            hint: `必填，例如 https://api.example.com/login`,
-            children: (0, scope.W.jsx)(`input`, {
-              className: scope.$,
-              placeholder: `https://...`,
-              value: form.loginUrl,
-              onChange: (event) => onChange({ loginUrl: event.target.value }),
-              onBlur: (event) => onUrlSettled?.(event.target.value),
-            }),
-          }),
-          (0, scope.W.jsx)(scope.Q, {
-            label: `站点名称`,
-            hint: `留空则自动使用域名`,
-            children: (0, scope.W.jsx)(`input`, {
-              className: scope.$,
-              placeholder: `我的中转站`,
-              value: form.name,
-              onChange: (event) => onChange({ name: event.target.value }),
-            }),
-          }),
-          (0, scope.W.jsx)(scope.Q, {
-            label: `访问代理`,
-            hint: availableProxies.length
-              ? `默认跟随 Chrome；只有需要强制指定出口时才选择`
-              : `默认跟随 Chrome/系统网络设置`,
-            children: (0, scope.W.jsxs)(`select`, {
-              className: scope.$,
-              value: form.proxyId ?? ``,
-              onChange: (event) => onChange({ proxyId: event.target.value || void 0 }),
-              children: [
-                (0, scope.W.jsx)(`option`, { value: ``, children: `跟随 Chrome/系统代理（推荐）` }),
-                form.proxyId &&
-                  proxies.find((proxy) => proxy.id === form.proxyId)?.nameOnly &&
-                  (0, scope.W.jsxs)(`option`, {
-                    value: form.proxyId,
-                    disabled: !0,
-                    children: [
-                      proxies.find((proxy) => proxy.id === form.proxyId)?.name,
-                      `（仅名称，无出口）`,
-                    ],
-                  }),
-                availableProxies.map((proxy) =>
-                  (0, scope.W.jsxs)(
-                    `option`,
-                    {
-                      value: proxy.id,
-                      children: [
-                        proxy.name,
-                        ` — `,
-                        (0, scope.de)(proxy),
-                        `://`,
-                        proxy.host,
-                        `:`,
-                        proxy.port,
-                      ],
-                    },
-                    proxy.id,
-                  ),
-                ),
-              ],
-            }),
-          }),
-        ],
-      });
-    };
-    scope.Vo = function Vo({
-      open: open,
-      mode: mode,
-      editing: editing,
-      checkinTypeEditingDisabled: checkinTypeEditingDisabled = !1,
-      accountSetupRequested: accountSetupRequested,
-      sites: sites,
-      proxies: proxies,
-      onClose: onClose,
-      onSubmit: onSubmit,
-      onSubmitAndAddAccount: onSubmitAndAddAccount,
-      onSubmitMany: onSubmitMany,
-    }) {
-      let [draft, setDraft] = (0, scope.G.useState)({}),
-        [advanced, setAdvanced] = (0, scope.G.useState)(!1),
-        [saving, setSaving] = (0, scope.G.useState)(!1),
-        [errorMessage, setErrorMessage] = (0, scope.G.useState)(``),
-        [probe, setProbe] = (0, scope.G.useState)(null);
-      (0, scope.G.useEffect)(() => {
-        setProbe(null);
-        if (open) {
-          setDraft({});
-          setAdvanced(!!editing);
-          setErrorMessage(``);
-        }
-      }, [open, editing]);
-      const result = probe?.result,
-        siteTemplate = editing
-          ? null
-          : ((result && scope.dn.find((template) => template.id === result.templateId)) ??
-            (0, scope.vn)(draft.loginUrl ?? ``)),
-        templateLabel = result?.templateLabel ?? siteTemplate?.label,
-        probeEvidence = result?.evidence,
-        probingSite = probe?.pending === !0,
-        defaults = editing ?? { ...(0, scope.Sn)(), ...(result?.preset ?? siteTemplate?.preset) },
-        form = { ...defaults, ...draft },
-        hasLoginUrl = form.loginUrl.trim().length > 0;
-      const groups = [`selectors`, `identitySource`, `tokenConfig`, `checkin`];
-      for (const group of groups) {
-        if (draft[group]) form[group] = { ...defaults[group], ...draft[group] };
-      }
-      function settledLoginUrl(loginUrl) {
-        return siteTemplate ? (0, scope._n)(loginUrl.trim(), siteTemplate) : loginUrl.trim();
-      }
-      if (probe) form.loginUrl = settledLoginUrl(form.loginUrl);
-      async function probeSite(loginUrl) {
-        if (editing || probe || !loginUrl.trim()) return;
-        const request = { pending: !0 };
-        setProbe(request);
-        let detectedSite;
-        try {
-          const response = await (0, scope.H)({
-            type: `PROBE_SITE`,
-            url: settledLoginUrl(loginUrl),
-          });
-          if (response.ok) detectedSite = response.feature?.probe;
-        } finally {
-          setProbe((current) =>
-            current === request ? { pending: !1, result: detectedSite } : current,
-          );
-        }
-      }
-      function updateForm(patch) {
-        if (`loginUrl` in patch) setProbe(null);
-        setDraft((previous) => {
-          const next = { ...previous, ...patch };
-          for (const group of groups) {
-            if (!patch[group]) continue;
-            const changes = Object.entries(patch[group]).filter(
-              ([field, value]) => field === `method` || value !== form[group]?.[field],
-            );
-            next[group] = { ...previous[group], ...Object.fromEntries(changes) };
-          }
-          return next;
-        });
-      }
-      function updateCheckin(patch) {
-        updateForm({ checkin: patch });
-      }
-      async function M(addAccountAfterSave = !1) {
-        if (!(!hasLoginUrl || saving || probingSite)) {
-          (setSaving(!0), setErrorMessage(``));
-          try {
-            const loginUrl = editing ? form.loginUrl : settledLoginUrl(form.loginUrl),
-              siteInput = { ...form, loginUrl, name: form.name.trim() || (0, scope.Lt)(loginUrl) };
-            (addAccountAfterSave && onSubmitAndAddAccount
-              ? await onSubmitAndAddAccount(siteInput)
-              : await onSubmit(siteInput),
-              onClose());
-          } catch (error) {
-            setErrorMessage(error instanceof Error ? error.message : `站点保存失败`);
-          } finally {
-            setSaving(!1);
-          }
-        }
-      }
-      async function N(siteInputs, options) {
-        if (!(siteInputs.length === 0 || saving)) {
-          (setSaving(!0), setErrorMessage(``));
-          try {
-            if (!onSubmitMany) throw Error(`批量书签导入不可用`);
-            (await onSubmitMany(siteInputs, options), onClose());
-          } catch (error) {
-            setErrorMessage(error instanceof Error ? error.message : `书签导入失败`);
-          } finally {
-            setSaving(!1);
-          }
-        }
-      }
-      return (0, scope.W.jsx)(scope.uo, {
-        open: open,
-        title: editing
-          ? `编辑站点`
-          : mode === `import`
-            ? `从书签导入站点`
-            : accountSetupRequested
-              ? `先添加所属站点`
-              : `添加站点`,
-        onClose: () => !saving && onClose(),
-        wide: !editing && mode === `import`,
-        children: (0, scope.W.jsx)(`div`, {
-          className: `space-y-4`,
-          children:
-            !editing && mode === `import`
-              ? (0, scope.W.jsxs)(scope.W.Fragment, {
-                  children: [
-                    (0, scope.W.jsx)(scope.Oo, { sites: sites, disabled: saving, onImport: N }),
-                    errorMessage &&
-                      (0, scope.W.jsx)(`p`, {
-                        role: `alert`,
-                        className: `text-xs text-rose-600 dark:text-rose-400`,
-                        children: errorMessage,
-                      }),
-                  ],
-                })
-              : (0, scope.W.jsxs)(scope.W.Fragment, {
-                  children: [
-                    accountSetupRequested &&
-                      !editing &&
-                      (0, scope.W.jsx)(`div`, {
-                        className: `rounded-lg border border-brand-500/15 bg-brand-500/[0.06] px-3 py-2 text-xs leading-relaxed text-ink-800/70 dark:border-brand-400/15 dark:bg-brand-400/[0.08] dark:text-ink-100/65`,
-                        children: `添加账号需要先选择所属站点。保存这个站点后，将继续填写账号信息。`,
-                      }),
-                    (0, scope.W.jsx)(scope.Bo, {
-                      form: form,
-                      proxies: proxies,
-                      onChange: updateForm,
-                      onUrlSettled: (loginUrl) => void probeSite(loginUrl),
-                    }),
-                    probingSite &&
-                      (0, scope.W.jsxs)(`div`, {
-                        className: `flex items-center gap-2 rounded-lg bg-ink-100/70 px-3 py-2 text-[11px] text-ink-800/60 dark:bg-white/8 dark:text-ink-100/50`,
-                        children: [
-                          (0, scope.W.jsx)(scope.u, {
-                            className: `size-3.5 shrink-0 animate-spin`,
-                          }),
-                          (0, scope.W.jsx)(`span`, { children: `正在识别站点系统…` }),
-                        ],
-                      }),
-                    !probingSite &&
-                      templateLabel &&
-                      (0, scope.W.jsxs)(`div`, {
-                        className: `flex items-start gap-2 rounded-lg bg-brand-500/8 px-3 py-2 text-[11px] text-brand-700 dark:text-brand-300`,
-                        children: [
-                          (0, scope.W.jsx)(scope.A, { className: `mt-px size-3.5 shrink-0` }),
-                          (0, scope.W.jsxs)(`span`, {
-                            children: [
-                              `已识别为 `,
-                              (0, scope.W.jsx)(`strong`, {
-                                className: `font-medium`,
-                                children: templateLabel,
-                              }),
-                              `， 已自动填好本站适配设置。自动识别与学习流程回放可在下方独立选择。`,
-                              probeEvidence &&
-                                (0, scope.W.jsxs)(`span`, {
-                                  className: `mt-0.5 block opacity-60`,
-                                  children: [`依据：`, probeEvidence],
-                                }),
-                            ],
-                          }),
-                        ],
-                      }),
-                    (0, scope.W.jsx)(scope.Mo, {
-                      form: form,
-                      onChange: updateCheckin,
-                      checkinTypeEditingDisabled: checkinTypeEditingDisabled,
-                    }),
-                    (0, scope.W.jsx)(scope.Ro, { form: form, onChange: updateForm }),
-                    (0, scope.W.jsx)(scope.zo, {
-                      form: form,
-                      advanced: advanced,
-                      onToggle: () => setAdvanced(!advanced),
-                      onChange: updateForm,
-                    }),
-                    errorMessage &&
-                      (0, scope.W.jsx)(`p`, {
-                        role: `alert`,
-                        className: `text-xs text-rose-600 dark:text-rose-400`,
-                        children: errorMessage,
-                      }),
-                    editing
-                      ? (0, scope.W.jsxs)(scope.w.button, {
-                          whileTap: { scale: 0.98 },
-                          type: `button`,
-                          disabled: !hasLoginUrl || saving,
-                          onClick: () => void M(),
-                          className: `${scope.fo} inline-flex items-center justify-center gap-1.5`,
-                          children: [
-                            saving
-                              ? (0, scope.W.jsx)(scope.u, { className: `size-4 animate-spin` })
-                              : (0, scope.W.jsx)(scope.pt, { className: `size-4` }),
-                            saving ? `保存中...` : `保存修改`,
-                          ],
-                        })
-                      : (0, scope.W.jsxs)(`div`, {
-                          className: `grid gap-2 sm:grid-cols-2`,
-                          children: [
-                            (0, scope.W.jsxs)(scope.w.button, {
-                              whileTap: { scale: 0.98 },
-                              type: `button`,
-                              disabled: !hasLoginUrl || saving || probingSite,
-                              onClick: () => void M(),
-                              className: `inline-flex items-center justify-center gap-1.5 rounded-xl bg-ink-50 px-4 py-2.5 text-sm font-medium text-ink-800 ring-1 ring-black/5 transition-colors hover:bg-ink-100 disabled:opacity-40 dark:bg-white/5 dark:text-ink-100 dark:ring-white/10 dark:hover:bg-white/10`,
-                              children: [
-                                (0, scope.W.jsx)(scope.pt, { className: `size-4` }),
-                                `仅保存站点`,
-                              ],
-                            }),
-                            (0, scope.W.jsxs)(scope.w.button, {
-                              whileTap: { scale: 0.98 },
-                              type: `button`,
-                              disabled: !hasLoginUrl || saving || probingSite,
-                              onClick: () => void M(!0),
-                              className: `${scope.fo} inline-flex items-center justify-center gap-1.5`,
-                              children: [
-                                saving
-                                  ? (0, scope.W.jsx)(scope.u, { className: `size-4 animate-spin` })
-                                  : (0, scope.W.jsx)(scope.Dt, { className: `size-4` }),
-                                saving
-                                  ? `保存中...`
-                                  : accountSetupRequested
-                                    ? `保存并继续`
-                                    : `保存并添加账号`,
-                              ],
-                            }),
-                          ],
-                        }),
-                  ],
-                }),
-        }),
-      });
-    };
+    registerBookmarkImport(scope);
+    registerSiteEditor(scope);
     scope.Vl = function Vl({
       value: siteSortMode,
       onChange: onSiteSortChange,
@@ -4160,22 +2986,9 @@ export const appRuntime = createUiModuleRuntime({
             },
             closeModalSelectors: scope.Rt,
             successIndicator: `button.refresh-btn, button.invite-entry-button`,
-            checkin: {
-              method: `claim`,
-              url: `/list/#/vibe-code/dashboard?activeMenu=dashboard&service=codex`,
-              claimEntrySelector: `button >> text=领取 Codex 权益`,
-              claimInputSelector: `textarea, .modal textarea, [role="dialog"] textarea`,
-              claimSubmitSelector: `button >> text=领取`,
-              claimMinLength: 10,
-              claimUniqueText: !0,
-              successText: [`领取成功`, `权益已领取`, `已生效`, `生效中`],
-              alreadyText: [`已领取`, `今日已领取`],
-            },
             adapter: {
               siteType: scope.V.NEW_API,
               family: scope.N.NEW_API,
-              checkinPath: `/list/`,
-              checkin: { pathPatterns: [`/list*`], titleWords: [`权益`, `benefit`] },
             },
           },
         };
@@ -4195,12 +3008,9 @@ export const appRuntime = createUiModuleRuntime({
             },
             loginMethod: `auto`,
             closeModalSelectors: scope.Rt,
-            checkin: { method: `auto`, url: `/console/tasks` },
             adapter: {
               siteType: scope.V.NEW_API,
               family: scope.N.NEW_API,
-              checkinPath: `/console/tasks`,
-              checkin: { pathPatterns: [`/console/tasks*`], titleWords: [`签到`, `任务`, `task`] },
               quotaPerUnit: 5e5,
             },
           },
@@ -4221,18 +3031,9 @@ export const appRuntime = createUiModuleRuntime({
             },
             loginMethod: `auto`,
             closeModalSelectors: scope.Rt,
-            checkin: {
-              method: `button`,
-              url: `/console/personal`,
-              buttonSelector: `button >> text=立即签到`,
-              alreadySelector: `button >> text=今日已签到`,
-              alreadyText: [`今日已签到`],
-            },
             adapter: {
               siteType: scope.V.NEW_API,
               family: scope.N.NEW_API,
-              checkinPath: `/console/personal`,
-              checkin: { pathPatterns: [`/console/personal*`], titleWords: [`每日签到`] },
               quotaPerUnit: 5e5,
             },
           },
@@ -4307,20 +3108,9 @@ export const appRuntime = createUiModuleRuntime({
             identityEndpoint: `/api/v1/auth/me`,
           },
           closeModalSelectors: scope.Rt,
-          checkin: {
-            method: `auto`,
-            url: `/checkin`,
-            buttonSelector: `button >> text=立即签到`,
-            alreadySelector: `button >> text=今日已签到, button >> text=今天已签到, button >> text=已签到`,
-            claimConfirmSelector: `button >> text=领取奖励`,
-            successText: [`签到成功`, `领取成功`, `领取完成`],
-            alreadyText: [`今日已签到`, `今天已签到`, `已签到`],
-          },
           adapter: {
             siteType: scope.V.SUB2API,
             family: scope.N.SUB2API,
-            checkinPath: `/checkin`,
-            checkin: { pathPatterns: [`/checkin*`], titleWords: [`每日签到`, `daily check-in`] },
             quotaPerUnit: 1,
           },
         };
@@ -4356,35 +3146,9 @@ export const appRuntime = createUiModuleRuntime({
             submit: `button[type="submit"], input[type="submit"], button >> text=登录`,
           },
           closeModalSelectors: scope.Rt,
-          checkin: {
-            method: `button`,
-            url: `/daily_checkin`,
-            buttonSelector: [
-              `.daily-checkin-page-action button:not([disabled])`,
-              `.daily-checkin-action button:not([disabled])`,
-              `button >> text=立即签到`,
-              `button >> text=签到`,
-              `input[type="submit"][value*="签到"]`,
-              `input[type="button"][value*="签到"]`,
-            ].join(`, `),
-            alreadySelector: [
-              `.daily-checkin-page-action .daily-checkin-done`,
-              `.daily-checkin-done`,
-              `button >> text=今天已签到`,
-              `button >> text=今日已签到`,
-              `button >> text=已完成`,
-              `input[value="今天已签到"]`,
-              `input[value="今日已签到"]`,
-              `input[value="已完成"]`,
-            ].join(`, `),
-            successText: [`签到成功`, `签到完成`, `今天已签到`, `今日已签到`, `已完成`],
-            alreadyText: [`今天已签到`, `今日已签到`, `已完成`],
-          },
           adapter: {
             siteType: scope.V.UNKNOWN,
             family: scope.N.UNSUPPORTED,
-            checkinPath: `/daily_checkin`,
-            checkin: { pathPatterns: [`/daily_checkin*`], titleWords: [`每日签到`] },
           },
         };
         break;
@@ -4424,19 +3188,9 @@ export const appRuntime = createUiModuleRuntime({
             },
             closeModalSelectors: scope.Rt,
             successIndicator: `a[href="/keys"], a[href="/wallet"]`,
-            checkin: {
-              method: `button`,
-              url: `/profile`,
-              buttonSelector: `button >> text=立即签到, button >> text=签到`,
-              alreadySelector: `button >> text=已签到`,
-              successText: [`签到成功`, `今天 +`],
-              alreadyText: [`已签到`, `今日已签到`],
-            },
             adapter: {
               siteType: scope.V.NEW_API,
               family: scope.N.NEW_API,
-              checkinPath: `/profile`,
-              checkin: { pathPatterns: [`/profile*`], titleWords: [`每日签到`] },
               quotaPerUnit: 5e5,
             },
           },
@@ -4453,90 +3207,7 @@ export const appRuntime = createUiModuleRuntime({
           selectors: { ...scope.J.preset.selectors },
           closeModalSelectors: [...scope.J.preset.closeModalSelectors],
           oauthButtonSelector: `text=GitHub`,
-          checkin: {
-            ...withTaBiAiButtons(scope.J.preset.checkin),
-            entry: {
-              readySelector: [
-                `button >> text=立即签到`,
-                `button >> text=已签到`,
-                `button >> text=Check in now`,
-                `button >> text=Checked in`,
-              ].join(`, `),
-              readyTimeoutMs: 15e3,
-              fallbackToUrl: !1,
-              steps: [
-                {
-                  selector: [
-                    `button[aria-haspopup="menu"][data-testid*="avatar" i]`,
-                    `header button[aria-haspopup="menu"]:has([class*="avatar" i])`,
-                    `header button[aria-haspopup="menu"]:has(img)`,
-                    `button[aria-haspopup="menu"]:has([class*="avatar" i])`,
-                    `[role="button"][aria-haspopup="menu"]:has([class*="avatar" i])`,
-                    `button[aria-haspopup="menu"]:has(img)`,
-                    `button[aria-label*="account" i][aria-haspopup="menu"]`,
-                    `button[aria-label*="profile" i][aria-haspopup="menu"]`,
-                    `button[aria-label*="用户"][aria-haspopup="menu"]`,
-                    `button[aria-label*="账号"][aria-haspopup="menu"]`,
-                    `button[aria-haspopup="menu"]:has([data-slot="avatar"])`,
-                    `button[aria-haspopup="menu"]:has([class*="rounded-full" i])`,
-                    `button[aria-haspopup="menu"]:has([class*="user-avatar" i])`,
-                    `header button[data-slot="dropdown-menu-trigger"]:has(img)`,
-                    `header button[data-slot="dropdown-menu-trigger"]:has([data-slot="avatar"])`,
-                    `header button[data-slot="dropdown-menu-trigger"]:has([class*="avatar" i])`,
-                    `header button[data-slot="dropdown-menu-trigger"]:has([class*="rounded-full" i])`,
-                    `header [data-radix-dropdown-menu-trigger]:has(img)`,
-                    `header [data-radix-dropdown-menu-trigger]:has([data-slot="avatar"])`,
-                    `header [data-radix-dropdown-menu-trigger]:has([class*="avatar" i])`,
-                    `header [data-radix-dropdown-menu-trigger]:has([class*="rounded-full" i])`,
-                  ].join(`, `),
-                  waitFor: [
-                    `[role="menuitem"] >> text=个人资料`,
-                    `[role="menuitem"] >> text=个人中心`,
-                    `[role="menuitem"] >> text=Profile`,
-                    `[role="menuitem"] >> text=My profile`,
-                    `a[href="/profile"]`,
-                    `a[href^="/profile?"]`,
-                    `a >> text=个人资料`,
-                    `a >> text=个人中心`,
-                    `a >> text=Profile`,
-                  ].join(`, `),
-                  timeoutMs: 12e3,
-                },
-                {
-                  selector: [
-                    `a[href="/profile"]`,
-                    `a[href^="/profile?"]`,
-                    `[role="menuitem"] >> text=个人资料`,
-                    `[role="menuitem"] >> text=个人中心`,
-                    `[role="menuitem"] >> text=Profile`,
-                    `[role="menuitem"] >> text=My profile`,
-                    `a >> text=个人资料`,
-                    `a >> text=个人中心`,
-                    `a >> text=Profile`,
-                    `button >> text=个人资料`,
-                    `button >> text=个人中心`,
-                    `button >> text=Profile`,
-                  ].join(`, `),
-                  waitFor: [
-                    `button >> text=立即签到`,
-                    `button >> text=已签到`,
-                    `button >> text=Check in now`,
-                    `button >> text=Checked in`,
-                  ].join(`, `),
-                  timeoutMs: 15e3,
-                  mayNavigate: !0,
-                },
-              ],
-            },
-          },
-          adapter: {
-            ...scope.J.preset.adapter,
-            checkin: {
-              ...scope.J.preset.adapter?.checkin,
-              pathPatterns: [...(scope.J.preset.adapter?.checkin?.pathPatterns ?? [])],
-              titleWords: [...(scope.J.preset.adapter?.checkin?.titleWords ?? [])],
-            },
-          },
+          adapter: { ...scope.J.preset.adapter },
         };
         break;
       }
@@ -4561,15 +3232,9 @@ export const appRuntime = createUiModuleRuntime({
           },
           successIndicator: `a[href="/keys"], a[href="/wallet"], text=浮梦引光, a[href="/lottery"]`,
           closeModalSelectors: scope.Rt,
-          checkin: { method: `workflow`, workflow: { steps: [{ type: `leilei-daily` }] } },
           adapter: {
             siteType: scope.V.NEW_API,
             family: scope.N.NEW_API,
-            checkinPath: `/lottery`,
-            checkin: {
-              pathPatterns: [`/lottery*`, `/profile*`],
-              titleWords: [`浮梦引光`, `抽奖`, `每日签到`],
-            },
             quotaPerUnit: 5e5,
           },
           authBootstrap: { endpoint: `/api/user/auth/refresh` },
@@ -4596,19 +3261,9 @@ export const appRuntime = createUiModuleRuntime({
           pointerMode: `trusted`,
           loginMethod: `auto`,
           closeModalSelectors: scope.Rt,
-          checkin: {
-            method: `button`,
-            url: `/console/personal`,
-            buttonSelector: `button >> text=立即签到`,
-            alreadySelector: `button >> text=今日已签到, button >> text=已签到`,
-            successText: [`签到成功`, `今日已签到`],
-            alreadyText: [`今日已签到`, `已签到`],
-          },
           adapter: {
             siteType: scope.V.NEW_API,
             family: scope.N.NEW_API,
-            checkinPath: `/console/personal`,
-            checkin: { pathPatterns: [`/console/personal*`], titleWords: [`每日签到`, `试试手气`] },
             quotaPerUnit: 5e5,
           },
         };
@@ -4643,20 +3298,9 @@ export const appRuntime = createUiModuleRuntime({
             `nav a >> text=登录`,
           ].join(`, `),
           closeModalSelectors: scope.Rt,
-          checkin: {
-            method: `button`,
-            url: `/`,
-            apiUrl: `/api/user/clock_in`,
-            buttonSelector: `button >> text=每日签到, a >> text=每日签到`,
-            alreadySelector: `button >> text=今日已签到, button >> text=今天已签到, button >> text=已签到`,
-            successText: [`签到成功`, `恭喜获取`, `恭喜获得`],
-            alreadyText: [`今日已签到`, `今天已签到`, `已经签到`, `已签到`],
-          },
           adapter: {
             siteType: scope.V.UNKNOWN,
             family: scope.N.UNSUPPORTED,
-            checkinPath: `/`,
-            checkin: { pathPatterns: [`/`], titleWords: [`每日签到`] },
             quotaPerUnit: 1,
           },
         };
@@ -4711,15 +3355,9 @@ export const appRuntime = createUiModuleRuntime({
                 identityEndpoint: `/api/v1/auth/me`,
               },
               closeModalSelectors: scope.Rt,
-              checkin: { method: `auto`, url: `/check-in` },
               adapter: {
                 siteType: scope.V.SUB2API,
                 family: scope.N.SUB2API,
-                checkinPath: `/check-in`,
-                checkin: {
-                  pathPatterns: [`/check-in*`],
-                  titleWords: [`每日签到`, `daily check-in`],
-                },
                 quotaPerUnit: 1,
               },
             },
@@ -4745,15 +3383,9 @@ export const appRuntime = createUiModuleRuntime({
               loginMethod: `auto`,
               closeModalSelectors: scope.Rt,
               successIndicator: `a[href="/console/token"], a[href="/console/topup"]`,
-              checkin: { method: `auto`, url: `/console/personal`, apiUrl: `/api/user/checkin` },
               adapter: {
                 siteType: scope.V.NEW_API,
                 family: scope.N.NEW_API,
-                checkinPath: `/console/personal`,
-                checkin: {
-                  pathPatterns: [`/console/personal*`],
-                  titleWords: [`每日签到`, `daily check-in`],
-                },
                 quotaPerUnit: 5e5,
               },
             },
@@ -4977,7 +3609,9 @@ export const appRuntime = createUiModuleRuntime({
       return {
         updateSite(siteId, changes) {
           return (0, scope.X)(async () => {
-            const patch = siteLoginPatch(changes);
+            const patch = siteLoginPatch(changes),
+              replacesCheckin = `checkin` in patch;
+            if (replacesCheckin) patch.checkinConfigured = !0;
             let [savedSites, proxies] = await Promise.all([
                 scope.z.get(scope.M.sites, []),
                 scope.z.get(scope.M.proxies, []),
@@ -4992,10 +3626,12 @@ export const appRuntime = createUiModuleRuntime({
                 if (site.id !== siteId) return site;
                 siteFound = !0;
                 let updatedSite = { ...site, ...patch, ...(builtinSite ? { builtin: !0 } : {}) };
+                if (replacesCheckin) updatedSite = clearSiteAdapterCheckin(updatedSite);
                 return ((0, scope.or)(updatedSite), updatedSite);
               });
             if (!siteFound && builtinSite) {
               let updatedSite = { ...builtinSite, ...patch, builtin: !0 };
+              if (replacesCheckin) updatedSite = clearSiteAdapterCheckin(updatedSite);
               ((0, scope.or)(updatedSite), updatedSites.push(updatedSite));
             }
             await scope.z.set(scope.M.sites, updatedSites);

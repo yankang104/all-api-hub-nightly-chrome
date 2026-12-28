@@ -108,7 +108,7 @@ export function parseAccountBatch(text, { siteId = '', uniformPassword = '', acc
   const seen = new Set();
   const inputs = [];
   const rows = records.map((record) => {
-    const username = record.problem ? '' : (record.fields[0]?.trim() ?? '');
+    const username = record.problem ? '' : record.fields[0].trim();
     const password = record.fields[1] || uniformPassword;
     const label = record.problem ? '' : (record.fields[2]?.trim() ?? '');
     const row = {

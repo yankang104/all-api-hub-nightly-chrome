@@ -19,6 +19,33 @@ const learningView = import(
   pathToFileURL(path.join(workspace, 'src/modules/learning/view.js')).href
 );
 
+const cleanNoneCheckin = {
+  method: 'none',
+  learnedLoginAsCheckin: true,
+  learnedLoginAsCheckinSource: 'explicit',
+};
+
+const legacyCheckin = {
+  method: 'button',
+  url: '/old-checkin',
+  buttonSelector: '#old-claim',
+  alreadySelector: '#old-already',
+  claimText: '旧签到文本',
+  claimMinLength: 10,
+  logoutApiUrl: '/logout',
+  logoutMenuSelector: '#old-menu',
+  logoutSelector: '#old-logout',
+  logoutStorageKeys: ['user', 'token'],
+  learnedLoginAsCheckin: true,
+  learnedLoginAsCheckinSource: 'legacy',
+  workflow: {
+    identityPath: '/profile',
+    steps: [{ type: 'click', selector: '#old-claim' }],
+    route: ['/profile'],
+  },
+  workflowReplayDisabled: true,
+};
+
 function findSavingFunction(node) {
   if (!node || typeof node !== 'object') return null;
   if (node.type === 'FunctionDeclaration' && node.id.name === 'setAccountSiteCheckinType') {
@@ -45,11 +72,7 @@ async function savingFixture(saveSite) {
       id: 'site-a',
       name: 'Site A',
       loginUrl: 'https://example.test/login',
-      checkin: {
-        method: 'button',
-        logoutApiUrl: '/logout',
-        workflow: { identityPath: '/profile', steps: [], route: ['/profile'] },
-      },
+      checkin: structuredClone(legacyCheckin),
     },
     { id: 'site-b', checkin: { method: 'button' } },
   ];
@@ -94,23 +117,99 @@ test('check-in type saving: selecting a type saves only the owning site and keep
   const fixture = await savingFixture();
   const accountsBefore = structuredClone(fixture.accounts);
   const otherSiteBefore = structuredClone(fixture.sites[1]);
+  const siteBefore = structuredClone(fixture.sites[0]);
   await fixture.saveType('teacher', 'none');
-  assert.equal(fixture.sites[0].checkin.method, 'none');
-  assert.equal(fixture.sites[0].checkin.learnedLoginAsCheckinSource, 'explicit');
-  assert.equal(fixture.sites[0].checkin.logoutApiUrl, '/logout');
+  assert.deepEqual(fixture.sites[0].checkin, cleanNoneCheckin);
+  assert.deepEqual(fixture.saves[0].siteId, 'site-a');
   assert.deepEqual(Object.keys(fixture.saves[0].patch), ['checkin']);
+  assert.deepEqual(fixture.saves[0].patch.checkin, cleanNoneCheckin);
+  assert.deepEqual({ ...fixture.sites[0], checkin: siteBefore.checkin }, siteBefore);
   assert.deepEqual(fixture.accounts, accountsBefore);
   assert.deepEqual(fixture.sites[1], otherSiteBefore);
   assert.equal(fixture.savingSiteIds.size, 0);
   assert.match(fixture.messages[0], /签到类型已保存/);
   await fixture.saveType('peer', 'relogin');
   assert.equal(fixture.saves[1].siteId, 'site-a');
-  assert.equal(fixture.sites[0].checkin.method, 'relogin');
-  assert.equal(fixture.sites[0].checkin.logoutApiUrl, '/logout');
+  assert.deepEqual(fixture.sites[0].checkin, { method: 'relogin' });
   await fixture.saveType('teacher', 'button');
-  assert.equal(fixture.sites[0].checkin.method, 'auto');
-  assert.equal(fixture.sites[0].checkin.workflowReplayDisabled, true);
+  assert.deepEqual(fixture.sites[0].checkin, { method: 'auto' });
   assert.deepEqual(fixture.accounts, accountsBefore);
+  assert.deepEqual(fixture.sites[1], otherSiteBefore);
+});
+
+test('check-in type saving: direct relogin keeps only saved logout settings while other choices clear them', async () => {
+  const fixture = await savingFixture();
+  await fixture.saveType('teacher', 'relogin');
+  assert.deepEqual(fixture.sites[0].checkin, {
+    method: 'relogin',
+    logoutApiUrl: '/logout',
+    logoutMenuSelector: '#old-menu',
+    logoutSelector: '#old-logout',
+    logoutStorageKeys: ['user', 'token'],
+  });
+  await fixture.saveType('peer', 'button');
+  assert.deepEqual(fixture.sites[0].checkin, { method: 'auto' });
+  await fixture.saveType('teacher', 'relogin');
+  assert.deepEqual(fixture.sites[0].checkin, { method: 'relogin' });
+});
+
+test('check-in type patch: every choice returns one complete clean configuration', async () => {
+  let preset;
+  const scope = { vn: () => preset };
+  (await learningView).appRuntime.register(scope);
+  const site = { loginUrl: 'https://example.test/login', checkin: structuredClone(legacyCheckin) };
+  assert.deepEqual(scope.createSiteCheckinTypePatch(site, 'button'), { method: 'auto' });
+  assert.deepEqual(scope.createSiteCheckinTypePatch(site, 'none'), cleanNoneCheckin);
+  assert.deepEqual(scope.createSiteCheckinTypePatch(site, 'relogin'), {
+    method: 'relogin',
+    logoutApiUrl: '/logout',
+    logoutMenuSelector: '#old-menu',
+    logoutSelector: '#old-logout',
+    logoutStorageKeys: ['user', 'token'],
+  });
+  assert.deepEqual(
+    scope.createSiteCheckinTypePatch(
+      { loginUrl: 'https://example.test/login', checkin: { method: 'auto' } },
+      'relogin',
+    ),
+    { method: 'relogin' },
+  );
+  preset = {
+    preset: {
+      checkin: {
+        method: 'relogin',
+        url: '/preset-url',
+        logoutApiUrl: '/preset-logout',
+        logoutMenuSelector: '#preset-menu',
+        logoutSelector: 'text=退出',
+        logoutStorageKeys: ['preset-user'],
+      },
+    },
+  };
+  assert.deepEqual(
+    scope.createSiteCheckinTypePatch(
+      {
+        loginUrl: 'https://example.test/login',
+        checkin: { method: 'none', logoutApiUrl: '/saved-logout' },
+      },
+      'relogin',
+    ),
+    {
+      method: 'relogin',
+      logoutApiUrl: '/saved-logout',
+      logoutMenuSelector: '#preset-menu',
+      logoutSelector: 'text=退出',
+      logoutStorageKeys: ['preset-user'],
+    },
+  );
+  preset = { preset: { checkin: { method: 'button', logoutApiUrl: '/not-relogin' } } };
+  assert.deepEqual(
+    scope.createSiteCheckinTypePatch(
+      { loginUrl: 'https://example.test/login', checkin: { method: 'auto' } },
+      'relogin',
+    ),
+    { method: 'relogin' },
+  );
 });
 
 test('check-in type saving: saving remains active until the stored type is available', async () => {
@@ -126,7 +225,7 @@ test('check-in type saving: saving remains active until the stored type is avail
   completeSave();
   await operation;
   assert.equal(fixture.savingSiteIds.size, 0);
-  assert.equal(fixture.sites[0].checkin.method, 'none');
+  assert.deepEqual(fixture.sites[0].checkin, cleanNoneCheckin);
 });
 
 test('check-in type saving: a failed save keeps the stored type and reports the failure', async () => {

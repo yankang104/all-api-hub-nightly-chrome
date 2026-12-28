@@ -10,7 +10,8 @@ const plain = (value) => JSON.parse(JSON.stringify(value));
 const bundle = esbuild.buildSync({
   stdin: {
     contents: `
-      export { bgEntryState } from './src/entries/background.js';
+      import './src/entries/background-entry.js';
+      export { checkinService } from './src/modules/checkin/service.js';
       export { handleSitesMessage, bgSitesState } from './src/modules/sites/service.js';
     `,
     resolveDir: workspace,
@@ -203,7 +204,7 @@ async function fixture({
     },
   });
   vm.runInContext(bundle.outputFiles[0].text, context, { timeout: 10000 });
-  await module.exports.bgEntryState.Qp;
+  await module.exports.checkinService.waitForRecovery();
   probeClock = true;
   const sender = { id: 'test-extension', url: 'chrome-extension://test-extension/options.html' };
   return {

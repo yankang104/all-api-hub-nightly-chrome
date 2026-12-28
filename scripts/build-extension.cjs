@@ -14,6 +14,7 @@ const legacyEntries = [
   'chunks',
   'content-scripts',
   'icon',
+  'identity-ocr',
   'opencv',
   'manifest.json',
   'options.html',
@@ -89,7 +90,7 @@ async function build() {
     ...common,
     format: 'iife',
     entryPoints: {
-      'background/checkin-service': path.join(sourceRoot, 'entries', 'background.js'),
+      'background/checkin-service': path.join(sourceRoot, 'entries', 'background-entry.js'),
       'content-scripts/auto-login': path.join(sourceRoot, 'entries', 'auto-login.js'),
       'content-scripts/session-observer': path.join(sourceRoot, 'entries', 'session-observer.js'),
       'content-scripts/slider-captcha-frame': path.join(

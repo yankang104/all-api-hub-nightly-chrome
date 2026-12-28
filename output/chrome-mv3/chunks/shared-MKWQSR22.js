@@ -56,8 +56,10 @@ import {
   uiExport_v,
   uiExport_w,
   uiExport_x,
-  uiExport_y
-} from "./shared-FEZN3O26.js";
+  uiExport_y,
+  validateLearnedWorkflow,
+  withRustF64
+} from "./shared-4GE32BT6.js";
 import {
   C,
   Ce,
@@ -82,6 +84,72 @@ import {
   v,
   ye
 } from "./shared-RH4UF5PN.js";
+
+// src/modules/checkin/schedule-rules.js
+var scheduleTimePattern = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
+function createDefaultSchedule() {
+  return { enabled: false, time: "09:00", weekdays: [1, 2, 3, 4, 5] };
+}
+function isScheduleAccountId(accountId) {
+  return typeof accountId === "string" && accountId.length > 0;
+}
+function normalizeSchedule(storedSchedule) {
+  const schedule = createDefaultSchedule();
+  if (!storedSchedule || typeof storedSchedule !== "object") return schedule;
+  const { enabled, time, weekdays, accountIds } = storedSchedule;
+  const validTime = typeof time === "string" && scheduleTimePattern.test(time);
+  if (validTime) schedule.time = time;
+  const selectedDays = /* @__PURE__ */ new Set();
+  if (Array.isArray(weekdays)) {
+    for (const day of weekdays) {
+      if (Number.isInteger(day) && day >= 0 && day <= 6) selectedDays.add(day);
+    }
+  }
+  if (selectedDays.size) schedule.weekdays = [...selectedDays].sort();
+  schedule.enabled = enabled === true && validTime && selectedDays.size > 0;
+  if (accountIds === void 0) return schedule;
+  const selectedAccounts = /* @__PURE__ */ new Set();
+  if (Array.isArray(accountIds)) {
+    for (const accountId of accountIds) {
+      if (isScheduleAccountId(accountId)) selectedAccounts.add(accountId);
+      else schedule.enabled = false;
+    }
+  } else {
+    schedule.enabled = false;
+  }
+  schedule.accountIds = [...selectedAccounts].sort();
+  return schedule;
+}
+function retainScheduleAccounts(storedSchedule, accountIds) {
+  const schedule = normalizeSchedule(storedSchedule);
+  if (schedule.accountIds === void 0) return schedule;
+  const remaining = new Set(accountIds);
+  schedule.accountIds = schedule.accountIds.filter((accountId) => remaining.has(accountId));
+  return schedule;
+}
+function scheduleWeekdays(weekdays) {
+  return weekdays.reduce((mask, weekday) => mask | 1 << weekday, 0);
+}
+function findNextSchedule(schedule, now) {
+  const [hour, minute] = schedule.time.split(":").map(Number);
+  const candidates = Array.from({ length: 8 }, (_, offset) => {
+    const candidate = new Date(now);
+    candidate.setDate(now.getDate() + offset);
+    candidate.setHours(hour, minute, 0, 0);
+    return candidate;
+  });
+  const index = withRustF64(
+    candidates.flatMap((candidate) => [candidate.getDay(), candidate.getTime()]),
+    (rules, pointer, length) => rules.next_checkin_schedule(
+      pointer,
+      length,
+      schedule.enabled,
+      scheduleWeekdays(schedule.weekdays),
+      now.getTime()
+    )
+  );
+  return index === -1 ? null : candidates[index];
+}
 
 // src/modules/settings/view.js
 var BackupMigrationDialog;
@@ -189,7 +257,7 @@ var appRuntime7 = createUiModuleRuntime({
       );
     };
     scope.Ps = function Ps(iterations) {
-      return typeof iterations == `number` && Number.isInteger(iterations) && iterations >= scope.Ds && iterations <= scope.Es;
+      return Number.isInteger(iterations) && iterations >= scope.Ds && iterations <= scope.Es;
     };
     scope.Fs = function Fs(candidate) {
       if (typeof candidate != `object` || !candidate) return false;
@@ -1002,38 +1070,40 @@ var appRuntime7 = createUiModuleRuntime({
 });
 
 // src/modules/learning/view.js
-var validateLearnedWorkflow;
+function readWorkflowTargetText(step, selector = step.selector) {
+  for (const value of [step.label, step.fingerprint?.text, step.fingerprint?.aria]) {
+    if (typeof value == `string` && value.trim()) return value.replace(/\s+/g, ` `).trim();
+  }
+  if (typeof selector == `string` && selector.startsWith(`text=`)) return selector.slice(5).trim();
+}
+function readWorkflowTargetRole(step) {
+  const role = `${step.fingerprint?.role ?? ``} ${step.fingerprint?.tag ?? ``}`.toLowerCase();
+  if (step.control === `checkbox`) return `复选框`;
+  if (step.control === `radio`) return `单选框`;
+  if (step.control === `select`) return `选择框`;
+  if (role.includes(`button`)) return `按钮`;
+  if (role.includes(`link`) || /\ba\b/.test(role)) return `链接`;
+  if (role.includes(`checkbox`)) return `复选框`;
+  if (role.includes(`radio`)) return `单选框`;
+  if (role.includes(`select`)) return `选择框`;
+  if (role.includes(`input`) || role.includes(`textarea`)) return `输入框`;
+}
+function describeWorkflowTarget(step, fallback, selector = step.selector) {
+  const text = readWorkflowTargetText(step, selector);
+  if (text) return `「${text.slice(0, 80)}」`;
+  const role = readWorkflowTargetRole(step);
+  return role ? `页面上的${role}` : fallback;
+}
+function describeWorkflowDelay(milliseconds) {
+  const seconds = (milliseconds / 1e3).toFixed(2).replace(/0+$/, ``).replace(/\.$/, ``);
+  return `约 ${seconds} 秒`;
+}
 var LearnedCheckinSettings;
 var LearningSteps;
 var LearningSummary;
 var learningInstructions;
 var appRuntime8 = createUiModuleRuntime({
   bindingNames: [
-    "Tn",
-    "En",
-    "Dn",
-    "On",
-    "kn",
-    "An",
-    "jn",
-    "Mn",
-    "Nn",
-    "Pn",
-    "Fn",
-    "In",
-    "Ln",
-    "Rn",
-    "zn",
-    "Bn",
-    "Vn",
-    "Hn",
-    "Un",
-    "Wn",
-    "Gn",
-    "Kn",
-    "qn",
-    "Jn",
-    "Yn",
     "Xn",
     "ca",
     "la",
@@ -1074,9 +1144,6 @@ var appRuntime8 = createUiModuleRuntime({
   ],
   publish(name, value) {
     switch (name) {
-      case "Yn":
-        validateLearnedWorkflow = value;
-        break;
       case "Mo":
         LearnedCheckinSettings = value;
         break;
@@ -1092,141 +1159,6 @@ var appRuntime8 = createUiModuleRuntime({
     }
   },
   register(scope) {
-    scope.Fn = function Fn(e) {
-      return typeof e == `object` && !!e && !Array.isArray(e);
-    };
-    scope.In = function In(e, t = 0, n2 = scope.En) {
-      return typeof e == `number` && Number.isFinite(e) && e >= t && e <= n2;
-    };
-    scope.Ln = function Ln(e) {
-      return (0, scope.In)(e, 0, 1);
-    };
-    scope.Rn = function Rn(e) {
-      return typeof e == `string` && e.trim().length > 0 && e.length <= scope.On;
-    };
-    scope.zn = function zn(e) {
-      return (0, scope.Rn)(e) && !e.includes(`text=`);
-    };
-    scope.Bn = function Bn(e) {
-      let t = e.trim();
-      return /^(?:https?:)?\/\//i.test(t) ? true : /(?:^|[\s,>+~])(?:[a-z0-9-]+\.)+[a-z]{2,}\//i.test(t);
-    };
-    scope.Vn = function Vn(e, t, n2) {
-      e.scrollIntoView !== void 0 && typeof e.scrollIntoView != `boolean` && n2.push(`${t}的 scrollIntoView 必须是布尔值`), e.scrollContainer !== void 0 && (!(0, scope.zn)(e.scrollContainer) || e.scrollIntoView !== true) && n2.push(`${t}的 scrollContainer 必须是启用滚动定位的 CSS 选择器`);
-    };
-    scope.Hn = function Hn(e, t, n2, r) {
-      let i2 = e[t];
-      typeof i2 != `string` || !i2.trim() ? r.push(`${n2}缺少 ${t}`) : i2.length > scope.On ? r.push(`${n2}的 ${t} 过长`) : (0, scope.Bn)(i2) && r.push(`${n2}的 ${t} 不能包含跨站地址`);
-    };
-    scope.Un = function Un(e, t, n2, r) {
-      (!(0, scope.Fn)(e) || !(0, scope.Ln)(e.rx) || !(0, scope.Ln)(e.ry)) && r.push(`${n2}的 ${t} 必须是 rx/ry 均在 0..1 的坐标`);
-    };
-    scope.Wn = function Wn(e, t, n2) {
-      e.anchor !== void 0 && (0, scope.Un)(e.anchor, `anchor`, t, n2), e.gesture !== void 0 && (typeof e.gesture != `string` || !scope.Nn.has(e.gesture)) && n2.push(`${t}的 gesture 无效`), e.key !== void 0 && (typeof e.key != `string` || !scope.Mn.has(e.key)) && n2.push(`${t}的 key 只允许非打印功能键`);
-    };
-    scope.Gn = function Gn(e, t, n2) {
-      e.control !== void 0 && (typeof e.control != `string` || !scope.Pn.has(e.control)) && n2.push(`${t}的 control 无效`), e.choice !== void 0 && (!Number.isSafeInteger(e.choice) || e.choice < 0 || e.choice > scope.An) && n2.push(`${t}的 choice 必须是 ${scope.An} 以内的非负整数`), e.checked !== void 0 && typeof e.checked != `boolean` && n2.push(`${t}的 checked 必须是布尔值`);
-      let r = typeof e.control == `string` ? e.control : void 0;
-      e.choice !== void 0 && r !== `select` && n2.push(`${t}的 choice 只能用于 control 为 select 的填写步骤`), e.checked !== void 0 && r !== `checkbox` && r !== `radio` && n2.push(`${t}的 checked 只能用于 control 为 checkbox/radio 的填写步骤`), r === `select` && e.choice === void 0 && n2.push(`${t}的 select 步骤必须指定 choice`), (r === `checkbox` || r === `radio`) && e.checked === void 0 && n2.push(`${t}的 ${r} 步骤必须指定 checked`);
-    };
-    scope.Kn = function Kn(e, t) {
-      try {
-        return new URL(t, e.loginUrl).origin === new URL(e.loginUrl).origin;
-      } catch {
-        return false;
-      }
-    };
-    scope.qn = function qn(e, t) {
-      if (t === void 0) return [];
-      if (!Array.isArray(t)) return [`工作流学习路线必须是字符串数组`];
-      if (t.length > scope.jn) return [`工作流学习路线最多 ${scope.jn} 个页面`];
-      let n2 = [];
-      return t.forEach((t2, r) => {
-        typeof t2 != `string` || !t2.trim() ? n2.push(`工作流学习路线第 ${r + 1} 项必须是非空地址`) : (0, scope.Kn)(e, t2) || n2.push(`工作流学习路线第 ${r + 1} 项必须与登录站点同源`);
-      }), n2;
-    };
-    scope.Jn = function Jn(e, t, n2) {
-      if (t === void 0) return [];
-      if (typeof t != `string` || !t.trim()) return [`工作流身份核验路径必须是非空字符串`];
-      if (t.length > 500) return [`工作流身份核验路径过长`];
-      if (!(0, scope.Kn)(e, t)) return [`工作流身份核验路径必须与登录站点同源`];
-      try {
-        let r = new URL(t, e.loginUrl);
-        if (r.username || r.password || r.search || /(?:access_token|refresh_token|id_token|code|state|token|secret|password)=/i.test(r.hash))
-          return [`工作流身份核验路径不能包含查询参数或凭据`];
-        if (!Array.isArray(n2) || n2.length === 0) return [`工作流身份核验路径必须位于学习路线中`];
-        let i2 = `${r.pathname}${r.hash}`;
-        return n2.map((t2) => {
-          if (typeof t2 != `string` || !t2.trim()) return;
-          let n3 = new URL(t2, e.loginUrl);
-          if (n3.origin === r.origin) return `${n3.pathname}${n3.hash}`;
-        }).indexOf(i2) >= 0 ? [] : [`工作流身份核验路径必须位于学习路线中`];
-      } catch {
-        return [`工作流身份核验路径必须位于学习路线中`];
-      }
-    };
-    scope.Yn = function Yn(e, t) {
-      let n2 = [];
-      if (!t || !Array.isArray(t.steps) || t.steps.length === 0) return [`工作流至少需要一个步骤`];
-      n2.push(...(0, scope.qn)(e, t.route)), n2.push(...(0, scope.Jn)(e, t.identityPath, t.route));
-      let r = 0, i2 = 0, a = (t2, o2, s, c3) => {
-        s > scope.Dn ? n2.push(`${o2}条件嵌套超过 ${scope.Dn} 层`) : (r += t2.length, !(r > scope.Tn) && t2.forEach((t3, r2) => {
-          let l = `${o2}${r2 + 1}`;
-          if (!(0, scope.Fn)(t3) || typeof t3.type != `string`) n2.push(`${l}格式无效`);
-          else
-            switch (t3.type) {
-              case `if`: {
-                let e2 = t3.condition;
-                !(0, scope.Fn)(e2) || typeof e2.type != `string` ? n2.push(`${l}缺少有效 condition`) : e2.type === `text` ? ((!Array.isArray(e2.words) || e2.words.length === 0 || e2.words.some((e3) => typeof e3 != `string` || !e3.trim())) && n2.push(`${l}的 text 条件需要非空 words`), e2.match !== void 0 && e2.match !== `any` && e2.match !== `all` && n2.push(`${l}的 text 条件 match 无效`)) : e2.type === `selector` ? (typeof e2.selector != `string` || !e2.selector.trim()) && n2.push(`${l}的 selector 条件缺少 selector`) : e2.type === `path` ? (typeof e2.pattern != `string` || !e2.pattern.trim()) && n2.push(`${l}的 path 条件缺少 pattern`) : n2.push(`${l}包含不支持的 condition 类型`), !Array.isArray(t3.then) || t3.then.length === 0 ? n2.push(`${l}的 then 分支不能为空`) : a(t3.then, `${l}.then.`, s + 1, false), t3.else !== void 0 && (Array.isArray(t3.else) ? a(t3.else, `${l}.else.`, s + 1, false) : n2.push(`${l}的 else 分支格式无效`));
-                break;
-              }
-              case `navigate`:
-                i2 += 1, (!c3 || r2 !== 0) && n2.push(`${l}只能把 navigate 放在第一步`), typeof t3.url != `string` || !t3.url.trim() ? n2.push(`${l}缺少 url`) : (0, scope.Kn)(e, t3.url) || n2.push(`${l}必须与登录站点同源`);
-                break;
-              case `click`:
-                (typeof t3.selector != `string` || !t3.selector.trim()) && n2.push(`${l}缺少 selector`), t3.waitFor !== void 0 && (typeof t3.waitFor != `string` || !t3.waitFor.trim()) && n2.push(`${l}的 waitFor 无效`), t3.timeoutMs !== void 0 && !(0, scope.In)(t3.timeoutMs, 0) && n2.push(`${l}的 timeoutMs 超出范围`), (0, scope.Wn)(t3, l, n2), (0, scope.Vn)(t3, l, n2);
-                break;
-              case `fill`:
-                (typeof t3.selector != `string` || !t3.selector.trim()) && n2.push(`${l}缺少 selector`), typeof t3.value != `string` && n2.push(`${l}缺少 value`), t3.timeoutMs !== void 0 && !(0, scope.In)(t3.timeoutMs, 0) && n2.push(`${l}的 timeoutMs 超出范围`), (0, scope.Gn)(t3, l, n2), (0, scope.Vn)(t3, l, n2);
-                break;
-              case `scroll`:
-                (0, scope.Ln)(t3.ratio) || n2.push(`${l}的 ratio 必须是 0..1 的数字`), t3.container !== void 0 && !(0, scope.zn)(t3.container) && n2.push(`${l}的 container 必须是安全的 CSS 选择器`), t3.settleMs !== void 0 && !(0, scope.In)(t3.settleMs, 0) && n2.push(`${l}的 settleMs 超出范围`), t3.timeoutMs !== void 0 && !(0, scope.In)(t3.timeoutMs, 0) && n2.push(`${l}的 timeoutMs 超出范围`);
-                break;
-              case `drag`:
-                (0, scope.Hn)(t3, `selector`, l, n2), (0, scope.Hn)(t3, `toSelector`, l, n2), t3.anchor !== void 0 && (0, scope.Un)(t3.anchor, `anchor`, l, n2), t3.toAnchor !== void 0 && (0, scope.Un)(t3.toAnchor, `toAnchor`, l, n2), t3.steps !== void 0 && (!Number.isSafeInteger(t3.steps) || t3.steps < 0 || t3.steps > scope.kn) && n2.push(`${l}的 steps 必须是 0-${scope.kn} 的整数`), t3.timeoutMs !== void 0 && !(0, scope.In)(t3.timeoutMs, 0) && n2.push(`${l}的 timeoutMs 超出范围`), (0, scope.Vn)(t3, l, n2);
-                break;
-              case `wait`: {
-                let e2 = typeof t3.selector == `string` && t3.selector.trim().length > 0, r3 = t3.ms !== void 0;
-                e2 && r3 && n2.push(`${l}只能设置 selector 或 ms 其中一个`), r3 && !(0, scope.In)(t3.ms, 0) && n2.push(`${l}的 ms 超出范围`), t3.timeoutMs !== void 0 && !(0, scope.In)(t3.timeoutMs, 0) && n2.push(`${l}的 timeoutMs 超出范围`);
-                break;
-              }
-              case `assert`: {
-                let e2 = typeof t3.selector == `string` && t3.selector.trim().length > 0, r3 = Array.isArray(t3.text) && t3.text.some((e3) => typeof e3 == `string` && e3.trim());
-                !e2 && !r3 && n2.push(`${l}需要 selector 或 text`), t3.text !== void 0 && (!Array.isArray(t3.text) || t3.text.some((e3) => typeof e3 != `string`)) && n2.push(`${l}的 text 必须是字符串数组`), t3.result !== void 0 && t3.result !== `success` && t3.result !== `already` && n2.push(`${l}的 result 无效`), t3.timeoutMs !== void 0 && !(0, scope.In)(t3.timeoutMs, 0) && n2.push(`${l}的 timeoutMs 超出范围`);
-                break;
-              }
-              case `leilei-daily`: {
-                let t4 = ``;
-                try {
-                  t4 = new URL(e.loginUrl).hostname.toLowerCase();
-                } catch {
-                }
-                let r3 = false;
-                try {
-                  let t5 = new URL(e.loginUrl);
-                  r3 = t5.protocol === `https:` && t5.hostname.toLowerCase() === `fapi.leileihog.top` && !t5.port;
-                } catch {
-                }
-                (t4 !== `fapi.leileihog.top` || !r3) && n2.push(`${l}的 leilei-daily 仅允许用于 fapi.leileihog.top`);
-                break;
-              }
-              default:
-                n2.push(`${l}包含不支持的步骤类型`);
-            }
-        }));
-      };
-      return a(t.steps, `工作流第 `, 0, true), (t.steps.length > scope.Tn || r > scope.Tn) && n2.push(`工作流最多支持 ${scope.Tn} 个步骤`), i2 > 1 && n2.push(`工作流当前只允许一个 navigate 步骤`), n2;
-    };
     scope.Xn = function Xn(e) {
       let t = (0, scope.Zn)(e.loginUrl);
       return t ? new URL(t).origin : null;
@@ -1235,10 +1167,16 @@ var appRuntime8 = createUiModuleRuntime({
       return !scope.sa.some((t) => t.test(e));
     };
     scope.la = function la(e, t = []) {
-      let lines = [
-        String(e ?? ``),
-        ...(Array.isArray(t) ? t : []).filter((line) => typeof line === `string` && (0, scope.ca)(line)).reverse()
-      ];
+      let logLines = (Array.isArray(t) ? t : []).filter((line) => typeof line === `string`).reverse(), lines = [String(e ?? ``), ...logLines.filter((line) => (0, scope.ca)(line))];
+      if (/^未能识别登录表单(?:[，。；：]|$)/.test(lines[0])) {
+        const loginBlockagePattern = /(?:账密表单|第三方登录|登录)入口仍被[^\n]*遮挡/, latestLoginBlockageState = logLines.find(
+          (line) => loginBlockagePattern.test(line) || /遮挡(?:已清除|解除)|已确认对应(?:公告|弹窗)消失|已确认必需条款弹窗消失|账密表单已可见|已定位账号和密码字段|登录结果已确认/.test(
+            line
+          )
+        );
+        if (loginBlockagePattern.test(latestLoginBlockageState)) return scope.Z.LOGIN_OBSCURED;
+        lines = lines.filter((line) => !loginBlockagePattern.test(line));
+      }
       for (let line of lines)
         for (let { code, patterns } of scope.oa)
           if (patterns.some((pattern) => pattern.test(line))) return code;
@@ -1328,7 +1266,7 @@ var appRuntime8 = createUiModuleRuntime({
       let n2 = (Array.isArray(e) ? e : []).map((e2, t2) => ({ item: e2, index: t2 })).filter((e2) => (0, scope.Da)(e2.item)), r = /* @__PURE__ */ new Map(), i2 = [];
       for (let e2 of n2) {
         let t2 = e2.item.at;
-        if (typeof t2 != `number` || !Number.isFinite(t2)) {
+        if (!Number.isFinite(t2)) {
           i2.push(e2);
           continue;
         }
@@ -1380,10 +1318,10 @@ var appRuntime8 = createUiModuleRuntime({
     };
     scope.Pa = function Pa(e, checkinMethod) {
       if (checkinMethod === `relogin`)
-        return `本站已有退出设置。已登录时先退出，再用本账号登录。登录成功后，打开个人资料页确认身份，再点「结束学习」。学习会更新登录步骤和账号识别。保存后保留「退出再登录」方式。不用找签到按钮。不会保存账号或密码内容。`;
+        return `本站已有退出设置。已登录时先退出，再用本账号登录。确认登录成功后，打开个人资料页确认身份，点「测试账号」。测试通过后点「结束学习」。学习只更新登录步骤和账号识别，保留「退出再登录」方式。不用找签到按钮，也不会保存账号或密码内容。`;
       if (checkinMethod === `none`)
-        return `本站采用「登录即签到」。请手动登录，打开个人资料页确认身份，并先核对今天是否已签到。只有本轮登录后出现签到成功提示或总额度增加，才记录签到成功；证据不足时不记成功，队列继续处理下一个账号。然后点「结束学习」保存本站共用登录步骤和账号识别。不需要寻找签到按钮。不会保存这次输入的账号或密码内容。`;
-      return e === `login` ? `本次请手动完成登录，再点「结束学习」。保存后更新本站共用登录配置，现有和新增账号使用各自凭据登录；不会保存这次输入的账号或密码内容。` : `本次请先手动登录，进入能显示当前账号的页面，再完成一次签到，最后点「结束学习」。保存后更新本站唯一的共用流程，现有和新增账号无需逐个学习；每个账号使用自己的凭据并确认自己的身份。`;
+        return `本站采用「登录即签到」。确认登录成功后，打开个人资料页确认身份并点「测试账号」。核对今天是否已签到，再点「结束学习」。不需要寻找签到按钮。只有本轮登录后出现签到成功提示或总额度增加才记成功；证据不足时不记成功，队列继续处理下一个账号。不会保存这次输入的账号或密码内容。`;
+      return e === `login` ? `本次请手动完成登录，再点「结束学习」。保存后更新本站共用登录配置，现有和新增账号使用各自凭据登录；不会保存这次输入的账号或密码内容。` : `手动登录，确认登录成功后在个人资料页点「测试账号」。用户 ID、完整登录名或邮箱任一项核对通过，就会记住此页。再到签到页滚动并点击签到或领取，完成一次签到。点「结束学习」保存签到页和操作步骤，本站所有账号共用。`;
     };
     scope.Fa = function Fa({ guide: e }) {
       return !e || e.steps.length === 0 ? null : (0, scope.W.jsx)(`div`, {
@@ -1522,27 +1460,45 @@ var appRuntime8 = createUiModuleRuntime({
     scope.Ao = function Ao(e) {
       switch (e.type) {
         case `click`: {
-          let t = `「${(0, scope.jo)(e.selector)}」`;
-          return `${e.gesture === `double` ? `双击` : e.gesture === `right` ? `右键` : e.gesture === `long-press` ? `长按` : e.key ? `按 ${e.key} 键触发` : `点击`}${t}${e.anchor ? `（落点 ${Math.round(e.anchor.rx * 100)}%, ${Math.round(e.anchor.ry * 100)}%）` : ``}`;
+          const target = describeWorkflowTarget(e, `页面上的操作入口`);
+          if (e.key) return `按 ${e.key} 键操作${target}`;
+          const gesture = e.gesture === `double` ? `双击` : e.gesture === `right` ? `右键点击` : e.gesture === `long-press` ? `长按` : `点击`;
+          return `${gesture}${target}`;
         }
-        case `fill`:
-          return e.control === `select` ? `在「${(0, scope.jo)(e.selector)}」选择第 ${(e.choice ?? 0) + 1} 项` : e.control === `checkbox` || e.control === `radio` ? `${e.checked ? `勾选` : `取消勾选`}「${(0, scope.jo)(e.selector)}」` : `在「${(0, scope.jo)(e.selector)}」填写内容`;
+        case `fill`: {
+          const target = describeWorkflowTarget(e, `页面上的输入框`);
+          return e.control === `select` ? `在${target}中选择一项` : e.control === `checkbox` || e.control === `radio` ? `${e.checked ? `勾选` : `取消勾选`}${target}` : `填写${target}`;
+        }
         case `scroll`: {
-          let t = Math.round(e.ratio * 100);
-          return e.container ? `「${(0, scope.jo)(e.container)}」滚动到 ${t}%` : `页面滚动到 ${t}%`;
+          const position = Math.round(e.ratio * 100);
+          return e.container ? `滚动当前区域到 ${position}% 的位置，继续当前操作` : `滚动页面到 ${position}% 的位置，继续当前操作`;
         }
-        case `drag`:
-          return `把「${(0, scope.jo)(e.selector)}」拖到「${(0, scope.jo)(e.toSelector)}」`;
+        case `drag`: {
+          const source = describeWorkflowTarget(e, `起点控件`);
+          const destination = describeWorkflowTarget({ selector: e.toSelector }, `目标位置`);
+          return `把${source}拖到${destination}`;
+        }
         case `navigate`:
-          return `进入页面 ${e.url}`;
+          return `打开本站页面 ${e.url}`;
         case `wait`:
-          return e.selector ? `等待「${(0, scope.jo)(e.selector)}」出现` : `等待 ${e.ms ?? 500} 毫秒`;
+          if (!e.selector) return `等待${describeWorkflowDelay(e.ms ?? 500)}，让页面完成更新`;
+          {
+            const target = describeWorkflowTarget(e, ``);
+            return target ? `等待页面出现${target}` : `等待页面目标出现`;
+          }
         case `assert`: {
-          let t = e.selector ? `「${(0, scope.jo)(e.selector)}」` : `文字 ${(e.text ?? []).join(` / `)}`;
-          return e.result === `success` ? `确认签到成功：${t}` : e.result === `already` ? `确认今日已完成：${t}` : `检查 ${t}`;
+          const target = e.selector ? describeWorkflowTarget(e, ``) : `「${(e.text ?? []).join(`、`)}」`;
+          if (e.result === `success`)
+            return target ? `确认页面显示签到成功提示${target}` : `确认页面显示签到成功提示`;
+          if (e.result === `already`)
+            return target ? `确认页面显示今日已完成提示${target}` : `确认页面显示今日已完成提示`;
+          return target ? `检查页面是否显示${target}` : `检查页面目标是否出现`;
         }
         case `if`:
-          return `如果 ${e.condition.type === `text` ? `页面出现 ${e.condition.words.join(` / `)}` : e.condition.type === `selector` ? `存在「${(0, scope.jo)(e.condition.selector)}」` : `路径匹配 ${e.condition.pattern}`}`;
+          return e.condition.type === `text` ? `如果页面出现「${e.condition.words.join(`、`)}」` : e.condition.type === `selector` ? `如果页面存在${describeWorkflowTarget(
+            { selector: e.condition.selector },
+            `目标控件`
+          )}` : `如果当前页面匹配 ${e.condition.pattern}`;
         case `leilei-daily`:
           return `执行一梦五千年的每日签到与抽奖`;
         default:
@@ -1558,33 +1514,24 @@ var appRuntime8 = createUiModuleRuntime({
         return {
           method: `none`,
           learnedLoginAsCheckin: true,
-          learnedLoginAsCheckinSource: `explicit`,
-          workflowReplayDisabled: true
+          learnedLoginAsCheckinSource: `explicit`
         };
       if (selectedType === `relogin`) {
-        const savedCheckin = site.checkin ?? {}, sitePreset = (0, scope.vn)(site.loginUrl)?.preset.checkin, reloginPreset = sitePreset?.method === `relogin` ? sitePreset : {};
-        return {
-          ...reloginPreset,
-          ...savedCheckin,
-          method: `relogin`,
-          logoutApiUrl: savedCheckin.logoutApiUrl || reloginPreset.logoutApiUrl,
-          logoutMenuSelector: savedCheckin.logoutMenuSelector || reloginPreset.logoutMenuSelector,
-          logoutSelector: savedCheckin.logoutSelector || reloginPreset.logoutSelector,
-          logoutStorageKeys: savedCheckin.logoutStorageKeys ?? reloginPreset.logoutStorageKeys,
-          workflowReplayDisabled: true,
-          learnedLoginAsCheckin: void 0,
-          learnedLoginAsCheckinSource: void 0
-        };
+        const savedCheckin = site.checkin ?? {}, sitePreset = (0, scope.vn)(site.loginUrl)?.preset.checkin, reloginPreset = sitePreset?.method === `relogin` ? sitePreset : {}, patch = { method: `relogin` }, logoutStorageKeys = [
+          savedCheckin.logoutStorageKeys,
+          reloginPreset.logoutStorageKeys
+        ].find((keys) => Array.isArray(keys) && keys.length > 0);
+        for (const field of [`logoutApiUrl`, `logoutMenuSelector`, `logoutSelector`]) {
+          const value = savedCheckin[field] || reloginPreset[field];
+          if (value) patch[field] = value;
+        }
+        if (logoutStorageKeys) patch.logoutStorageKeys = [...logoutStorageKeys];
+        return patch;
       }
-      return {
-        method: `auto`,
-        workflowReplayDisabled: true,
-        learnedLoginAsCheckin: void 0,
-        learnedLoginAsCheckinSource: void 0
-      };
+      return { method: `auto` };
     };
     scope.Mo = function Mo({ form: e, onChange: n2, checkinTypeEditingDisabled = false }) {
-      let r = (0, scope.mn)(e), i2 = e.checkin?.workflow, a = i2 !== void 0, o2 = a || r ? (0, scope.Yn)(e, i2) : [], s = Array.isArray(i2?.steps) ? i2.steps : [], c3 = Array.isArray(i2?.route) ? i2.route : [], l = !r && e.checkin?.method === `none`, reloginCheckin = e.checkin?.method === `relogin`, selectedCheckinType = reloginCheckin ? `relogin` : l ? `none` : `button`, u2 = !r && !l && !reloginCheckin && e.checkin?.method && e.checkin.method !== `auto`, d = e.checkin?.claimText ?? ``, f3 = e.checkin?.claimMinLength ?? (e.checkin?.method === `claim` ? 10 : 0), p = d.trim().length, m2 = r && JSON.stringify(i2 ?? {}).includes(`{{claimText}}`), h = m2 || e.checkin?.method === `claim` || !!d, g2 = p > 0 && p < f3;
+      let r = (0, scope.mn)(e), i2 = e.checkin?.workflow, a = i2 !== void 0, o2 = r ? validateLearnedWorkflow(e, i2) : [], s = Array.isArray(i2?.steps) ? i2.steps : [], c3 = Array.isArray(i2?.route) ? i2.route : [], l = !r && e.checkin?.method === `none`, reloginCheckin = e.checkin?.method === `relogin`, selectedCheckinType = reloginCheckin ? `relogin` : l ? `none` : `button`, u2 = !r && !l && !reloginCheckin && e.checkin?.method && e.checkin.method !== `auto`, d = e.checkin?.claimText ?? ``, f3 = e.checkin?.claimMinLength ?? (e.checkin?.method === `claim` ? 10 : 0), p = d.trim().length, m2 = r && JSON.stringify(i2 ?? {}).includes(`{{claimText}}`), h = m2 || e.checkin?.method === `claim` || !!d, g2 = p > 0 && p < f3;
       return (0, scope.W.jsxs)(`section`, {
         "aria-label": `签到设置`,
         className: `space-y-3`,
@@ -1597,7 +1544,9 @@ var appRuntime8 = createUiModuleRuntime({
               className: scope.$,
               disabled: checkinTypeEditingDisabled,
               value: selectedCheckinType,
-              onChange: (event) => n2((0, scope.createSiteCheckinTypePatch)(e, event.target.value)),
+              onChange: (event) => n2((0, scope.createSiteCheckinTypePatch)(e, event.target.value), {
+                replaceCheckin: true
+              }),
               children: [
                 (0, scope.W.jsx)(`option`, { value: `button`, children: `点击签到按钮` }),
                 (0, scope.W.jsx)(`option`, { value: `none`, children: `登录即签到` }),
@@ -1669,7 +1618,7 @@ var appRuntime8 = createUiModuleRuntime({
                   }),
                   (0, scope.W.jsx)(`p`, {
                     className: `mt-1.5 text-[11px] leading-relaxed text-ink-800/70 dark:text-ink-100/60`,
-                    children: r ? `按学习时记录的页面路线与操作顺序执行，遇到页面改版会自动兜底查找。` : reloginCheckin ? `使用本站退出设置退出，再重新登录并确认账号。不需要寻找签到按钮。` : l ? `先核对今天是否已签到。本轮登录后出现签到成功提示或总额度增加，才记录签到成功；证据不足时不记成功，队列继续处理下一个账号。不再寻找签到按钮。` : u2 ? `沿用本站已有的按钮、接口或专用签到适配；不会套用学习记录。` : `在本站自动寻找签到入口与今日状态；学到流程后会自动改为回放。`
+                    children: r ? `先打开学到的个人资料页核对账号，再打开学到的签到页，按记录的步骤操作。` : reloginCheckin ? `使用本站退出设置退出，再重新登录并确认账号。不需要寻找签到按钮。` : l ? `先核对今天是否已签到。本轮登录后出现签到成功提示或总额度增加，才记录签到成功；证据不足时不记成功，队列继续处理下一个账号。不再寻找签到按钮。` : u2 ? `沿用本站已有的按钮、接口或专用签到适配；不会套用学习记录。` : `在本站自动寻找签到入口与今日状态；学到流程后会自动改为回放。`
                   }),
                   (0, scope.W.jsxs)(`ol`, {
                     className: `mt-2 space-y-2 text-[11px] leading-relaxed text-ink-800/75 dark:text-ink-100/70`,
@@ -1681,7 +1630,7 @@ var appRuntime8 = createUiModuleRuntime({
                             children: `① 登录并确认账号`
                           }),
                           (0, scope.W.jsx)(`br`, {}),
-                          `按登录设置进入站点，确认当前要签到的账号。`
+                          `确认登录成功后，核对个人资料中的用户 ID、完整登录名或邮箱。任一项符合即可。`
                         ]
                       }),
                       (0, scope.W.jsxs)(`li`, {
@@ -1691,14 +1640,14 @@ var appRuntime8 = createUiModuleRuntime({
                             children: `② 完成签到`
                           }),
                           (0, scope.W.jsx)(`br`, {}),
-                          r ? `按本站保存的页面路线与操作顺序执行，不使用其它站点的流程。` : reloginCheckin ? `使用本站退出设置退出，再重新登录并确认账号。` : l ? `先核对今天是否已签到。本轮登录后出现签到成功提示或总额度增加才记录成功；证据不足时本次不记成功，队列继续处理下一个账号。不执行额外的签到按钮或接口操作。` : u2 ? `沿用本站已有的按钮、接口或专用签到适配；不会自动套用学习记录。` : `按本站适配和当前页面寻找签到入口、按钮及今日状态，不执行旧学习记录。`
+                          r ? `按学习时记录的个人资料页、签到页和操作步骤执行。` : reloginCheckin ? `使用本站退出设置退出，再重新登录并确认账号。` : l ? `先核对今天是否已签到。本轮登录后出现签到成功提示或总额度增加才记录成功；证据不足时本次不记成功，队列继续处理下一个账号。不执行额外的签到按钮或接口操作。` : u2 ? `沿用本站已有的按钮、接口或专用签到适配；不会自动套用学习记录。` : `按本站适配和当前页面寻找签到入口、按钮及今日状态。`
                         ]
                       })
                     ]
                   }),
                   (0, scope.W.jsx)(`p`, {
                     className: `mt-2 text-[11px] leading-relaxed text-ink-800/50 dark:text-ink-100/40`,
-                    children: reloginCheckin ? `学习时先退出，再用本账号登录。打开个人资料页确认身份，最后点「结束学习」。退出动作沿用上面的设置。` : l ? `学习时完成登录，打开个人资料页确认身份，并核对今天是否已签到。只有本轮登录后出现签到成功提示或总额度增加，才记录成功；证据不足时不记成功。最后点「结束学习」。不需要点击签到按钮。` : `找不到入口时会滚动查找，遇到验证时先处理验证，当天已签到则按已完成收尾。「登录即签到」由你明确选择，未找到按钮不会自行切换。要更新本站共用流程，在任一账号旁点「学习本站流程」再演示一次即可。`
+                    children: reloginCheckin ? `学习时先退出，再用本账号登录。打开个人资料页点「测试账号」，通过后点「结束学习」。退出动作沿用上面的设置。` : l ? `登录后打开个人资料页确认身份并点「测试账号」，通过后核对今天是否已签到。只有本轮登录后出现签到成功提示或总额度增加，才记录成功；证据不足时不记成功，队列继续处理下一个账号。最后点「结束学习」。不需要点击签到按钮。` : `学习时，确认登录成功后在个人资料页点「测试账号」。测试通过会记住此页。再到签到页滚动并点击签到或领取，扩展会记住签到页和操作步骤。`
                   })
                 ]
               })
@@ -1711,11 +1660,7 @@ var appRuntime8 = createUiModuleRuntime({
                 className: `flex items-center gap-1.5 text-xs font-medium text-ink-900 dark:text-ink-50`,
                 children: [
                   (0, scope.W.jsx)(scope.pe, { className: `size-3.5 shrink-0` }),
-                  a || r ? `已保存签到流程` : reloginCheckin ? `退出再登录的学习内容` : l ? `登录即签到的学习内容` : `还没有学习签到流程`,
-                  a && !r && (0, scope.W.jsx)(`span`, {
-                    className: `text-[10px] text-amber-700 dark:text-amber-400`,
-                    children: `（未启用，仅保留记录）`
-                  })
+                  r ? `已保存签到流程` : reloginCheckin ? `退出再登录的学习内容` : l ? `登录即签到的学习内容` : `还没有学习签到流程`
                 ]
               }),
               (0, scope.W.jsx)(`p`, {
@@ -1724,23 +1669,13 @@ var appRuntime8 = createUiModuleRuntime({
               }),
               (0, scope.W.jsx)(`p`, {
                 className: `mt-1.5 text-[11px] leading-relaxed text-ink-800/60 dark:text-ink-100/50`,
-                children: a ? `任一账号重新学习都会更新本站共用流程，其他账号下次执行直接使用新流程。新增账号只需使用自己的凭据正常登录并确认身份，无需重新学习；也可切回自动识别，保留记录但不执行。` : reloginCheckin ? `在任一账号旁点「学习本站流程」。先退出，再登录并确认账号，最后点「结束学习」。学习只更新登录步骤和账号识别，保留退出设置。` : l ? `在任一账号旁点「学习本站流程」。登录成功后确认账号，再点「结束学习」。本站其他账号共用登录步骤，各自使用自己的凭据。` : `本站尚未录制时可以使用自动识别。需要录制时，在任一账号旁点「学习本站流程」，手动登录并完成一次签到后保存；本站其他账号无需重复学习。`
+                children: r ? `任一账号重新学习都会更新本站共用流程，其他账号下次执行直接使用新流程。新增账号只需使用自己的凭据正常登录并确认身份，无需重新学习。切换签到类型会清除已保存的流程，再次换回需要重新学习。` : reloginCheckin ? `在任一账号旁点「学习本站流程」。先退出，再登录；打开个人资料页点「测试账号」，通过后点「结束学习」。学习只更新登录步骤和账号识别，保留退出设置。` : l ? `在任一账号旁点「学习本站流程」。登录后打开个人资料页点「测试账号」，通过后核对今天是否已签到，再点「结束学习」。本站其他账号共用登录步骤，各自使用自己的凭据。` : `在任一账号旁点「学习本站流程」。完成签到后点「结束学习」保存。切换签到类型后需要重新学习。`
               }),
-              a && (0, scope.W.jsx)(`div`, {
-                className: `mt-2 flex flex-wrap gap-2`,
-                children: r ? (0, scope.W.jsx)(`button`, {
-                  type: `button`,
-                  className: `rounded-md px-2 py-1 text-[11px] font-medium text-ink-800/80 ring-1 ring-black/10 hover:bg-black/5 dark:text-ink-100/80 dark:ring-white/15 dark:hover:bg-white/10`,
-                  onClick: () => n2({ method: `auto`, workflowReplayDisabled: true }),
-                  children: `自动识别（自主签到）`
-                }) : o2.length === 0 ? (0, scope.W.jsx)(`button`, {
-                  type: `button`,
-                  className: `rounded-md px-2 py-1 text-[11px] font-medium text-brand-700 ring-1 ring-brand-500/30 hover:bg-brand-500/10 dark:text-brand-300`,
-                  onClick: () => n2({ method: `workflow`, workflowReplayDisabled: false }),
-                  children: `重新启用学习流程回放`
-                }) : null
+              a && !r && (0, scope.W.jsx)(`p`, {
+                className: `mt-1.5 text-[11px] leading-relaxed text-amber-700 dark:text-amber-400`,
+                children: `旧的学习流程已不再使用。请重新学习本站流程以固定新流程，或用上方的「签到类型」切换签到方式。`
               }),
-              (a || r) && (0, scope.W.jsxs)(`details`, {
+              r && (0, scope.W.jsxs)(`details`, {
                 className: `mt-3 rounded-lg border border-black/5 p-2.5 dark:border-white/10`,
                 children: [
                   (0, scope.W.jsxs)(`summary`, {
@@ -1760,7 +1695,7 @@ var appRuntime8 = createUiModuleRuntime({
                     children: [
                       `已保存的流程需要修正后才能回放：`,
                       o2.join(`；`),
-                      `。可重新学习；选择自动识别时不执行此记录，也不受此错误影响。`
+                      `。请重新学习本站流程。`
                     ]
                   }) : (0, scope.W.jsxs)(`div`, {
                     className: `mt-2 space-y-3 text-[11px] leading-relaxed text-ink-800/70 dark:text-ink-100/60`,
@@ -1858,59 +1793,6 @@ var appRuntime8 = createUiModuleRuntime({
   },
   initialize(scope, step, modules) {
     switch (step) {
-      case 0: {
-        scope.Tn = 30;
-        break;
-      }
-      case 1: {
-        scope.En = 3e4;
-        break;
-      }
-      case 2: {
-        scope.Dn = 4;
-        break;
-      }
-      case 3: {
-        scope.On = 300;
-        break;
-      }
-      case 4: {
-        scope.kn = 200;
-        break;
-      }
-      case 5: {
-        scope.An = 1e4;
-        break;
-      }
-      case 6: {
-        scope.jn = 12;
-        break;
-      }
-      case 7: {
-        scope.Mn = /* @__PURE__ */ new Set([
-          `Enter`,
-          `Space`,
-          `Escape`,
-          `Tab`,
-          `ArrowUp`,
-          `ArrowDown`,
-          `ArrowLeft`,
-          `ArrowRight`
-        ]);
-        break;
-      }
-      case 8: {
-        scope.Nn = /* @__PURE__ */ new Set([`click`, `double`, `right`, `long-press`]);
-        break;
-      }
-      case 9: {
-        scope.Pn = /* @__PURE__ */ new Set([`text`, `select`, `checkbox`, `radio`]);
-        break;
-      }
-      case 10: {
-        scope.Z.SITE_UNAVAILABLE, scope.Z.NETWORK_FAILURE, scope.Z.PAGE_TIMEOUT, scope.Z.AUTH_EXPIRED;
-        break;
-      }
       case 11: {
         scope.pa = {
           complete: `完整性自检：已录全`,
@@ -1959,12 +1841,7 @@ var LiveTaskPanel;
 var CheckinQueuePanel;
 var appRuntime9 = createUiModuleRuntime({
   bindingNames: [
-    "fr",
     "pr",
-    "mr",
-    "hr",
-    "gr",
-    "_r",
     "Hi",
     "Wi",
     "Gi",
@@ -1998,34 +1875,6 @@ var appRuntime9 = createUiModuleRuntime({
     }
   },
   register(scope) {
-    scope.hr = function hr(e) {
-      if (!e || typeof e != `object`) return { ...scope.fr };
-      let t = e, n2 = t.time !== void 0, r = typeof t.time == `string` && scope.mr.test(t.time), i2 = t.weekdays !== void 0, a = t.accountIds !== void 0, o2 = Array.isArray(t.accountIds) && t.accountIds.every((e2) => typeof e2 == `string` && e2.length > 0), s = Array.isArray(t.weekdays) ? [...new Set(t.weekdays.filter((e2) => Number.isInteger(e2) && e2 >= 0 && e2 <= 6))].sort(
-        (e2, t2) => e2 - t2
-      ) : [], c3 = Array.isArray(t.accountIds) ? [...new Set(t.accountIds.filter((e2) => typeof e2 == `string` && e2.length > 0))].sort() : [], l = t.enabled === true && (!n2 || !i2) || n2 && !r || i2 && s.length === 0 || a && !o2, u2 = {
-        enabled: t.enabled === true && !l,
-        time: r ? t.time : scope.fr.time,
-        weekdays: s.length ? s : [...scope.fr.weekdays]
-      };
-      return a && (u2.accountIds = c3), u2;
-    };
-    scope.gr = function gr(e, t) {
-      let n2 = (0, scope.hr)(e);
-      if (n2.accountIds === void 0) return n2;
-      let r = new Set(t);
-      return { ...n2, accountIds: n2.accountIds.filter((e2) => r.has(e2)) };
-    };
-    scope._r = function _r(e, t = /* @__PURE__ */ new Date()) {
-      let n2 = (0, scope.hr)(e);
-      if (!n2.enabled || n2.weekdays.length === 0) return null;
-      let [r = 0, i2 = 0] = n2.time.split(`:`).map(Number), a = new Set(n2.weekdays);
-      for (let e2 = 0; e2 <= 7; e2 += 1) {
-        let n3 = new Date(t);
-        if (n3.setDate(t.getDate() + e2), n3.setHours(r, i2, 0, 0), a.has(n3.getDay()) && n3.getTime() > t.getTime())
-          return n3;
-      }
-      return null;
-    };
     scope.Hi = async function Hi() {
       try {
         let e = await (0, scope.H)({ type: `GET_LIVE_TASKS` });
@@ -2057,6 +1906,10 @@ var appRuntime9 = createUiModuleRuntime({
           return `正在领取签到奖励`;
         case `checkin-result`:
           return `正在读取签到结果`;
+        case "logout":
+          return "正在退出本站账号";
+        case "verify-logout":
+          return "正在确认已退出";
         case `github-logout`:
           return `正在切换 GitHub 账号`;
         case `relogin`:
@@ -2102,11 +1955,13 @@ var appRuntime9 = createUiModuleRuntime({
         ]
       });
     };
-    scope.Js = function Js(e) {
-      let t = (0, scope._r)(e);
-      if (!t) return `未安排`;
-      let n2 = scope.pr[t.getDay()], r = /* @__PURE__ */ new Date();
-      return `${t.toDateString() === r.toDateString() ? `今天` : `${t.getMonth() + 1}/${t.getDate()} 周${n2}`} ${e.time}`;
+    scope.Js = function describeNextSchedule(schedule) {
+      const now = /* @__PURE__ */ new Date();
+      const nextRun = findNextSchedule(normalizeSchedule(schedule), now);
+      if (!nextRun) return "未安排";
+      const weekday = scope.pr[nextRun.getDay()];
+      const day = nextRun.toDateString() === now.toDateString() ? "今天" : `${nextRun.getMonth() + 1}/${nextRun.getDate()} 周${weekday}`;
+      return `${day} ${schedule.time}`;
     };
     scope.Ys = function Ys(e, t, n2) {
       return e.accountIds === void 0 ? `全部账号${t ? ` (${t})` : ``}` : n2 === 0 ? `未选择账号` : `已选 ${n2} 个账号`;
@@ -2129,9 +1984,9 @@ var appRuntime9 = createUiModuleRuntime({
           accounts: r.filter((t3) => t3.siteId === e3.id)
         })), t2 = new Set(n2.map((e3) => e3.id)), i3 = r.filter((e3) => !t2.has(e3.siteId));
         return i3.length && e2.push({ siteId: `__orphan__`, siteName: `未归属站点`, accounts: i3 }), e2.filter((e3) => e3.accounts.length > 0);
-      }, [r, n2]), [f3, p] = (0, scope.G.useState)(() => (0, scope.gr)((0, scope.hr)(t), s)), [m2, h] = (0, scope.G.useState)(false), [g2, _] = (0, scope.G.useState)();
+      }, [r, n2]), [f3, p] = (0, scope.G.useState)(() => retainScheduleAccounts(t, s)), [m2, h] = (0, scope.G.useState)(false), [g2, _] = (0, scope.G.useState)();
       (0, scope.G.useEffect)(() => {
-        e && (p((0, scope.gr)((0, scope.hr)(t), s)), _(void 0));
+        e && (p(retainScheduleAccounts(t, s)), _(void 0));
       }, [s, e, t]);
       let v3 = /^\d{2}:\d{2}$/.test(f3.time) && f3.weekdays.length > 0, y = (0, scope.G.useMemo)(
         () => new Set(f3.accountIds === void 0 ? s : f3.accountIds.filter((e2) => c3.has(e2))),
@@ -2167,12 +2022,8 @@ var appRuntime9 = createUiModuleRuntime({
         if (v3 && !m2) {
           h(true), _(void 0);
           try {
-            await a(
-              (0, scope.gr)(
-                { ...f3, time: f3.time, weekdays: [...new Set(f3.weekdays)].sort((e2, t2) => e2 - t2) },
-                s
-              )
-            ), i2();
+            await a(retainScheduleAccounts(f3, s));
+            i2();
           } catch (e2) {
             _(e2 instanceof Error ? e2.message : `保存失败，请重试`);
           } finally {
@@ -2893,7 +2744,7 @@ var appRuntime9 = createUiModuleRuntime({
       if (e.size !== t.size) return false;
       for (let [n2, r] of e) {
         let e2 = t.get(n2);
-        if (!e2 || e2.eventCount !== r.eventCount || e2.kind !== r.kind || (e2.guide?.step ?? 0) !== (r.guide?.step ?? 0) || (e2.loginAsCheckinAvailable ?? false) !== (r.loginAsCheckinAvailable ?? false) || (e2.preview?.length ?? 0) !== (r.preview?.length ?? 0))
+        if (!e2 || e2.eventCount !== r.eventCount || e2.kind !== r.kind || (e2.guide?.step ?? 0) !== (r.guide?.step ?? 0) || (e2.preview?.length ?? 0) !== (r.preview?.length ?? 0))
           return false;
         if (e2.preview && r.preview) {
           for (let t2 = 0; t2 < e2.preview.length; t2 += 1)
@@ -2942,16 +2793,8 @@ var appRuntime9 = createUiModuleRuntime({
   },
   initialize(scope, step, modules) {
     switch (step) {
-      case 0: {
-        scope.fr = { enabled: false, time: `09:00`, weekdays: [1, 2, 3, 4, 5] };
-        break;
-      }
       case 1: {
         scope.pr = [`日`, `一`, `二`, `三`, `四`, `五`, `六`];
-        break;
-      }
-      case 2: {
-        scope.mr = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
         break;
       }
       case 3: {
@@ -2993,7 +2836,7 @@ var appRuntime9 = createUiModuleRuntime({
       return {
         updateSchedule(e) {
           return (0, scope.X)(async () => {
-            await scope.z.set(scope.M.schedule, (0, scope.hr)(e));
+            await scope.z.set(scope.M.schedule, normalizeSchedule(e));
           });
         }
       };
@@ -17970,6 +17813,23 @@ var appRuntime10 = createUiModuleRuntime({
 });
 
 // src/entries/management-app.js
+function subscribeManagementChanges({ load, syncLaunchMode, syncBalances }) {
+  function handleMessage(message) {
+    if (message?.type === `STATUS_CHANGED`) load();
+  }
+  function handleStorageChange(changes, area) {
+    if (area !== `local`) return;
+    const launchMode = changes.launchMode?.newValue;
+    if (launchMode === `sidepanel` || launchMode === `tab`) syncLaunchMode(launchMode);
+    if (changes.balances) syncBalances(changes.balances.newValue ?? {});
+  }
+  chrome.runtime.onMessage.addListener(handleMessage);
+  chrome.storage.onChanged.addListener(handleStorageChange);
+  return () => {
+    chrome.runtime.onMessage.removeListener(handleMessage);
+    chrome.storage.onChanged.removeListener(handleStorageChange);
+  };
+}
 var appRuntime11 = createUiModuleRuntime({
   bindingNames: ["Li", "zi", "Ui", "du"],
   register(scope) {
@@ -17987,7 +17847,8 @@ var appRuntime11 = createUiModuleRuntime({
         balances: f3,
         load: p,
         setLaunchMode: m2,
-        syncLaunchMode: _,
+        syncLaunchMode,
+        syncBalances,
         addSite: b2,
         addSites: S2,
         updateSite: T,
@@ -18019,19 +17880,10 @@ var appRuntime11 = createUiModuleRuntime({
         () => /* @__PURE__ */ new Set()
       ), Ct = (0, scope.G.useRef)(/* @__PURE__ */ new Set());
       (0, scope.G.useEffect)(() => {
+        const unsubscribe = subscribeManagementChanges({ load: p, syncLaunchMode, syncBalances });
         p();
-        let e2 = (e3) => {
-          e3?.type === `STATUS_CHANGED` && p();
-        };
-        chrome.runtime.onMessage.addListener(e2);
-        let t2 = (e3, t3) => {
-          let n3 = e3.launchMode?.newValue;
-          t3 === `local` && (n3 === `sidepanel` || n3 === `tab`) && _(n3);
-        };
-        return chrome.storage.onChanged.addListener(t2), () => {
-          chrome.runtime.onMessage.removeListener(e2), chrome.storage.onChanged.removeListener(t2);
-        };
-      }, [p, _]), (0, scope.G.useEffect)(() => {
+        return unsubscribe;
+      }, [p, syncLaunchMode, syncBalances]), (0, scope.G.useEffect)(() => {
         let e2 = false, t2, n3 = (e3) => {
           t2 = window.setTimeout(() => {
             r2();
@@ -18048,8 +17900,7 @@ var appRuntime11 = createUiModuleRuntime({
                 kind: e3.kind ?? `checkin`,
                 checkinMethod: e3.checkinMethod,
                 ...e3.preview ? { preview: e3.preview } : {},
-                ...e3.guide ? { guide: e3.guide } : {},
-                ...e3.loginAsCheckinAvailable ? { loginAsCheckinAvailable: true } : {}
+                ...e3.guide ? { guide: e3.guide } : {}
               });
           _t(
             (previousLearning) => (0, scope.fu)(previousLearning, r3) && [...r3].every(
@@ -18198,7 +18049,7 @@ var appRuntime11 = createUiModuleRuntime({
         setSavingCheckinTypeSiteIds((siteIds) => /* @__PURE__ */ new Set([...siteIds, site.id]));
         try {
           const checkinPatch = (0, scope.createSiteCheckinTypePatch)(site, checkinType);
-          await T(site.id, { checkin: { ...site.checkin, ...checkinPatch } });
+          await T(site.id, { checkin: checkinPatch });
           J(`签到类型已保存，本站账号共用此类型`);
         } catch (error) {
           J(`签到类型保存失败：${error instanceof Error ? error.message : String(error)}`);
@@ -18210,18 +18061,17 @@ var appRuntime11 = createUiModuleRuntime({
           });
         }
       }
-      async function Kt(e2, t2, n3) {
+      async function Kt(e2, t2) {
         let r2 = Ct.current.has(e2) ? await qt(e2) : void 0, i3 = await (0, scope.H)({
           type: `TOGGLE_LEARNING`,
           accountId: e2,
-          kind: t2,
-          ...n3?.loginAsCheckin ? { loginAsCheckin: true } : {}
+          kind: t2
         });
         if (!i3.ok) return J(`学习失败: ${i3.error}`), false;
         let a2 = i3.feature?.learning;
         if (a2?.active)
-          Ct.current = /* @__PURE__ */ new Set([...Ct.current, e2]), _t((n4) => {
-            let r3 = new Map(n4);
+          Ct.current = /* @__PURE__ */ new Set([...Ct.current, e2]), _t((n3) => {
+            let r3 = new Map(n3);
             return r3.set(e2, {
               eventCount: a2.eventCount,
               kind: a2.kind ?? t2,
@@ -18229,21 +18079,21 @@ var appRuntime11 = createUiModuleRuntime({
               ...a2.preview ? { preview: a2.preview } : {}
             }), r3;
           }), Yt(e2), Jt(e2), (0, scope.su)?.(), J(
-            a2.checkinMethod === `relogin` ? `已开始学习退出再登录。${(0, scope.Pa)(a2.kind, a2.checkinMethod)}` : a2.checkinMethod === `none` ? `已开始学习登录即签到。${(0, scope.Pa)(a2.kind, a2.checkinMethod)}` : a2.kind === `login` ? `已开始学习登录：点开始 → 手动登录 → 点结束。只保存安全选择器，不保存账号或密码内容` : `已开始学习本站流程：一次演示里先手动登录 → 再完成一次签到 → 点结束；登录配置与签到步骤会一起保存。全程不要点「退出登录」`
+            a2.checkinMethod === `relogin` ? `已开始学习退出再登录。${(0, scope.Pa)(a2.kind, a2.checkinMethod)}` : a2.checkinMethod === `none` ? `已开始学习登录即签到。${(0, scope.Pa)(a2.kind, a2.checkinMethod)}` : a2.kind === `login` ? `已开始学习登录：点开始 → 手动登录 → 点结束。只保存安全选择器，不保存账号或密码内容` : `已开始学习本站流程。${(0, scope.Pa)(a2.kind, a2.checkinMethod)}`
           );
         else if (a2?.saved) {
           let t3 = new Set(Ct.current);
           t3.delete(e2), Ct.current = t3, _t((t4) => {
-            let n5 = new Map(t4);
-            return n5.delete(e2), n5;
+            let n4 = new Map(t4);
+            return n4.delete(e2), n4;
           });
-          let n4 = (0, scope._a)(a2);
+          let n3 = (0, scope._a)(a2);
           bt((t4) => {
             let r3 = new Map(t4);
-            return n4 ? r3.set(e2, n4) : r3.delete(e2), r3;
+            return n3 ? r3.set(e2, n3) : r3.delete(e2), r3;
           }), St((t4) => {
-            let n5 = new Map(t4);
-            return r2 && r2.length > 0 ? n5.set(e2, [...r2]) : n5.delete(e2), n5;
+            let n4 = new Map(t4);
+            return r2 && r2.length > 0 ? n4.set(e2, [...r2]) : n4.delete(e2), n4;
           }), (0, scope.su)?.(), J((0, scope.Sa)(a2)), p();
         }
         return true;
@@ -18713,6 +18563,11 @@ var appRuntime11 = createUiModuleRuntime({
                               sites: t,
                               compact: U,
                               onRecover: en,
+                              onRemove: (e2) => Qe2({
+                                kind: `account`,
+                                id: e2.id,
+                                name: e2.label || e2.username
+                              }),
                               onAddSite: () => nn()
                             }),
                             t.length === 0 ? (0, scope.W.jsx)(scope.Yl, { onAdd: () => nn(), onImport: rn }) : (0, scope.W.jsx)(scope.w.div, {
@@ -18798,6 +18653,15 @@ var appRuntime11 = createUiModuleRuntime({
                                       onAddAccount: an,
                                       onEditSite: (e3) => {
                                         Oe(e3), xe(`add`), Ce2(false), ye2(true);
+                                      },
+                                      onSaveWorkflow: async (workflow) => {
+                                        await T(e2.id, {
+                                          checkin: { ...e2.checkin, workflow }
+                                        });
+                                      },
+                                      onRemoveWorkflow: async () => {
+                                        await T(e2.id, { checkin: { method: `auto` } });
+                                        J(`已移除本站学习流程，以后按自动识别方式签到`);
                                       },
                                       onRemoveSite: (e3) => {
                                         let r2 = t.find((t2) => t2.id === e3);
@@ -19084,33 +18948,61 @@ var appRuntime11 = createUiModuleRuntime({
         scope.Li = {
           async load() {
             return (0, scope.X)(async () => {
-              let [e, t, n2, r, i2, a, o2, s, c3, l] = await Promise.all([
-                scope.z.get(scope.M.sites, []),
-                scope.z.get(scope.M.accounts, []),
-                scope.z.get(scope.M.proxies, []),
-                scope.z.get(scope.M.status, {}),
-                scope.z.get(scope.M.results, {}),
-                scope.z.get(scope.M.balances, {}),
-                scope.z.get(scope.M.launchMode, scope.Cn),
-                scope.z.get(scope.M.schedule, scope.fr),
-                scope.z.get(scope.M.removedBuiltinSiteIds, []),
-                scope.z.get(scope.M.headlessStats, {})
-              ]), { userSites: u2, accounts: d } = await (0, scope.ji)(e, t), f3 = await (0, scope.Mi)(u2, d), p = (0, scope.Ei)(f3.userSites), m2 = (0, scope.Ir)(f3.accounts), h = (0, scope.Lr)(m2), g2 = h.size ? m2.map((e2) => h.has(e2.id) ? (0, scope.Rr)(e2) : e2) : m2, _ = [...h].map((e2) => `${e2}:`), v3 = h.size ? Object.fromEntries(
-                Object.entries(r).filter(([e2]) => !_.some((t2) => e2.startsWith(t2)))
-              ) : r, y = h.size ? Object.fromEntries(Object.entries(i2).filter(([e2]) => !h.has(e2))) : i2, b2 = h.size ? Object.fromEntries(Object.entries(a).filter(([e2]) => !h.has(e2))) : a, x = (0, scope.vr)(
-                l,
-                [...scope.pn, ...p].map((e2) => e2.id)
-              ), S2 = (0, scope.Ai)(c3, g2), C2 = {};
-              return (0, scope.ki)(f3.userSites, p) && (C2[scope.M.sites] = p), (0, scope.ki)(f3.accounts, g2) && (C2[scope.M.accounts] = g2), h.size && (C2[scope.M.status] = v3, C2[scope.M.results] = y, C2[scope.M.balances] = b2), (0, scope.ki)(c3, S2) && (C2[scope.M.removedBuiltinSiteIds] = S2), x !== l && (C2[scope.M.headlessStats] = x), Object.keys(C2).length && await scope.z.setMany(C2), {
-                userSites: p,
-                accounts: g2,
-                proxies: n2,
-                status: v3,
-                results: y,
-                balances: b2,
-                launchMode: o2,
-                schedule: (0, scope.hr)(s),
-                removedBuiltinSiteIds: S2
+              let {
+                [scope.M.sites]: storedUserSites,
+                [scope.M.accounts]: storedAccounts,
+                [scope.M.proxies]: storedProxies,
+                [scope.M.status]: storedCheckinStatus,
+                [scope.M.results]: storedResults,
+                [scope.M.balances]: storedBalances,
+                [scope.M.launchMode]: storedLaunchMode,
+                [scope.M.schedule]: storedSchedule,
+                [scope.M.removedBuiltinSiteIds]: storedRemovedBuiltinSiteIds,
+                [scope.M.headlessStats]: storedHeadlessStats
+              } = await scope.z.getMany({
+                [scope.M.sites]: [],
+                [scope.M.accounts]: [],
+                [scope.M.proxies]: [],
+                [scope.M.status]: {},
+                [scope.M.results]: {},
+                [scope.M.balances]: {},
+                [scope.M.launchMode]: scope.Cn,
+                [scope.M.schedule]: createDefaultSchedule(),
+                [scope.M.removedBuiltinSiteIds]: [],
+                [scope.M.headlessStats]: {}
+              }), { userSites: migratedUserSites, accounts: migratedAccounts } = await (0, scope.ji)(
+                storedUserSites,
+                storedAccounts
+              ), reconciledData = await (0, scope.Mi)(migratedUserSites, migratedAccounts), userSites = (0, scope.Ei)(reconciledData.userSites), normalizedAccounts = (0, scope.Ir)(reconciledData.accounts), duplicateIdentityAccountIds = (0, scope.Lr)(normalizedAccounts), accounts = duplicateIdentityAccountIds.size ? normalizedAccounts.map(
+                (account) => duplicateIdentityAccountIds.has(account.id) ? (0, scope.Rr)(account) : account
+              ) : normalizedAccounts, duplicateStatusPrefixes = [...duplicateIdentityAccountIds].map(
+                (accountId) => `${accountId}:`
+              ), checkinStatus = duplicateIdentityAccountIds.size ? Object.fromEntries(
+                Object.entries(storedCheckinStatus).filter(
+                  ([statusKey]) => !duplicateStatusPrefixes.some((prefix) => statusKey.startsWith(prefix))
+                )
+              ) : storedCheckinStatus, results = duplicateIdentityAccountIds.size ? Object.fromEntries(
+                Object.entries(storedResults).filter(
+                  ([accountId]) => !duplicateIdentityAccountIds.has(accountId)
+                )
+              ) : storedResults, balances = duplicateIdentityAccountIds.size ? Object.fromEntries(
+                Object.entries(storedBalances).filter(
+                  ([accountId]) => !duplicateIdentityAccountIds.has(accountId)
+                )
+              ) : storedBalances, headlessStats = (0, scope.vr)(
+                storedHeadlessStats,
+                [...scope.pn, ...userSites].map((site) => site.id)
+              ), removedBuiltinSiteIds = (0, scope.Ai)(storedRemovedBuiltinSiteIds, accounts), storageUpdates = {};
+              return (0, scope.ki)(reconciledData.userSites, userSites) && (storageUpdates[scope.M.sites] = userSites), (0, scope.ki)(reconciledData.accounts, accounts) && (storageUpdates[scope.M.accounts] = accounts), duplicateIdentityAccountIds.size && (storageUpdates[scope.M.status] = checkinStatus, storageUpdates[scope.M.results] = results, storageUpdates[scope.M.balances] = balances), (0, scope.ki)(storedRemovedBuiltinSiteIds, removedBuiltinSiteIds) && (storageUpdates[scope.M.removedBuiltinSiteIds] = removedBuiltinSiteIds), headlessStats !== storedHeadlessStats && (storageUpdates[scope.M.headlessStats] = headlessStats), Object.keys(storageUpdates).length && await scope.z.setMany(storageUpdates), {
+                userSites,
+                accounts,
+                proxies: storedProxies,
+                status: checkinStatus,
+                results,
+                balances,
+                launchMode: storedLaunchMode,
+                schedule: normalizeSchedule(storedSchedule),
+                removedBuiltinSiteIds
               };
             });
           },
@@ -19126,11 +19018,11 @@ var appRuntime11 = createUiModuleRuntime({
                 scope.z.get(scope.M.status, {}),
                 scope.z.get(scope.M.results, {}),
                 scope.z.get(scope.M.balances, {}),
-                scope.z.get(scope.M.schedule, scope.fr),
+                scope.z.get(scope.M.schedule, createDefaultSchedule()),
                 scope.z.get(scope.M.removedBuiltinSiteIds, []),
                 scope.z.get(scope.M.headlessStats, {})
-              ]), f3 = new Set(a.filter((e2) => r.has(e2.id)).map((e2) => e2.id)), p = [...f3].map((e2) => `${e2}:`), m2 = (0, scope.gr)(
-                (0, scope.hr)(l),
+              ]), f3 = new Set(a.filter((e2) => r.has(e2.id)).map((e2) => e2.id)), p = [...f3].map((e2) => `${e2}:`), m2 = retainScheduleAccounts(
+                l,
                 a.filter((e2) => !f3.has(e2.id)).map((e2) => e2.id)
               ), h = new Set(scope.pn.map((e2) => e2.id)), g2 = e.filter((e2) => h.has(e2)), _ = [.../* @__PURE__ */ new Set([...u2, ...g2])];
               await scope.z.setMany({
@@ -19183,6 +19075,7 @@ var appRuntime11 = createUiModuleRuntime({
         break;
       }
       case 2: {
+        let balanceRevision = 0;
         scope.Ui = (0, scope.Nt)((e, t) => ({
           sites: [],
           accounts: [],
@@ -19195,8 +19088,13 @@ var appRuntime11 = createUiModuleRuntime({
           queue: { pending: [] },
           loading: true,
           launchMode: scope.Cn,
-          schedule: scope.fr,
+          schedule: createDefaultSchedule(),
+          syncBalances(balances) {
+            balanceRevision++;
+            e({ balances });
+          },
           async load() {
+            const initialBalanceRevision = balanceRevision;
             let t2 = ++scope.zi, n2 = scope.Ri, [
               {
                 userSites: r,
@@ -19223,7 +19121,7 @@ var appRuntime11 = createUiModuleRuntime({
               proxies: a,
               status: o2,
               results: s,
-              balances: c3,
+              ...initialBalanceRevision === balanceRevision ? { balances: c3 } : {},
               live: f3.live,
               queue: f3.queue,
               ...n2 === scope.Ri ? { launchMode: l } : {},
@@ -19620,22 +19518,9 @@ initializeUiScope(appScope, appModules, [
   ["sites", 27],
   ["sites", 28],
   ["settings", 0],
-  ["learning", 0],
-  ["learning", 1],
-  ["learning", 2],
-  ["learning", 3],
-  ["learning", 4],
-  ["learning", 5],
-  ["learning", 6],
-  ["learning", 7],
-  ["learning", 8],
-  ["learning", 9],
   ["shared", 2],
   ["shared", 3],
-  ["checkin", 0],
   ["checkin", 1],
-  ["checkin", 2],
-  ["records", 0],
   ["records", 1],
   ["records", 2],
   ["accounts", 0],
@@ -19659,7 +19544,6 @@ initializeUiScope(appScope, appModules, [
   ["records", 9],
   ["records", 10],
   ["records", 11],
-  ["learning", 10],
   ["learning", 11],
   ["learning", 12],
   ["learning", 13],

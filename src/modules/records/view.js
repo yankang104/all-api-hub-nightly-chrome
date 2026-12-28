@@ -1,5 +1,5 @@
 import { createUiModuleRuntime, createUiScope, initializeUiScope } from '../../shared/ui-scope.js';
-import { compareBalances } from '../../shared/checkin-results.js';
+import { compareBalances, unconfirmedClickPattern } from '../../shared/checkin-results.js';
 
 export let ExecutionRecordsView, summarizeBalances;
 export const sharedUiRuntime = createUiModuleRuntime({
@@ -89,7 +89,7 @@ export const sharedUiRuntime = createUiModuleRuntime({
       return {
         balance: {
           quota: quotaAfterCheckin,
-          usedQuota: balance?.usedQuota ?? 0,
+          usedQuota: null,
           ...(currencySymbol ? { symbol: currencySymbol } : {}),
           at: timestamp,
           source: `api`,
@@ -378,7 +378,6 @@ export const appRuntime = createUiModuleRuntime({
     'wr',
     'Tr',
     'Er',
-    'Dr',
     'Or',
     'kr',
     'jr',
@@ -438,7 +437,7 @@ export const appRuntime = createUiModuleRuntime({
       return Object.fromEntries(retainedDays.map((day) => [day, dailyHistory[day]]));
     };
     scope.Tr = function Tr(previousBalance, currentBalance, maxDays = 90) {
-      let dailyHistory = { ...(previousBalance?.daily ?? {}) };
+      let dailyHistory = { ...previousBalance?.daily };
       if (
         previousBalance &&
         !previousBalance.error &&
@@ -484,7 +483,7 @@ export const appRuntime = createUiModuleRuntime({
           rewardSymbol ??
           (dayHistory?.checkinReward === checkinReward ? dayHistory.checkinRewardSymbol : void 0),
         updatedDayHistory = {
-          ...(dayHistory ?? {}),
+          ...dayHistory,
           checkinReward: checkinReward,
           checkinRewardAt: rewardAt,
         };
@@ -492,7 +491,7 @@ export const appRuntime = createUiModuleRuntime({
         checkinRewardSymbol
           ? (updatedDayHistory.checkinRewardSymbol = checkinRewardSymbol)
           : delete updatedDayHistory.checkinRewardSymbol,
-        (0, scope.wr)({ ...(dailyHistory ?? {}), [rewardDay]: updatedDayHistory }, maxDays)
+        (0, scope.wr)({ ...dailyHistory, [rewardDay]: updatedDayHistory }, maxDays)
       );
     };
     scope.Or = function Or(balance, maxDays = 7) {
@@ -502,23 +501,22 @@ export const appRuntime = createUiModuleRuntime({
         .sort(([leftDay], [rightDay]) => leftDay.localeCompare(rightDay));
       return sortedDailyEntries
         .map(([day, dayHistory], dayIndex) => {
-          let previousDayEntry = sortedDailyEntries[dayIndex - 1],
-            withinDayDelta =
-              dayHistory.latest.at > dayHistory.first.at
-                ? (0, scope.Dr)(dayHistory.latest) - (0, scope.Dr)(dayHistory.first)
-                : void 0;
+          const previousDayEntry = sortedDailyEntries[dayIndex - 1];
+          const withinDayDelta =
+            dayHistory.latest.at > dayHistory.first.at
+              ? compareBalances(dayHistory.first, dayHistory.latest).reward
+              : undefined;
+          const previousDayDelta = previousDayEntry
+            ? compareBalances(previousDayEntry[1].latest, dayHistory.latest).reward
+            : undefined;
           return {
             day: day,
             first: dayHistory.first,
             latest: dayHistory.latest,
             ...(withinDayDelta == null ? {} : { withinDayDelta: withinDayDelta }),
-            ...(previousDayEntry
-              ? {
-                  previousDay: previousDayEntry[0],
-                  previousDayDelta:
-                    (0, scope.Dr)(dayHistory.latest) - (0, scope.Dr)(previousDayEntry[1].latest),
-                }
-              : {}),
+            ...(previousDayDelta == null
+              ? {}
+              : { previousDay: previousDayEntry[0], previousDayDelta }),
             ...(dayHistory.checkinReward == null
               ? {}
               : {
@@ -967,10 +965,6 @@ export const appRuntime = createUiModuleRuntime({
   },
   initialize(scope, step, modules) {
     switch (step) {
-      case 0: {
-        scope.Dr = (balance) => balance.quota + balance.usedQuota;
-        break;
-      }
       case 1: {
         scope.kr = `手动标记为已签到`;
         break;
@@ -1009,12 +1003,15 @@ export const appRuntime = createUiModuleRuntime({
         scope.Z = {
           SELECTOR_MISMATCH: `selector-mismatch`,
           ELEMENT_MISMATCH: `element-mismatch`,
+          CHECKIN_TARGET_AMBIGUOUS: `checkin-target-ambiguous`,
           WORKFLOW_CONFIG: `workflow-config`,
           IDENTITY_ROUTE_UNREACHABLE: `identity-route-unreachable`,
           IDENTITY_EVIDENCE_CONFLICT: `identity-evidence-conflict`,
           IDENTITY_UNCONFIRMED: `identity-unconfirmed`,
           LOGIN_UNCONFIRMED: `login-unconfirmed`,
           LOGIN_REJECTED: `login-rejected`,
+          TERMS_PENDING: `terms-pending`,
+          LOGIN_OBSCURED: `login-obscured`,
           ACCOUNT_COMPLETION_REQUIRED: `account-completion-required`,
           AUTH_EXPIRED: `auth-expired`,
           SESSION_SWITCH_FAILED: `session-switch-failed`,
@@ -1028,6 +1025,7 @@ export const appRuntime = createUiModuleRuntime({
           PAGE_TIMEOUT: `page-timeout`,
           OBSCURED: `obscured`,
           CHECKIN_UNVERIFIED: `checkin-unverified`,
+          CLICK_UNCONFIRMED: 'click-unconfirmed',
           CHECKIN_NO_BASELINE: `checkin-no-baseline`,
           CONTROL_DISABLED: `control-disabled`,
           PROXY_UNREACHABLE: `proxy-unreachable`,
@@ -1060,6 +1058,14 @@ export const appRuntime = createUiModuleRuntime({
             nextActions: [
               scope.na,
               `展开账号详情，对比日志里的「期望指纹 / 实际指纹」，能看出站点把哪个字段改掉了`,
+            ],
+          },
+          [scope.Z.CHECKIN_TARGET_AMBIGUOUS]: {
+            title: `无法确定要点击的签到控件`,
+            detail: `已保存的签到按钮未能定位，页面上又有多个相似的签到或领取控件。扩展无法确认应该点击哪一个，因此未点击这些候选控件，并停止了本次签到。这不是账号身份核验失败。`,
+            nextActions: [
+              `等待签到页面加载完成后重新执行，查看是否仍停在同一个签到步骤`,
+              `若仍失败，在「学习本站流程」中核对并重新记录要点击的签到按钮，不需要修改账号密码或身份读取位置`,
             ],
           },
           [scope.Z.WORKFLOW_CONFIG]: {
@@ -1112,6 +1118,22 @@ export const appRuntime = createUiModuleRuntime({
             nextActions: [
               `展开账号详情，查看「登录状态核验[login_rejected]」后的站点错误提示`,
               `核对本账号保存的登录方式和凭据，按站点错误提示处理后重新执行`,
+            ],
+          },
+          [scope.Z.TERMS_PENDING]: {
+            title: `条款更新通知尚未完成`,
+            detail: `登录停在条款更新通知，点击继续后弹窗仍未消失，尚未进入登录表单。当前账号本轮记为失败，批量队列会继续处理下一个账号。`,
+            nextActions: [
+              `打开本站，阅读「条款更新通知」，按本人意愿完成条款选择`,
+              `确认条款弹窗已经消失、登录入口可以操作后，回到扩展重新执行该账号`,
+            ],
+          },
+          [scope.Z.LOGIN_OBSCURED]: {
+            title: `登录入口被弹窗挡住了`,
+            detail: `登录入口仍被页面弹窗遮挡，未能进入可操作的登录表单。当前账号本轮记为失败，批量队列会继续处理下一个账号。`,
+            nextActions: [
+              `展开账号详情，查看最后一步指出的登录入口和遮挡弹窗`,
+              `打开本站处理该弹窗；若是条款更新通知，先阅读并按本人意愿完成选择，再重新执行该账号`,
             ],
           },
           [scope.Z.ACCOUNT_COMPLETION_REQUIRED]: {
@@ -1207,6 +1229,15 @@ export const appRuntime = createUiModuleRuntime({
               scope.ra,
             ],
           },
+          [scope.Z.CLICK_UNCONFIRMED]: {
+            title: '浏览器未确认点击',
+            detail:
+              '浏览器没有及时返回点击结果。扩展无法确认本次操作是否生效，已停止当前任务。批量签到会继续处理下一个账号。',
+            nextActions: [
+              '打开本站，查看这个账号今天的签到记录',
+              '确认今天还没有签到后，再执行这个账号',
+            ],
+          },
           [scope.Z.CHECKIN_UNVERIFIED]: {
             title: `无法确认今天的签到结果`,
             detail: `扩展没有取得足够的信息来确认该账号今天是否签到。无人值守签到会将本次任务记为失败，继续处理下一个账号。`,
@@ -1272,6 +1303,15 @@ export const appRuntime = createUiModuleRuntime({
       }
       case 10: {
         scope.oa = [
+          { code: scope.Z.CLICK_UNCONFIRMED, patterns: [unconfirmedClickPattern] },
+          {
+            code: scope.Z.TERMS_PENDING,
+            patterns: [/[条條]款更新通知尚未完成/],
+          },
+          {
+            code: scope.Z.LOGIN_OBSCURED,
+            patterns: [/登录入口被弹窗遮挡/],
+          },
           {
             code: scope.Z.IDENTITY_EVIDENCE_CONFLICT,
             patterns: [/登录状态核验\[identity_conflict\]/, /身份证据冲突/, /不同用户\s*ID/i],
@@ -1387,6 +1427,10 @@ export const appRuntime = createUiModuleRuntime({
               /当前登录状态(?:尚未|未能|无法)确认/,
               /登录成功证据(?:不足|缺失|未取得)/,
             ],
+          },
+          {
+            code: scope.Z.CHECKIN_TARGET_AMBIGUOUS,
+            patterns: [/工作流[^\n]*命中\s*\d+\s*个(?:签到)?候选[^\n]*无法确定唯一目标/],
           },
           {
             code: scope.Z.ELEMENT_MISMATCH,
@@ -1544,7 +1588,7 @@ export const appRuntime = createUiModuleRuntime({
               currencySymbol = balance.symbol ?? previousBalance?.symbol,
               currentBalance = currencySymbol ? { ...balance, symbol: currencySymbol } : balance,
               updatedBalance = {
-                ...(previousBalance ?? {}),
+                ...previousBalance,
                 ...currentBalance,
                 daily: (0, scope.Tr)(previousBalance, currentBalance),
               };
@@ -1628,7 +1672,7 @@ export const appRuntime = createUiModuleRuntime({
             await scope.z.set(scope.M.balances, {
               ...balancesByAccountId,
               [accountId]: {
-                ...(previousBalance ?? {}),
+                ...previousBalance,
                 quota: previousBalance?.quota ?? 0,
                 usedQuota: previousBalance?.usedQuota ?? 0,
                 at: Date.now(),

@@ -1,6 +1,7 @@
+import { checkinRules } from '../../../output/rust/checkin-rules.js';
 import { bgPlatformState } from '../../shared/background-platform.js';
 
-export const bgSettingsState = { store: {} };
+const bgSettingsState = { store: {} };
 
 async function setSidePanelLaunchBehavior(launchMode) {
   if (!chrome.sidePanel?.setPanelBehavior)
@@ -70,25 +71,31 @@ async function restoreLaunchMode(requestedLaunchMode) {
 }
 
 function createLaunchModeCoordinator() {
-  let requestSequence = 0,
-    submittedRequestCount = 0,
+  let submittedRequestCount = 0,
     outstandingRequestCount = 0,
-    latestRequest,
     operationQueue = Promise.resolve();
   function enqueueOperation(operation) {
     let queuedOperation = operationQueue.then(operation, operation);
     return ((operationQueue = queuedOperation.catch(() => {})), queuedOperation);
   }
-  function isLatestRequest(request) {
-    return (
-      latestRequest?.requestId === request.requestId && latestRequest.sequence === request.sequence
+  function launchAction(request, applied) {
+    return ['apply', 'ignore', 'restore'][
+      checkinRules().launch_mode_action(request.sequence, submittedRequestCount, applied)
+    ];
+  }
+  function canSync(requestCountAtStart) {
+    return checkinRules().can_sync_launch_mode(
+      outstandingRequestCount,
+      requestCountAtStart,
+      submittedRequestCount,
     );
   }
   async function applyLaunchModeRequest(request) {
     let previousLaunchMode = await getStoredLaunchMode();
-    if (isLatestRequest(request))
+    if (launchAction(request, false) === 'apply')
       try {
-        if ((await setSidePanelLaunchBehavior(request.mode), !isLatestRequest(request))) {
+        await setSidePanelLaunchBehavior(request.mode);
+        if (launchAction(request, true) === 'restore') {
           await restoreLaunchMode(previousLaunchMode);
           return;
         }
@@ -107,30 +114,23 @@ function createLaunchModeCoordinator() {
       }
   }
   return {
-    submit(launchMode, requestId) {
-      let request = { mode: launchMode, requestId, sequence: ++requestSequence };
-      return (
-        (latestRequest = request),
-        (submittedRequestCount += 1),
-        (outstandingRequestCount += 1),
-        enqueueOperation(async () => {
-          try {
-            isLatestRequest(request) && (await applyLaunchModeRequest(request));
-          } finally {
-            (--outstandingRequestCount,
-              outstandingRequestCount === 0 &&
-                latestRequest === request &&
-                (latestRequest = void 0));
-          }
-        })
-      );
+    submit(launchMode) {
+      const request = { mode: launchMode, sequence: ++submittedRequestCount };
+      outstandingRequestCount += 1;
+      return enqueueOperation(async () => {
+        try {
+          if (launchAction(request, false) === 'apply') await applyLaunchModeRequest(request);
+        } finally {
+          outstandingRequestCount -= 1;
+        }
+      });
     },
     sync(fallbackLaunchMode) {
       let requestCountAtStart = submittedRequestCount;
       return enqueueOperation(async () => {
-        if (outstandingRequestCount > 0 || requestCountAtStart !== submittedRequestCount) return;
+        if (!canSync(requestCountAtStart)) return;
         let storedLaunchMode = await getStoredLaunchMode(fallbackLaunchMode);
-        if (!(outstandingRequestCount > 0 || requestCountAtStart !== submittedRequestCount))
+        if (canSync(requestCountAtStart))
           try {
             await setSidePanelLaunchBehavior(storedLaunchMode);
           } catch (syncError) {
@@ -150,44 +150,26 @@ function createLaunchModeCoordinator() {
   };
 }
 
-Object.assign(bgSettingsState, {
-  Ie: setSidePanelLaunchBehavior,
-  $o: isSupportedLaunchMode,
-  es: getStoredLaunchMode,
-  ts: getBrowserLaunchMode,
-  ns: storeLaunchModeIfChanged,
-  rs: restoreLaunchMode,
-  is: createLaunchModeCoordinator,
-});
-
 export async function handleSettingsMessage(message, sender) {
   switch (message.type) {
     case `SET_LAUNCH_MODE`:
-      return (await bgSettingsState.Zp.submit(message.mode, message.requestId), { ok: !0 });
+      return (await bgSettingsState.Zp.submit(message.mode), { ok: !0 });
     case `TEST_NOTIFY`:
       return { ok: !1, error: `通知功能尚未实现，无法发送测试通知` };
   }
 }
 
-export async function handleSettingsMutation(mutation) {
-  switch (mutation.action) {
-  }
+export function initializeLaunchModeDefault() {
+  bgSettingsState.Fe = `sidepanel`;
 }
 
-export function initializeBackgroundSettings(initializationStep) {
-  switch (initializationStep) {
-    case 41: {
-      bgSettingsState.Fe = `sidepanel`;
-      break;
-    }
-    case 305: {
-      bgSettingsState.Zp = createLaunchModeCoordinator();
-      break;
-    }
-  }
+export function initializeLaunchModeCoordinator() {
+  bgSettingsState.Zp = createLaunchModeCoordinator();
 }
 
 export const settingsService = Object.freeze({
+  getDefaultLaunchMode: () => bgSettingsState.Fe,
+  syncLaunchMode: (...args) => bgSettingsState.Zp.sync(...args),
   getLaunchMode: (...args) => getStoredLaunchMode(...args),
   setLaunchMode: (...args) => bgSettingsState.Zp.submit(...args),
   handleMessage: handleSettingsMessage,

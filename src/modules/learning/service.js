@@ -1,15 +1,13 @@
-import { bgAccountsState } from '../accounts/service.js';
-import { bgSitesState } from '../sites/service.js';
-import { bgCheckinState } from '../checkin/service.js';
-import { bgSliderState } from '../slider/service.js';
-import { bgProxiesState } from '../proxies/service.js';
-import { bgPlatformState } from '../../shared/background-platform.js';
-import { bgEntryState } from '../../entries/background.js';
+import { findLatestLearningLogin, summarizeLearningProgress } from './progress.js';
+import { readSavedWorkflowPages } from '../sites/workflow-pages.js';
+import { compareLearningIdentity } from './identity-learning.js';
+import { checkinRules } from '../../../output/rust/checkin-rules.js';
+import { bgPlatformState, isExtensionPage } from '../../shared/background-platform.js';
 import {
-  compareAccountIdentity,
   conflictingIdentitySamples,
   findIdentityOwner,
   readIdentitySource,
+  selectAccountIdentity,
 } from '../../shared/account-identity.js';
 import {
   isLearnedLotteryAction,
@@ -22,13 +20,27 @@ import {
 
 export const bgLearningState = { store: {} };
 
-function Qn(e) {
+let learningAccounts;
+let learningSites;
+let learningTasks;
+let learningSlider;
+let learningProxies;
+
+export function configureLearningServiceDependencies({ accounts, sites, tasks, slider, proxies }) {
+  learningAccounts = accounts;
+  learningSites = sites;
+  learningTasks = tasks;
+  learningSlider = slider;
+  learningProxies = proxies;
+}
+
+function formatSelectorText(e) {
   let t = e.trim(),
     n = t.startsWith(`text=`) ? t.slice(5).trim() : t;
   return Array.from(n).slice(0, bgLearningState.Zn).join(``);
 }
 
-function $n(e) {
+function isDragEvent(e) {
   let t = e;
   return (
     !!t &&
@@ -41,8 +53,9 @@ function $n(e) {
   );
 }
 
-function er(e) {
-  if (e.dragToSelector) return `把「${Qn(e.selector)}」拖到「${Qn(e.dragToSelector)}」`;
+function describeClickAction(e) {
+  if (e.dragToSelector)
+    return `把「${formatSelectorText(e.selector)}」拖到「${formatSelectorText(e.dragToSelector)}」`;
   let t =
       e.gesture === `double`
         ? `双击`
@@ -56,26 +69,38 @@ function er(e) {
     n = e.anchor
       ? `（落点 ${Math.round(e.anchor.rx * 100)}%, ${Math.round(e.anchor.ry * 100)}%）`
       : ``;
-  return `${t}「${Qn(e.selector)}」${n}`;
+  return `${t}「${formatSelectorText(e.selector)}」${n}`;
 }
 
-function tr(e) {
+function describeLearningAction(e) {
   let t = e,
-    n = $n(t) ? t : void 0;
+    n = isDragEvent(t) ? t : void 0;
   if (n)
     return {
       kind: `drag`,
-      text: `把「${Qn(n.selector)}」拖到「${Qn(n.toSelector)}」`,
+      text: `把「${formatSelectorText(n.selector)}」拖到「${formatSelectorText(n.toSelector)}」`,
       path: n.path,
       at: n.at,
     };
   switch (e.type) {
+    case `login-state`:
+      return {
+        kind: `login-state`,
+        text: e.status === 'authenticated' ? '页面已确认登录' : '页面尚未完成登录',
+        path: e.path,
+        at: e.at,
+      };
     case `navigation`:
       return { kind: `navigation`, text: `进入页面 ${e.path}`, path: e.path, at: e.at };
     case `click`:
-      return { kind: e.dragToSelector ? `drag` : `click`, text: er(e), path: e.path, at: e.at };
+      return {
+        kind: e.dragToSelector ? `drag` : `click`,
+        text: describeClickAction(e),
+        path: e.path,
+        at: e.at,
+      };
     case `fill`: {
-      let t = Qn(e.selector);
+      let t = formatSelectorText(e.selector);
       return {
         kind: `fill`,
         text:
@@ -91,7 +116,7 @@ function tr(e) {
     case `drag`:
       return {
         kind: `drag`,
-        text: `把「${Qn(e.selector)}」拖到「${Qn(e.toSelector)}」`,
+        text: `把「${formatSelectorText(e.selector)}」拖到「${formatSelectorText(e.toSelector)}」`,
         path: e.path,
         at: e.at,
       };
@@ -99,7 +124,9 @@ function tr(e) {
       let t = Math.round(e.ratio * 100);
       return {
         kind: `scroll`,
-        text: e.container ? `滚动「${Qn(e.container)}」到 ${t}%` : `滚动页面到 ${t}%`,
+        text: e.container
+          ? `滚动「${formatSelectorText(e.container)}」到 ${t}%`
+          : `滚动页面到 ${t}%`,
         path: e.path,
         at: e.at,
       };
@@ -109,65 +136,65 @@ function tr(e) {
   }
 }
 
-function nr(e) {
+function summarizeRecentActions(e) {
   return e
-    .map(tr)
+    .map(describeLearningAction)
     .filter((e) => e !== null)
     .slice(-20);
 }
 
-function bu(e, t) {
+function cookieMatchesDomain(e, t) {
   let n = e.domain.replace(/^\./, ``).toLowerCase();
   return t === n || t.endsWith(`.${n}`);
 }
 
-function xu(e) {
+function cookieIdentityKey(e) {
   return [e.storeId, e.domain, e.path, e.name, JSON.stringify(e.partitionKey ?? null)].join(`\0`);
 }
 
-function Su(e, t) {
+function cookieUrl(e, t) {
   return `${e.secure ? `https:` : t.protocol}//${e.domain.replace(/^\./, ``)}${(e.path.startsWith(`/`) ? e.path : `/${e.path}`) || `/`}`;
 }
 
-async function Cu(e, t) {
+async function readMatchingCookies(e, t) {
   let n = new Map();
-  for (let r of bgSliderState.getCookieDomainCandidates(e)) {
+  for (let r of learningSlider.getCookieDomainCandidates(e)) {
     let i = await chrome.cookies.getAll({ domain: r, ...(t ? { storeId: t } : {}) });
-    for (let t of i) bu(t, e) && n.set(xu(t), t);
+    for (let t of i) cookieMatchesDomain(t, e) && n.set(cookieIdentityKey(t), t);
   }
   return n;
 }
 
-async function wu(e, t) {
+async function clearSiteCookies(e, t) {
   let n = new URL(t),
     r = n.hostname.toLowerCase();
   if (n.protocol !== `https:` && n.protocol !== `http:`)
     throw Error(`站点地址不是 HTTP(S)，不能清理 Cookie`);
   let i = (await chrome.cookies.getAllCookieStores()).find((t) => t.tabIds.includes(e))?.id,
-    a = await Cu(r, i);
+    a = await readMatchingCookies(r, i);
   for (let e of a.values())
     try {
       await chrome.cookies.remove({
-        url: Su(e, n),
+        url: cookieUrl(e, n),
         name: e.name,
         storeId: e.storeId,
         ...(e.partitionKey ? { partitionKey: e.partitionKey } : {}),
       });
     } catch {}
-  let o = await Cu(r, i),
+  let o = await readMatchingCookies(r, i),
     s = [...a.keys()].filter((e) => o.has(e)).length;
   return { matched: a.size, removed: a.size - s, failed: o.size };
 }
 
-function Eu(e) {
+function normalizeRecordedPath(e) {
   return e.replace(bgLearningState.Tu, ``) || `/`;
 }
 
-function Du(e) {
+function isAccountPath(e) {
   try {
     let t = new URL(e, `https://learning.invalid`),
       n = t.hash.slice(1),
-      r = Eu(n.startsWith(`/`) ? n : t.pathname);
+      r = normalizeRecordedPath(n.startsWith(`/`) ? n : t.pathname);
     return (
       !/(?:^|\/)(?:login|sign-?in|auth|oauth|register|password)(?:\/|$)/i.test(r) &&
       /^\/(?:dashboard|console|profile|personal|account|user|me|check-?in|daily|rewards?|lottery|draw|prize)(?:\/|$)/i.test(
@@ -179,81 +206,65 @@ function Du(e) {
   }
 }
 
-function Ou(e) {
-  try {
-    let t = new URL(e, `https://learning.invalid`),
-      n = t.hash.slice(1),
-      r = Eu(n.startsWith(`/`) ? n : t.pathname);
-    return (
-      r === `/` ||
-      /^\/(?:home|index|main|app|apps|workspace|panel|overview|portal|hub|center|member|vip|admin)(?:\/|$)/i.test(
-        r,
-      )
-    );
-  } catch {
-    return !1;
-  }
-}
-
-function ku(e) {
+function includesCheckin(e) {
   return e !== `login`;
 }
 
-function Au(e) {
+function readHashRoute(e) {
   let t = e.indexOf(`#`);
   if (t < 0) return ``;
   let n = e.slice(t + 1);
   return n.startsWith(`/`) ? n : ``;
 }
 
-function Iu(e) {
+function isCheckinPath(e) {
   return (
     bgLearningState.Fu.test(e.split(/[?#]/)[0] ?? ``) ||
-    bgLearningState.Fu.test(Au(e).split(`?`)[0] ?? ``)
+    bgLearningState.Fu.test(readHashRoute(e).split(`?`)[0] ?? ``)
   );
 }
 
-function Hu(e) {
+function eventPath(e) {
   let t = e.path;
   return typeof t == `string` && t.trim() ? t : void 0;
 }
 
-function Uu(e) {
-  let t = Au(e);
+function isLoginPath(e) {
+  let t = readHashRoute(e);
   return bgLearningState.ju.test(e) || (!!t && bgLearningState.ju.test(t));
 }
 
-function Wu(e) {
-  let t = Au(e);
+function isLogoutPath(e) {
+  let t = readHashRoute(e);
   return bgLearningState.Mu.test(e) || (!!t && bgLearningState.Mu.test(t));
 }
 
-function Gu(e) {
+function isSignedInPath(e) {
   let t = (e) =>
       bgLearningState.Nu.test(e) || (bgLearningState.Fu.test(e) && !bgLearningState.Pu.test(e)),
-    n = Au(e);
+    n = readHashRoute(e);
   return t(e) || (!!n && t(n));
 }
 
-function Ku(e) {
-  if (Wu(Hu(e) ?? ``)) return !0;
+function isLogoutEvent(e) {
+  if (isLogoutPath(eventPath(e) ?? ``)) return !0;
   if (e.type === `navigation` || (e.type !== `click` && e.type !== `fill`)) return !1;
   if (bgLearningState.Lu.test((e.label ?? ``).trim())) return !0;
   if (e.type !== `click`) return !1;
   let t = e.href;
   if (typeof t != `string` || !t.trim()) return !1;
   try {
-    return Wu(new URL(t, `https://learning.invalid`).pathname);
+    return isLogoutPath(new URL(t, `https://learning.invalid`).pathname);
   } catch {
     return !1;
   }
 }
 
-function qu(e) {
+function isExternalNavigation(e) {
   let t = (e.label ?? ``).trim();
   if (t && bgLearningState.zu.test(t)) return !0;
   let n = e.href,
-    r = Hu(e);
+    r = eventPath(e);
   if (typeof n != `string` || !n.trim() || !r) return !1;
   try {
     return new URL(n, `https://learning.invalid`).pathname !== r;
@@ -262,140 +273,77 @@ function qu(e) {
   }
 }
 
-function Ju(e) {
+function isAccountNavigationLabel(e) {
   let t = (e.label ?? ``).trim();
   return !!t && bgLearningState.zu.test(t);
 }
 
-function Yu(e) {
+const checkinEvidenceNames = [`none`, `action`, `confirmed`, `already`];
+
+function checkinEvidence(e) {
   if (e.type === `click`) {
-    let t = Hu(e);
-    return (t && Uu(t)) ||
-      (e.loginAction &&
-        !(
-          e.loginAction === `submit` &&
-          (bgLearningState.Ru.test(e.label ?? ``) || isLearnedLotteryAction(e))
-        )) ||
-      Ku(e) ||
-      Ju(e)
-      ? `none`
-      : e.evidence?.kind === `already`
-        ? `already`
-        : e.evidence?.kind === `success`
-          ? `confirmed`
-          : qu(e)
-            ? `none`
-            : isLearnedLotteryAction(e) ||
-                (e.label &&
-                  !e.href &&
-                  !mentionsLotteryAction(e.label) &&
-                  bgLearningState.Ru.test(e.label))
-              ? `action`
-              : `none`;
+    const path = eventPath(e),
+      lotteryAction = isLearnedLotteryAction(e),
+      submitNonCheckin =
+        e.loginAction === `submit` && (bgLearningState.Ru.test(e.label ?? ``) || lotteryAction),
+      checkinLabel =
+        !!e.label && !e.href && !mentionsLotteryAction(e.label) && bgLearningState.Ru.test(e.label);
+    return checkinEvidenceNames[
+      checkinRules().classify_click_evidence(
+        !!path && isLoginPath(path),
+        !!e.loginAction,
+        submitNonCheckin,
+        isLogoutEvent(e),
+        isAccountNavigationLabel(e),
+        e.evidence?.kind === `already`,
+        e.evidence?.kind === `success`,
+        isExternalNavigation(e),
+        lotteryAction,
+        checkinLabel,
+      )
+    ];
   }
   if (e.type === `fill` || e.type === `drag`) {
-    let t = e.afterText ?? [];
-    if (t.some((e) => bgLearningState.Bu.test(e))) return `already`;
-    if (t.some((e) => bgLearningState.Vu.test(e))) return `confirmed`;
+    const afterText = e.afterText ?? [];
+    return checkinEvidenceNames[
+      checkinRules().classify_after_text_evidence(
+        afterText.some((text) => bgLearningState.Bu.test(text)),
+        afterText.some((text) => bgLearningState.Vu.test(text)),
+      )
+    ];
   }
   return `none`;
 }
 
-function Zu(e) {
+function learningPaths(e) {
   let t = [];
   for (let n of e) {
-    let e = Hu(n);
+    let e = eventPath(n);
     e && e !== t[t.length - 1] && t.push(e);
   }
   return t;
 }
 
-function Qu(e) {
-  return e.filter((e) => e.type !== `navigation`).length;
+function summarizeLearning(events, kind) {
+  return summarizeLearningProgress(events, kind, {
+    eventPath,
+    isLoginPath,
+    isCheckinPath,
+    isLogoutEvent,
+    checkinEvidence,
+  });
 }
 
-function $u(e, t) {
-  let n = `login`,
-    r = `none`,
-    i = !1,
-    a = !1,
-    o = !1,
-    s = !1,
-    c = !1,
-    l = !1,
-    u = !1,
-    d = !1,
-    v = !1;
-  for (let f of e) {
-    if (Ku(f)) {
-      ((i = !0),
-        (n = `login`),
-        (r = `none`),
-        (a = !1),
-        (o = !1),
-        (s = !1),
-        (c = !1),
-        (u = !1),
-        (l = !1),
-        (d = !1),
-        (v = !1));
-      continue;
-    }
-    let e = Hu(f),
-      p = !!e && Uu(e);
-    (p && (u = !0), f.type === `fill` && (f.fieldRole !== void 0 || (p && f.hasValue)) && (a = !0));
-    let m = s || c;
-    if (
-      (f.loginAction === `submit` && (s = !0),
-      f.type === `click` && f.loginAction === `oauth` && (c = !0),
-      f.type === `fill` && f.key === `Enter` && (f.fieldRole === `password` || p) && (s = !0),
-      !ku(t))
-    ) {
-      (c || (a && s)) && ((n = `done`), (i = !1));
-      continue;
-    }
-    if (p) continue;
-    v ||= !!e && !Uu(e) && m;
-    (e && Iu(e) && (d = !0), e && u && (l = !0));
-    let h = !!e && Du(e),
-      g = !!e && Gu(e);
-    ((h || g || m || l) && (o = !0),
-      i && o && (m || a) && (i = !1),
-      n === `login` && o && (n = `profile`),
-      n === `profile` && g && (n = `checkin`));
-    let _ = Yu(f);
-    _ !== `none` &&
-      bgLearningState.Xu[_] > bgLearningState.Xu[r] &&
-      ((r = _), n === `login` && (n = `profile`), n === `profile` && (n = `checkin`), (n = `done`));
-  }
-  let f = e[e.length - 1],
-    p = f ? Hu(f) : void 0;
-  const login = c || (a && s);
-  return {
-    kind: t,
-    stage: n,
-    ...(p ? { path: p } : {}),
-    pages: Zu(e).length,
-    actions: Qu(e),
-    checkin: r,
-    credentials: a,
-    signedIn: o,
-    login,
-    logout: i,
-    loginAsCheckinAvailable: ku(t) && login && v && !i && r === `none` && !d,
-  };
+function canLearnLoginAsCheckin(e, t) {
+  return summarizeLearning(e, t).loginAsCheckinAvailable;
 }
 
-function ed(e, t) {
-  return $u(e, t).loginAsCheckinAvailable;
-}
-
-function cd(e, t) {
-  return ku(e)
+function describeLearningStage(e, t) {
+  return includesCheckin(e)
     ? t === `login`
       ? `请登录`
       : t === `profile`
-        ? `已检测到登录成功，请前往能显示当前账号的页面`
+        ? `已检测到登录成功，请打开当前账号的个人资料页确认身份`
         : t === `checkin`
           ? `请完成一次签到`
           : `已录到签到动作`
@@ -404,7 +352,7 @@ function cd(e, t) {
       : `请登录`;
 }
 
-function ld(e, checkinMethod) {
+function buildLearningGuide(e, checkinMethod) {
   let loginAsCheckinLearning = checkinMethod === `none`,
     t = e.kind === `login` || loginAsCheckinLearning,
     n = t ? 2 : 4,
@@ -422,6 +370,10 @@ function ld(e, checkinMethod) {
     i = bgLearningState.td[r - 1] ?? ``,
     a = e.stage === `done`,
     o = t ? bgLearningState.sd[e.stage] : bgLearningState.ad[e.stage],
+    profileConfirmationTitle =
+      e.stage === `profile` && e.path && isSignedInPath(e.path)
+        ? `请在个人资料页确认当前账号并选择身份信息，再前往签到页`
+        : null,
     s = (t ? bgLearningState.rd : bgLearningState.nd).map((e, t) => ({
       label: e,
       state: t + 1 < r ? `done` : t + 1 === r ? `current` : `todo`,
@@ -431,58 +383,56 @@ function ld(e, checkinMethod) {
     total: n,
     title: loginAsCheckinLearning
       ? `登录即签到：登录并确认账号后，先核对今天是否已签到，再点「结束学习」`
-      : `${i} ${cd(e.kind, e.stage)}${a ? `，可以点「结束学习」了` : ``}`,
+      : `${i} ${profileConfirmationTitle ?? describeLearningStage(e.kind, e.stage)}${a ? `，可以点「结束学习」了` : ``}`,
     hint:
       checkinMethod === `relogin`
-        ? `已登录时先退出，再用本账号登录。登录成功后打开个人资料页确认身份，再点「结束学习」。不用找签到按钮。`
+        ? `已登录时先退出，再用本账号登录。登录成功后打开个人资料页确认身份，并点「测试账号」，再点「结束学习」。不用找签到按钮。`
         : loginAsCheckinLearning
-          ? `手动登录后，打开个人资料页确认当前账号，先核对今天是否已签到，再点「结束学习」。本站已设为「登录即签到」，不用找签到按钮。`
-          : !t && e.loginAsCheckinAvailable
-            ? `${o}；${bgLearningState.od}`
-            : o,
+          ? `手动登录后，打开个人资料页确认身份并核对当前账号，再点「测试账号」。先核对今天是否已签到，再点「结束学习」。本站已设为「登录即签到」，不用找签到按钮。`
+          : o,
     steps: s,
     ...(e.logout && checkinMethod !== `relogin` ? { warning: bgLearningState.id } : {}),
   };
 }
 
-function Id(e) {
+function sanitizeHashPath(e) {
   return bgLearningState.Fd.test(e) ? `` : e;
 }
 
-function Ld(e, t) {
+function resolveSameOriginPath(e, t) {
   if (t.trim())
     try {
       let n = new URL(t, e.loginUrl),
         r = new URL(e.loginUrl).origin;
-      return n.origin === r ? `${n.pathname}${Id(n.hash)}` : void 0;
+      return n.origin === r ? `${n.pathname}${sanitizeHashPath(n.hash)}` : void 0;
     } catch {
       return;
     }
 }
 
-function Rd(e) {
+function readEventAfterText(e) {
   let t = e.afterText;
   return Array.isArray(t)
     ? t
         .filter((e) => typeof e == `string`)
         .map((e) => e.replace(/\s+/g, ` `).trim())
-        .filter(Wf)
+        .filter(isSafeVisibleText)
         .slice(0, 6)
     : [];
 }
 
-function zd(e) {
+function readEvidenceWords(e) {
   if (!e || (e.kind !== `success` && e.kind !== `already`) || !Array.isArray(e.words)) return;
-  let t = e.words.filter((e) => typeof e == `string` && Wf(e)).slice(0, 4);
-  let selector = Hf(e.selector);
+  let t = e.words.filter((e) => typeof e == `string` && isSafeVisibleText(e)).slice(0, 4);
+  let selector = sanitizeSelector(e.selector);
   return t.length ? { kind: e.kind, words: t, ...(selector ? { selector } : {}) } : void 0;
 }
 
-function Bd(e) {
+function readHrefFromSelector(e) {
   return /\[href\s*[*^$|~]?=\s*["']?([^"'\]]+)["']?\]/i.exec(e)?.[1];
 }
 
-function Vd(e) {
+function hasScrolledAfterAction(e) {
   if (!e) return !1;
   let t = e.scrollBeforeY;
   return typeof t == `number`
@@ -490,34 +440,41 @@ function Vd(e) {
     : e.scrollPageTop === !0 && t === void 0;
 }
 
-function Hd(e) {
+function sanitizeContainerSelector(e) {
   if (typeof e != `string`) return;
   let t = e.trim();
-  return t && t.length <= 300 && !t.includes(`text=`) && !tp(t) ? t : void 0;
+  return t && t.length <= 300 && !t.includes(`text=`) && !containsUnreplayableSelector(t)
+    ? t
+    : void 0;
 }
 
-function Ud(e) {
+function readScrollRestoreTarget(e) {
   let t = e.scrollBeforeY,
-    n = Hd(e.scrollContainer),
+    n = sanitizeContainerSelector(e.scrollContainer),
     r = n ? { scrollContainer: n } : {};
-  return typeof t == `number` && Number.isFinite(t) && t > 0
+  return Number.isFinite(t) && t > 0
     ? { scrollBeforeY: Math.min(Math.round(t), bgLearningState._d), ...r }
     : e.scrollPageTop === !0
       ? { scrollPageTop: !0, ...r }
       : {};
 }
 
-function Wd(e) {
-  return ef(e)
-    ? {
-        [bgLearningState.vd]: !0,
-        ...(e.scrollContainer ? { scrollContainer: e.scrollContainer } : {}),
-      }
-    : {};
+function normalizeLearnedAction(action) {
+  let label = sanitizeContainerSelector(action.label);
+  return {
+    path: normalizeActionPath(action.path),
+    ...(label ? { label } : {}),
+    ...(hasScrollTarget(action)
+      ? {
+          [bgLearningState.vd]: !0,
+          ...(action.scrollContainer ? { scrollContainer: action.scrollContainer } : {}),
+        }
+      : {}),
+  };
 }
 
-function Gd(e) {
-  let t = e.href ?? Bd(e.selector ?? ``);
+function readActionTargetUrl(e) {
+  let t = e.href ?? readHrefFromSelector(e.selector ?? ``);
   if (t)
     try {
       let e = new URL(t, `https://placeholder.invalid`);
@@ -528,7 +485,7 @@ function Gd(e) {
     : bgLearningState.Pd.test((e.label ?? ``).trim());
 }
 
-function Kd(e) {
+function isLoginRelevantAction(e) {
   return e.fieldRole === `username` || e.fieldRole === `password`
     ? !0
     : e.kind === `click`
@@ -542,30 +499,30 @@ function Kd(e) {
       : !1;
 }
 
-function qd(e) {
+function actionIdentityKey(e) {
   return `${e.type}|${e.selector}|${e.path}|${e.at}`;
 }
 
-function Jd(e) {
+function mergeLearningEvents(e) {
   let t = [],
     n = new Map();
   for (let r of e) {
-    if (r.type === `navigation`) continue;
+    if (r.type === `navigation` || r.type === 'login-state') continue;
     if (r.type === `scroll`) {
       let e = r.ratio;
       if (!Number.isFinite(e) || e <= 0 || e > 1) continue;
       let n = t.at(-1);
       if (
         n?.kind === `scroll` &&
-        J(n.path) === J(r.path) &&
+        normalizeActionPath(n.path) === normalizeActionPath(r.path) &&
         (n.scrollContainer ?? ``) === (r.container ?? ``) &&
-        Math.abs((n.ratio ?? 0) - Math.min(1, Math.max(0, e))) <= 0.02
+        Math.abs((n.ratio ?? 0) - e) <= 0.02
       )
         continue;
       t.push({
         kind: `scroll`,
         path: r.path,
-        ratio: Math.min(1, Math.max(0, e)),
+        ratio: e,
         ...(r.container ? { scrollContainer: r.container } : {}),
         at: r.at,
       });
@@ -583,13 +540,15 @@ function Jd(e) {
         i.path === r.path &&
         i.at === r.at
       ) {
-        let e = Rd(r),
-          t = zd(r.evidence);
-        (e.length && (i.afterText = e), t && (i.evidence = t), Vd(r) && Object.assign(i, Ud(r)));
+        let e = readEventAfterText(r),
+          t = readEvidenceWords(r.evidence);
+        (e.length && (i.afterText = e),
+          t && (i.evidence = t),
+          hasScrolledAfterAction(r) && Object.assign(i, readScrollRestoreTarget(r)));
         continue;
       }
-      let a = Rd(r),
-        o = zd(r.evidence);
+      let a = readEventAfterText(r),
+        o = readEvidenceWords(r.evidence);
       t.push({
         kind: `drag`,
         selector: e,
@@ -600,26 +559,26 @@ function Jd(e) {
         ...(r.toAnchor ? { toAnchor: r.toAnchor } : {}),
         ...(a.length ? { afterText: a } : {}),
         ...(o ? { evidence: o } : {}),
-        ...(Vd(r) ? Ud(r) : {}),
+        ...(hasScrolledAfterAction(r) ? readScrollRestoreTarget(r) : {}),
         at: r.at,
       });
       continue;
     }
     let e = r.selector?.trim();
     if (!e) continue;
-    let i = r.type === `click` ? zd(r.evidence) : void 0,
-      a = n.get(qd(r));
+    let i = r.type === `click` ? readEvidenceWords(r.evidence) : void 0,
+      a = n.get(actionIdentityKey(r));
     if (a !== void 0) {
       let e = t[a],
-        n = Rd(r);
+        n = readEventAfterText(r);
       (n.length && (e.afterText = n),
         i && (e.evidence = i),
         isLearnedLotteryAction(r) && (e.checkinAction = `lottery`),
         r.type === `fill` && (e.hasValue = r.hasValue),
-        Vd(r) && Object.assign(e, Ud(r)));
+        hasScrolledAfterAction(r) && Object.assign(e, readScrollRestoreTarget(r)));
       continue;
     }
-    let o = Rd(r),
+    let o = readEventAfterText(r),
       s = {
         kind: r.type,
         selector: e,
@@ -642,10 +601,10 @@ function Jd(e) {
         ...(r.type === `fill` && typeof r.checked == `boolean` ? { checked: r.checked } : {}),
         ...(o.length ? { afterText: o } : {}),
         ...(i ? { evidence: i } : {}),
-        ...(Vd(r) ? Ud(r) : {}),
+        ...(hasScrolledAfterAction(r) ? readScrollRestoreTarget(r) : {}),
         at: r.at,
       };
-    if (s.kind !== `scroll` && (Gd(s) || Kd(s))) continue;
+    if (s.kind !== `scroll` && (readActionTargetUrl(s) || isLoginRelevantAction(s))) continue;
     let c = t.at(-1);
     c &&
     c.selector === s.selector &&
@@ -661,28 +620,28 @@ function Jd(e) {
         s.scrollBeforeY !== void 0 && (c.scrollBeforeY = s.scrollBeforeY),
         s.scrollPageTop && (c.scrollPageTop = !0),
         s.scrollContainer && (c.scrollContainer = s.scrollContainer),
-        n.set(qd(r), t.length - 1))
-      : (n.set(qd(r), t.length), t.push(s));
+        n.set(actionIdentityKey(r), t.length - 1))
+      : (n.set(actionIdentityKey(r), t.length), t.push(s));
   }
   return t.filter((e) => e.kind !== `fill` || e.hasValue !== !1);
 }
 
-function Yd(e) {
+function stripHash(e) {
   let t = e.indexOf(`#`);
   return (t >= 0 ? e.slice(0, t) : e) || `/`;
 }
 
-function J(e) {
+function normalizeActionPath(e) {
   try {
     let t = new URL(e, `https://placeholder.invalid`);
-    return `${t.pathname || `/`}${Id(t.hash)}`;
+    return `${t.pathname || `/`}${sanitizeHashPath(t.hash)}`;
   } catch {
     return e.trim() || `/`;
   }
 }
 
-function Zd(e) {
-  if (!Du(e.loginUrl))
+function getSiteLoginPath(e) {
+  if (!isAccountPath(e.loginUrl))
     try {
       let t = new URL(e.loginUrl);
       return t.hash
@@ -695,66 +654,88 @@ function Zd(e) {
     }
 }
 
-function Qd(e, t) {
-  let n = Zd(e);
-  if (n && (n.includes(`#`) ? t === n : Yd(t) === n)) return !0;
+function isSameLearningPage(e, t) {
+  let n = getSiteLoginPath(e);
+  if (n && (n.includes(`#`) ? t === n : stripHash(t) === n)) return !0;
   let r = t.includes(`#`) ? t.slice(t.indexOf(`#`) + 1) : ``;
-  return bgLearningState.Xd.test(Yd(t)) || (r.startsWith(`/`) && bgLearningState.Xd.test(r));
+  return bgLearningState.Xd.test(stripHash(t)) || (r.startsWith(`/`) && bgLearningState.Xd.test(r));
 }
 
-function $d(e, t) {
-  return Ld(e, t.path) ?? Ld(e, t.href ?? ``);
+function resolveActionPath(e, t) {
+  return resolveSameOriginPath(e, t.path) ?? resolveSameOriginPath(e, t.href ?? ``);
 }
 
-function ef(e) {
+function hasScrollTarget(e) {
   return typeof e.scrollBeforeY == `number`
     ? Number.isFinite(e.scrollBeforeY) && e.scrollBeforeY > 0
     : e.scrollPageTop === !0;
 }
 
-function tf(e, t) {
-  if (t.kind !== `click`) return !1;
-  if (bgLearningState.Dd.test(t.label ?? ``)) return !0;
-  let n = t.href ? Ld(e, t.href) : void 0;
-  return !!n && J(n) !== J(t.path);
+function isCheckinNavigationClick(site, action) {
+  if (action.kind !== 'click') return false;
+  if (bgLearningState.Dd.test(action.label)) return true;
+  if (
+    /记录|記錄|历史|歷史|规则|規則|明细|明細|\b(?:history|records?|rules?|details?)\b/i.test(
+      action.label,
+    )
+  )
+    return true;
+  const target = action.href && resolveSameOriginPath(site, action.href);
+  return !!target && normalizeActionPath(target) !== normalizeActionPath(action.path);
 }
 
-function nf(e, t, n) {
-  let r = [],
-    i = (t) => {
-      t && !Qd(e, t) && r.at(-1) !== t && r.push(t);
-    },
-    a = n.filter((t) => {
-      let n = $d(e, t);
-      return !!n && !Qd(e, n);
-    }),
-    o = [...a].reverse().find((e) => !!e.evidence),
-    s = [...a]
-      .reverse()
-      .find(
-        (e) =>
-          isLearnedLotteryAction(e) ||
-          bgLearningState.Sd.test(e.label ?? ``) ||
-          bgLearningState.Cd.test(e.path),
-      ),
-    c = a.at(-1),
-    l = o ?? s ?? c;
-  if (l && !o) {
-    let t = l.href ? Ld(e, l.href) : void 0;
-    if ((t && J(t) !== J(l.path)) || (!s && tf(e, l))) return [];
-  }
-  let u = l ? $d(e, l) : void 0;
-  if (!l || !u) return [];
-  let d = [];
-  for (let n of t)
-    n.type !== `navigation` || n.at > l.at || d.push({ at: n.at, page: Ld(e, n.path) });
-  for (let t of a) t.at > l.at || d.push({ at: t.at, page: $d(e, t) });
-  d.sort((e, t) => e.at - t.at);
-  for (let e of d) i(e.page);
-  return (r.at(-1) !== u && r.push(u), df(r));
+function interruptsLearningLogin(event) {
+  return isLogoutEvent(event) || (event.type === 'login-state' && event.status !== 'authenticated');
 }
 
-function rf(e, t) {
+function currentCheckinEvents(events) {
+  const ordered = events.toSorted((first, second) => first.at - second.at);
+  const login = latestLearningLogin(ordered);
+  const boundary = ordered.findLastIndex(
+    (event) => event === login || interruptsLearningLogin(event),
+  );
+  const current = ordered.slice(boundary + 1);
+  if (!ordered.some((event) => event.type === 'login-state')) return current;
+  const confirmation = current.findIndex((event) => event.type === 'login-state');
+  return confirmation < 0 ? [] : current.slice(confirmation);
+}
+
+function recordedCheckinAction(site, actions) {
+  const controls = actions.filter(
+    (action) =>
+      (action.kind === 'click' || action.kind === 'drag') &&
+      !isCheckinNavigationClick(site, action),
+  );
+  const lottery = controls.findLast(isLearnedLotteryAction);
+  if (lottery) return lottery;
+  const confirmed = controls.findLast((action) => action.evidence);
+  if (confirmed) return confirmed;
+  const punched = controls.findLast((action) =>
+    /签到|簽到|打卡|check[\s-]?in|attendance/i.test(action.label),
+  );
+  const submission = controls.findLast(
+    (action) => (!punched || action.path === punched.path) && bgLearningState.Ru.test(action.label),
+  );
+  return submission ?? punched;
+}
+
+function collectVisitedPaths(site, events, actions, destination) {
+  const visits = events
+    .filter(
+      (event) =>
+        (event.type === 'navigation' || event.type === 'login-state') && event.at <= destination.at,
+    )
+    .map((event) => ({ at: event.at, path: resolveSameOriginPath(site, event.path) }));
+  for (const action of actions)
+    visits.push({ at: action.at, path: resolveActionPath(site, action) });
+  visits.sort((first, second) => first.at - second.at);
+  const paths = [];
+  for (const { path } of visits)
+    if (path && !isSameLearningPage(site, path) && paths.at(-1) !== path) paths.push(path);
+  return trimWorkflowSteps(paths);
+}
+
+function isUrlPathMatching(e, t) {
   try {
     let n = new URL(e, `https://placeholder.invalid`),
       r = n.hash.startsWith(`#`) ? n.hash.slice(1) : n.hash;
@@ -764,72 +745,94 @@ function rf(e, t) {
   }
 }
 
-function of(e) {
+function isAccountSettingsPath(e) {
   return bgLearningState.Ed.test(e) && !bgLearningState.af.test(e);
 }
 
-function sf(e) {
-  return rf(e, (e) => bgLearningState.Td.test(e) && !of(e));
+function isProfilePath(e) {
+  return isUrlPathMatching(e, (e) => bgLearningState.Td.test(e) && !isAccountSettingsPath(e));
 }
 
-function cf(e) {
-  return rf(e, of);
+function isAccountSettingsUrl(e) {
+  return isUrlPathMatching(e, isAccountSettingsPath);
 }
 
-function lf(e, t, n) {
+function chooseReturnNavigationPath(e, t, n) {
   let r = n.at(-1);
   if (!r) return;
   let i = t
     .filter((e) => e.kind === `click` && bgLearningState.wd.test(e.label ?? ``) && !!e.href)
-    .map((t) => ({ action: t, path: Ld(e, t.href ?? ``) }))
+    .map((t) => ({ action: t, path: resolveSameOriginPath(e, t.href ?? ``) }))
     .find(
-      ({ action: t, path: n }) => !!n && n !== r && n !== $d(e, t) && !Qd(e, n) && !cf(n),
+      ({ action: t, path: n }) =>
+        !!n &&
+        n !== r &&
+        n !== resolveActionPath(e, t) &&
+        !isSameLearningPage(e, n) &&
+        !isAccountSettingsUrl(n),
     )?.path;
   if (i) return i;
-  let a = n.slice(0, -1).filter((t) => sf(t) && !Qd(e, t));
+  let a = n.slice(0, -1).filter((t) => isProfilePath(t) && !isSameLearningPage(e, t));
   return (
-    (a.find((e) => rf(e, (e) => bgLearningState.af.test(e))) ?? a[0]) || (Qd(e, r) ? void 0 : r)
+    (a.find((e) => isUrlPathMatching(e, (e) => bgLearningState.af.test(e))) ?? a[0]) ||
+    (isSameLearningPage(e, r) ? void 0 : r)
   );
 }
 
-function uf(e, t) {
+function insertReturnNavigation(e, t) {
   if (!t || e.length === 0 || e.includes(t)) return e;
   let n = e.at(-1),
     r = [...e.slice(0, -1), t, n];
   return r.length <= bgLearningState.yd ? r : [...r.slice(-12, -2), t, n];
 }
 
-function df(e) {
+function trimWorkflowSteps(e) {
   return e.length <= bgLearningState.yd ? e : [...e.slice(0, 11), e[e.length - 1]];
 }
 
-function ff(e) {
+function groupActionsByPath(e) {
   let t = [];
   for (let n of e) {
     let e = t.at(-1);
-    e && J(e[0].path) === J(n.path) ? e.push(n) : t.push([n]);
+    e && normalizeActionPath(e[0].path) === normalizeActionPath(n.path) ? e.push(n) : t.push([n]);
   }
   return t;
 }
 
-function pf(e, t, n = bgLearningState.xd) {
-  let r = J(t.at(-1) ?? e.at(-1)?.path ?? ``),
-    i = (e) => (e.length ? ff(e).filter((e) => J(e[0].path) !== r).length : 0),
+function buildWorkflowSteps(e, t, n = bgLearningState.xd) {
+  let r = normalizeActionPath(t.at(-1) ?? e.at(-1)?.path ?? ``),
+    i = (e) =>
+      e.length
+        ? groupActionsByPath(e).filter((e) => normalizeActionPath(e[0].path) !== r).length
+        : 0,
     a = e;
   for (; a.length > 0 && a.length + i(a) > bgLearningState.bd - n;) a = a.slice(1);
-  let o = ff(a),
+  let o = groupActionsByPath(a),
     s = bgLearningState.bd - n - a.length - i(a),
     c = new Set();
   for (let e = a.length - 1; e >= 0 && c.size < s; --e) a[e].afterText?.length && c.add(e);
   let l = [],
     u = 0;
-  for (let e of o) {
+  const routePages = t;
+  const finalGroupIndex = o.findLastIndex((group) => normalizeActionPath(group[0].path) === r);
+  let groupRouteIndex = -1;
+  for (const [groupIndex, group] of o.entries()) {
+    const sourcePath = normalizeActionPath(group[0].path);
+    groupRouteIndex =
+      groupIndex === finalGroupIndex
+        ? routePages.length - 1
+        : routePages.findIndex(
+            (path, index) => index > groupRouteIndex && normalizeActionPath(path) === sourcePath,
+          );
+    const pagePosition = groupRouteIndex >= 0 ? { routeIndex: groupRouteIndex } : {};
     let t = [];
-    for (let n of e) {
-      let e = Wd(n);
+    for (let n of group) {
+      let e = { ...normalizeLearnedAction(n), ...pagePosition };
       if (n.kind === `scroll`)
         (t.push({
           type: `scroll`,
+          path: sourcePath,
+          ...pagePosition,
           ratio: n.ratio ?? 0,
           ...(n.scrollContainer ? { container: n.scrollContainer } : {}),
         }),
@@ -837,7 +840,7 @@ function pf(e, t, n = bgLearningState.xd) {
       else if (n.selector) {
         if (n.kind === `drag`) {
           if (!n.toSelector) continue;
-          let e = Wd(n);
+          let e = { ...normalizeLearnedAction(n), ...pagePosition };
           (t.push({
             type: `drag`,
             selector: n.selector,
@@ -852,6 +855,7 @@ function pf(e, t, n = bgLearningState.xd) {
             ? (t.push({
                 type: `drag`,
                 selector: n.selector,
+                ...e,
                 ...(n.anchor ? { anchor: n.anchor } : {}),
                 toSelector: n.dragToSelector,
                 ...(n.dragToAnchor ? { toAnchor: n.dragToAnchor } : {}),
@@ -884,18 +888,30 @@ function pf(e, t, n = bgLearningState.xd) {
               ),
               c.has(u) &&
                 n.afterText &&
-                t.push({ type: `assert`, text: n.afterText, optional: !0, timeoutMs: 5e3 }),
+                t.push({
+                  type: `assert`,
+                  path: sourcePath,
+                  ...pagePosition,
+                  text: n.afterText,
+                  optional: !0,
+                  timeoutMs: 5e3,
+                }),
               (u += 1));
       }
     }
-    e[0] && J(e[0].path) !== r
-      ? l.push({ type: `if`, condition: { type: `path`, pattern: J(e[0].path) }, then: t })
+    sourcePath !== r
+      ? l.push({
+          type: `if`,
+          ...pagePosition,
+          condition: { type: `path`, pattern: sourcePath },
+          then: t,
+        })
       : l.push(...t);
   }
   return l;
 }
 
-function hf(e) {
+function createPersonalTextMatcher(e) {
   let t = new Set();
   for (let n of e ?? []) {
     let e = n?.trim().toLowerCase();
@@ -919,7 +935,7 @@ function hf(e) {
   };
 }
 
-function gf(e, t) {
+function normalizeRecordedAction(e, t) {
   if (e.kind === `scroll` || e.evidence || bgLearningState.Sd.test(e.label ?? ``)) return e;
   let n = { ...e };
   if (n.afterText) {
@@ -935,116 +951,139 @@ function gf(e, t) {
   return n;
 }
 
-function _f(e, t, n = {}) {
-  let r = t.reduce((e, t, n) => (Ku(t) ? n : e), -1),
-    i = r >= 0 ? t.slice(r + 1) : [...t],
-    a = hf(n.personalTexts),
-    o = Jd(i)
-      .filter((t) => {
-        let n = $d(e, t);
-        return !!n && !Qd(e, n);
-      })
-      .map((e) => gf(e, a));
-  if (o.length === 0) return null;
-  const lastLottery = o.findLastIndex(isLearnedLotteryAction);
-  const lotteryOutcome = lastLottery >= 0 ? o[lastLottery].evidence : undefined;
-  const lotteryScopes = lotteryOutcome?.selector ? [lotteryOutcome.selector] : [];
-
-  if (lastLottery >= 0 && lotteryScopes.length) o = o.slice(0, lastLottery + 1);
-  let s = nf(e, i, o),
-    learnedPath = n.identityPath ? Ld(e, n.identityPath) : null,
-    c = learnedPath && !Qd(e, learnedPath) ? learnedPath : lf(e, o, s),
-    l = uf(s, c),
-    u = o.some(isLearnedLotteryAction),
-    d = pf(o, l, bgLearningState.xd + (u ? 3 : 0)),
-    f = u ? lotteryOutcome : [...o].reverse().find((e) => e.evidence)?.evidence,
-    p = u
-      ? [
-          ...new Set([
-            ...bgCheckinState.Ts,
-            ...(lotteryScopes.length ? lotteryCompletedWords : []),
-            ...(f?.kind === `success` ? f.words : []),
-          ]),
-        ]
-      : f?.kind === `success`
-        ? f.words
-        : [...bgCheckinState.Cs],
-    m = u
-      ? [
-          ...new Set([
-            ...bgCheckinState.Es,
-            ...lotteryAlreadyWords,
-            ...(f?.kind === `already` ? f.words : []),
-          ]),
-        ]
-      : f?.kind === `already`
-        ? f.words
-        : [],
-    resultSelector = u ? lotteryResultAssertionSelector(lotteryScopes, p) : ``;
-  return (
-    u &&
-      (d.push({
-        type: `assert`,
-        ...(resultSelector ? { selector: resultSelector, text: m } : { text: [...p, ...m] }),
-        timeoutMs: 15e3,
-      }),
-      d.unshift({
-        type: `if`,
-        condition: { type: `text`, words: m },
-        then: [{ type: `assert`, text: m, result: `already` }],
-      })),
-    d.push(
-      u || m.length
-        ? {
-            type: `if`,
-            condition: resultSelector
-              ? { type: `selector`, selector: resultSelector }
-              : { type: `text`, words: p },
-            then: [
-              {
-                type: `assert`,
-                ...(resultSelector ? { selector: resultSelector } : { text: p }),
-                result: `success`,
-                timeoutMs: 5e3,
-              },
-            ],
-            else: [{ type: `assert`, text: m, result: u ? `success` : `already`, timeoutMs: 5e3 }],
-          }
-        : {
-            type: `assert`,
-            text: p,
-            result: `success`,
-            timeoutMs: 5e3,
-          },
-    ),
-    {
-      workflow: l.length ? { steps: d, route: l, ...(c ? { identityPath: c } : {}) } : { steps: d },
-      eventCount: t.length,
-    }
-  );
+function readCheckinRecording(site, events, profilePage) {
+  const current = currentCheckinEvents(events);
+  const actions = mergeLearningEvents(current).filter((action) => {
+    const path = resolveActionPath(site, action);
+    return path && (profilePage || !isSameLearningPage(site, path));
+  });
+  return { current, actions, checkinAction: recordedCheckinAction(site, actions) };
 }
 
-function vf(e, t, n = `both`, r = {}) {
+function buildLearnedWorkflow(site, events, options = {}) {
+  const profilePage = options.identityPath && resolveSameOriginPath(site, options.identityPath);
+  const { current, actions, checkinAction } = readCheckinRecording(site, events, profilePage);
+  const matchesPersonalText = createPersonalTextMatcher(options.personalTexts);
+  if (profilePage && !checkinAction) return null;
+  const destination = checkinAction ?? actions.at(-1);
+  if (!destination || isCheckinNavigationClick(site, destination)) return null;
+  const checkinPath = resolveActionPath(site, destination);
+  let replay = actions
+    .slice(0, actions.indexOf(destination) + 1)
+    .map((action) => normalizeRecordedAction(action, matchesPersonalText));
+  let route;
+  let identityPath;
+  if (profilePage) {
+    identityPath = profilePage;
+    route = identityPath === checkinPath ? [checkinPath] : [identityPath, checkinPath];
+    const entry = current.findLast(
+      (event) =>
+        event.type === 'navigation' &&
+        event.at <= destination.at &&
+        resolveSameOriginPath(site, event.path) === checkinPath,
+    );
+    replay = replay.filter(
+      (action) =>
+        (!entry || action.at >= entry.at) &&
+        resolveActionPath(site, action) === checkinPath &&
+        !isCheckinNavigationClick(site, action),
+    );
+  } else {
+    const paths = collectVisitedPaths(site, current, replay, destination);
+    identityPath = chooseReturnNavigationPath(site, replay, paths);
+    route = insertReturnNavigation(paths, identityPath);
+  }
+  const lottery = isLearnedLotteryAction(destination);
+  const lotteryOutcome = lottery ? destination.evidence : undefined;
+  const lotteryScopes = lotteryOutcome?.selector ? [lotteryOutcome.selector] : [];
+  const steps = buildWorkflowSteps(replay, route, bgLearningState.xd + (lottery ? 3 : 0)),
+    proof = destination.evidence,
+    successWords = lottery
+      ? [
+          ...new Set([
+            ...learningTasks.getResultWords().lotterySuccess,
+            ...(lotteryScopes.length ? lotteryCompletedWords : []),
+            ...(proof?.kind === `success` ? proof.words : []),
+          ]),
+        ]
+      : proof?.kind === `success`
+        ? proof.words
+        : [...learningTasks.getResultWords().success],
+    alreadyWords = lottery
+      ? [
+          ...new Set([
+            ...learningTasks.getResultWords().lotteryAlready,
+            ...lotteryAlreadyWords,
+            ...(proof?.kind === `already` ? proof.words : []),
+          ]),
+        ]
+      : proof?.kind === `already`
+        ? proof.words
+        : [],
+    resultSelector = lottery ? lotteryResultAssertionSelector(lotteryScopes, successWords) : ``;
+  if (lottery) {
+    steps.push({
+      type: `assert`,
+      ...(resultSelector
+        ? { selector: resultSelector, text: alreadyWords }
+        : { text: [...successWords, ...alreadyWords] }),
+      timeoutMs: 15e3,
+    });
+    steps.unshift({
+      type: `if`,
+      condition: { type: `text`, words: alreadyWords },
+      then: [{ type: `assert`, text: alreadyWords, result: `already` }],
+    });
+  }
+  const success = {
+    type: `assert`,
+    ...(resultSelector ? { selector: resultSelector } : { text: successWords }),
+    result: `success`,
+    timeoutMs: 5e3,
+  };
+  steps.push(
+    lottery || alreadyWords.length
+      ? {
+          type: `if`,
+          condition: resultSelector
+            ? { type: `selector`, selector: resultSelector }
+            : { type: `text`, words: successWords },
+          then: [success],
+          else: [
+            {
+              type: `assert`,
+              text: alreadyWords,
+              result: lottery ? `success` : `already`,
+              timeoutMs: 5e3,
+            },
+          ],
+        }
+      : success,
+  );
+  return { workflow: { steps, route, checkinPath, identityPath }, eventCount: events.length };
+}
+
+function buildLearningArtifacts(e, t, n = `both`, r = {}) {
   let i = t.length,
-    a = wf(e, t),
+    a = buildLearnedLogin(e, t),
     o = n !== `login` && r.loginAsCheckin === !0,
-    s = o && ed(t, n === `checkin` ? `checkin` : `both`),
-    c = n !== `login` && ed(t, n === `checkin` ? `checkin` : `both`),
+    s = o && canLearnLoginAsCheckin(t, n === `checkin` ? `checkin` : `both`),
+    c = n !== `login` && canLearnLoginAsCheckin(t, n === `checkin` ? `checkin` : `both`),
     l = null;
   if (n !== `login`) {
     if (s) l = { kind: `login-as-checkin` };
     else {
       let n =
-        _f(e, t, { personalTexts: r.personalTexts, identityPath: r.identityPath })?.workflow ??
-        null;
+        buildLearnedWorkflow(e, t, { personalTexts: r.personalTexts, identityPath: r.identityPath })
+          ?.workflow ?? null;
       n?.identityPath && (l = { kind: `workflow`, workflow: n });
     }
   }
   let u = [],
     lotteryPageOnly =
-      t.some((event) => isLotteryPagePath(Hu(event))) &&
+      t.some((event) => isLotteryPagePath(eventPath(event))) &&
       !t.some(isLearnedLotteryAction) &&
-      $u(t, n).checkin === `none`,
+      summarizeLearning(t, n).checkin === `none`,
     lotteryNotice = `只打开了抽奖页面，还没有录到实际抽奖。请在原页面点击礼盒或抽奖按钮，等开奖结果出现后，再点「结束学习」。本次学习还在继续，不需要重新开始`;
   return (
     n === `login`
@@ -1054,7 +1093,7 @@ function vf(e, t, n = `both`, r = {}) {
             lotteryPageOnly
               ? lotteryNotice
               : c
-                ? `这次演示还没有录到任何登录或签到动作。若本站是「登录即签到」（先核对今天是否已签到，本轮登录后以签到成功提示或总额度增加为成功依据，页面上没有签到按钮），在账号行点「登录即签到」即可保存完整流程；否则请继续在原页面演示：完成一遍登录并点到签到按钮，再点「结束学习」；本次学习还在继续，不需要重新开始`
+                ? `这次演示还没有录到任何登录或签到动作。若本站是「登录即签到」，请先结束或放弃本次学习，在账号行把签到类型选为「登录即签到」，再重新学习；否则请继续在原页面演示：完成一遍登录并点到签到按钮，再点「结束学习」；本次学习还在继续，不需要重新开始`
                 : `这次演示还没有录到任何登录或签到动作。请先在打开的站点页面里完成一遍登录、并点到签到按钮，再点「结束学习」；本次学习还在继续，不需要重新开始`,
           )
         : a
@@ -1063,7 +1102,7 @@ function vf(e, t, n = `both`, r = {}) {
               lotteryPageOnly
                 ? lotteryNotice
                 : c
-                  ? `没有录到签到动作：若本站是「登录即签到」（先核对今天是否已签到，本轮登录后以签到成功提示或总额度增加为成功依据，页面上没有签到按钮），在账号行点「登录即签到」即可保存完整流程；否则请在签到按钮可点时重新演示一次`
+                  ? `没有录到签到动作：若本站是「登录即签到」，请先结束或放弃本次学习，在账号行把签到类型选为「登录即签到」，再重新学习；否则请在签到按钮可点时重新演示一次`
                   : `没有录到登录之后的签到动作，这次只保存登录配置；请在按钮可点时重新演示一次签到`,
             )
           : u.push(`没有录到完整的登录动作（账号/密码字段或第三方登录入口），这次只保存签到流程`),
@@ -1076,61 +1115,32 @@ function vf(e, t, n = `both`, r = {}) {
   );
 }
 
-function yf(e, t, n) {
-  if (n !== !1) return !1;
-  let r = $u(e, t);
-  if (!r.loginAsCheckinAvailable) return !1;
-  let i = [...e]
-    .reverse()
-    .map(Hu)
-    .find((e) => !!e);
-  if (!i) return !1;
-  let a;
-  for (let t = e.length - 1; t >= 0; --t) {
-    let n = e[t];
-    if (n.type !== `fill`) continue;
-    let r = Hu(n);
-    if (r && (n.fieldRole !== void 0 || (n.hasValue && Uu(r)))) {
-      a = r;
-      break;
-    }
-  }
-  let o = r.login && Ou(i) && i !== a;
-  return Gu(i) || Du(i) || o;
-}
-
-function bf(e) {
-  return (
-    e.intent !== `login` &&
-    !e.loginAsCheckinRequested &&
-    !e.alreadyPrompted &&
-    e.loginAsCheckinPossible &&
-    !!e.artifacts.login &&
-    !e.artifacts.checkin
+function learningCompletionPrompt(intent, requested, artifacts, loginPossible, prompted, evidence) {
+  const prompt = checkinRules().learning_completion_prompt(
+    intent !== 'login',
+    prompted,
+    requested,
+    !!artifacts.login,
+    loginPossible,
+    !!artifacts.checkin,
+    artifacts.checkin?.kind === 'workflow',
+    evidence !== 'none',
   );
+  return [null, bgLearningState.xf, bgLearningState.Cf][prompt];
 }
 
-function Sf(e) {
-  return (
-    e.intent !== `login` &&
-    !e.alreadyPrompted &&
-    e.artifacts.checkin?.kind === `workflow` &&
-    e.checkinEvidence === `none`
-  );
-}
-
-function wf(e, t) {
+function buildLearnedLogin(e, t) {
   let n = (e) => {
       let t = e.trim();
-      if (!(t.length === 0 || t.length > 300) && !tp(t)) return t;
+      if (!(t.length === 0 || t.length > 300) && !containsUnreplayableSelector(t)) return t;
     },
-    r = (t) => !!Ld(e, t.path),
+    r = (t) => !!resolveSameOriginPath(e, t.path),
     i = (e) => [...t].reverse().find((t) => t.type === `fill` && t.fieldRole === e && r(t)),
     a = i(`username`),
     o = i(`password`),
     s = {},
     c = (t) => {
-      let n = Ld(e, t);
+      let n = resolveSameOriginPath(e, t);
       if (!n) return;
       let r = new URL(n, e.loginUrl).href;
       r === new URL(e.loginUrl).href ? delete s.loginUrl : (s.loginUrl = r);
@@ -1146,12 +1156,17 @@ function wf(e, t) {
       }
       for (let t of [...s.values()].sort((e, t) => e.at - t.at)) {
         if (t.at >= i) break;
-        if (J(t.path) !== J(a) || !r(t) || t.type !== `click` || t.loginAction !== `entry`) {
+        if (
+          normalizeActionPath(t.path) !== normalizeActionPath(a) ||
+          !r(t) ||
+          t.type !== `click` ||
+          t.loginAction !== `entry`
+        ) {
           o.length = 0;
           continue;
         }
         let s = n(t.selector);
-        s && (!t.href || Ld(e, t.href)) && o.push(s);
+        s && (!t.href || resolveSameOriginPath(e, t.href)) && o.push(s);
       }
       return o;
     },
@@ -1162,10 +1177,10 @@ function wf(e, t) {
           t.loginAction === `entry` &&
           t.at < n &&
           r(t) &&
-          (!t.href || !!Ld(e, t.href)),
+          (!t.href || !!resolveSameOriginPath(e, t.href)),
       );
       if (i !== void 0) {
-        let e = [...a].reverse().find((e) => J(e.path) === i);
+        let e = [...a].reverse().find((e) => normalizeActionPath(e.path) === i);
         if (e) return e;
       }
       return a[0];
@@ -1183,12 +1198,12 @@ function wf(e, t) {
               t.loginAction === `submit` &&
               t.at >= o.at &&
               r(t) &&
-              (!t.href || !!Ld(e, t.href)),
+              (!t.href || !!resolveSameOriginPath(e, t.href)),
           ),
         p = f?.type === `click` ? n(f.selector) : void 0;
       s.selectors = { username: i, password: d, ...(p ? { submit: p } : {}) };
       let m = Math.min(a.at, o.at),
-        h = u(m, J(a.path));
+        h = u(m, normalizeActionPath(a.path));
       if (h?.type === `click`) {
         let e = n(h.selector);
         e && (s.preLoginClickSelector = e);
@@ -1215,8 +1230,8 @@ function wf(e, t) {
               n.loginAction === `entry` &&
               n.at < d.at &&
               r(n) &&
-              J(n.path) === J(d.path) &&
-              (!n.href || !!Ld(e, n.href)) &&
+              normalizeActionPath(n.path) === normalizeActionPath(d.path) &&
+              (!n.href || !!resolveSameOriginPath(e, n.href)) &&
               !t.some((e) => e.type === `fill` && e.at > n.at && e.at < d.at),
           ),
         o = a?.type === `click` ? n(a.selector) : void 0;
@@ -1228,20 +1243,28 @@ function wf(e, t) {
   return Object.keys(s).length ? s : null;
 }
 
-function Tf(e, t = Date.now()) {
-  return !Number.isFinite(e.createdAt) || t - e.createdAt > 18e5;
+function getLearningSessionStatus(session, now = Date.now()) {
+  return checkinRules().learning_session_status(
+    session.createdAt,
+    now,
+    session.events ? session.events.length : 0,
+  );
 }
 
-function Ef(e, t) {
+function isLearningExpired(e, t = Date.now()) {
+  return getLearningSessionStatus(e, t) === 1;
+}
+
+function findConflictingLearningSession(e, t) {
   return e.find((e) => e.accountId !== t.accountId && e.siteId === t.siteId) ?? null;
 }
 
-function Df(e, t) {
-  let n = Ef(e, t);
+function canStartLearningSession(e, t) {
+  let n = findConflictingLearningSession(e, t);
   return n ? { allowed: !1, conflict: n } : { allowed: !0 };
 }
 
-function Of(e, t = Date.now()) {
+function classifySessions(e, t = Date.now()) {
   let n = [],
     r = [];
   for (let [i, a] of e) {
@@ -1255,12 +1278,12 @@ function Of(e, t = Date.now()) {
       continue;
     let o = typeof e.tabId == `number` ? e.tabId : Number(i.slice(6)),
       s = { ...e, tabId: o };
-    (Tf(s, t) ? r : n).push(s);
+    (isLearningExpired(s, t) ? r : n).push(s);
   }
   return { active: n, expired: r };
 }
 
-function kf(e) {
+function canonicalJson(e) {
   return JSON.stringify(e, (e, t) =>
     !t || typeof t != `object` || Array.isArray(t)
       ? t
@@ -1268,7 +1291,7 @@ function kf(e) {
   );
 }
 
-function Af(e) {
+function validateLearnedLoginCheckin(e) {
   if (e?.method !== `none`)
     return {
       ok: !1,
@@ -1300,7 +1323,7 @@ function Af(e) {
       : { ok: !0 };
 }
 
-function jf(e, t) {
+function validateSavedWorkflow(e, t) {
   let n = t?.method;
   if (!t || n !== `workflow`)
     return { ok: !1, error: `学到的流程未启用回放（当前是自动识别或其它签到方式），请重试` };
@@ -1310,7 +1333,7 @@ function jf(e, t) {
       ok: !1,
       error: `学到的流程未完整写入站点配置（步骤数不一致），旧配置未改动，请重试`,
     };
-  if (kf(r.steps) !== kf(e.steps))
+  if (canonicalJson(r.steps) !== canonicalJson(e.steps))
     return { ok: !1, error: `学到的动作或滚动配置未完整写入站点配置，请重试` };
   let i = e.route;
   if (i?.length) {
@@ -1321,52 +1344,60 @@ function jf(e, t) {
         error: `学到的页面路线未写入站点配置（自动签到将找不到签到页），旧配置未改动，请重试`,
       };
   }
+  if (r.checkinPath !== e.checkinPath)
+    return { ok: !1, error: `学到的签到页面未写入站点配置，旧配置未改动，请重试` };
   return r.identityPath === e.identityPath
     ? { ok: !0 }
     : { ok: !1, error: `学到的个人资料身份核验路径未写入站点配置，旧配置未改动，请重试` };
 }
 
-function Mf(e, t, n = Date.now()) {
-  return Tf(e, n)
-    ? { ok: !1, error: `学习会话已过期，请重新开始学习`, expired: !0 }
-    : e.events.length >= 100
-      ? { ok: !1, error: `学习事件已达到上限`, expired: !1 }
-      : { ok: !0, learning: { ...e, events: [...e.events, t] } };
+function appendLearningEvent(session, event, now = Date.now()) {
+  const status = getLearningSessionStatus(session, now);
+  if (status === 1) return { ok: !1, error: `学习会话已过期，请重新开始学习`, expired: !0 };
+  if (status === 2) return { ok: !1, error: `学习事件已达到上限`, expired: !1 };
+  const learning = { ...session, events: [...session.events, event] };
+  if (interruptsLearningLogin(event) && Object.keys(session.learnedIdentities ?? {}).length) {
+    learning.identityInterrupted = true;
+    delete learning.learnedIdentities;
+    delete learning.identitySourcePath;
+    delete learning.recordedProfilePath;
+    delete learning.identitySourceLoginAt;
+    delete learning.identitySourceSelected;
+    delete learning.identityPageAttempt;
+    delete learning.pendingIdentityPick;
+  }
+  return { ok: true, learning };
 }
 
-function Nf(e) {
+function readPersonalTexts(e) {
   if (!Array.isArray(e)) return;
   let t = e
     .filter((e) => typeof e == `string`)
     .map((e) => e.replace(/\s+/g, ` `).trim())
-    .filter((e) => !!e && e.length <= 60 && Wf(e))
+    .filter((e) => !!e && e.length <= 60 && isSafeVisibleText(e))
     .slice(0, 6);
   return t.length ? t : void 0;
 }
 
-function Pf(e) {
+function readScrollMetadata(e) {
   let t = {},
     n = e.scrollBeforeY;
-  (typeof n == `number` &&
-    Number.isFinite(n) &&
-    n >= 0 &&
-    n <= 1e6 &&
-    (t.scrollBeforeY = Math.round(n)),
+  (Number.isFinite(n) && n >= 0 && n <= 1e6 && (t.scrollBeforeY = Math.round(n)),
     e.scrollPageTop === !0 && (t.scrollPageTop = !0));
-  let r = Hd(e.scrollContainer);
+  let r = sanitizeContainerSelector(e.scrollContainer);
   return (r && (t.scrollPageTop || (t.scrollBeforeY ?? 0) > 0) && (t.scrollContainer = r), t);
 }
 
-function Ff(e) {
+function normalizeRecordedEventPath(e) {
   try {
     let t = new URL(e, `https://learning.invalid`);
-    return `${t.pathname || `/`}${Id(t.hash)}`.slice(0, 500);
+    return `${t.pathname || `/`}${sanitizeHashPath(t.hash)}`.slice(0, 500);
   } catch {
     return (e.split(/[?#]/, 1)[0] ?? ``).slice(0, 500) || `/`;
   }
 }
 
-function If(e) {
+function normalizeRecordedUrl(e) {
   if (!(typeof e != `string` || e.length > 1e3))
     try {
       let t = new URL(e, `https://learning.invalid`);
@@ -1382,16 +1413,15 @@ function If(e) {
     }
 }
 
-function Lf(e) {
+function readAnchor(e) {
   if (!e || typeof e != `object`) return;
   let { rx: t, ry: n } = e;
-  if (typeof t != `number` || !Number.isFinite(t) || typeof n != `number` || !Number.isFinite(n))
-    return;
+  if (!Number.isFinite(t) || !Number.isFinite(n)) return;
   let r = (e) => Math.min(1, Math.max(0, e));
   return { rx: r(t), ry: r(n) };
 }
 
-function Rf(e) {
+function readPointerMetadata(e) {
   if (!e || typeof e != `object`) return;
   let t = e,
     n = (e) => {
@@ -1415,50 +1445,54 @@ function Rf(e) {
   return (u && (r.role = u), Object.keys(r).length ? r : void 0);
 }
 
-function Bf(e) {
+function normalizePointerGesture(e) {
   return e === `click` || e === `double` || e === `right` || e === `long-press` ? e : void 0;
 }
 
-function Vf(e) {
+function normalizeControlType(e) {
   return typeof e == `string` && bgLearningState.zf.has(e) ? e : void 0;
 }
 
-function Hf(e) {
+function sanitizeSelector(e) {
   if (typeof e != `string`) return;
   let t = e.trim();
-  if (!(!t || t.length > 300) && !tp(t)) return t;
+  if (!(!t || t.length > 300) && !containsUnreplayableSelector(t)) return t;
 }
 
-function Uf(e) {
+function normalizeLearningEvent(e) {
   if (!e || typeof e != `object` || !Number.isFinite(e.at)) return null;
+  if (e.type === 'login-state')
+    return typeof e.path === 'string' &&
+      e.path.length <= 500 &&
+      ['pending', 'authenticated', 'blocked', 'failed'].includes(e.status)
+      ? {
+          type: 'login-state',
+          path: normalizeRecordedEventPath(e.path),
+          status: e.status,
+          at: e.at,
+        }
+      : null;
   if (e.type === `navigation`)
     return typeof e.path == `string` && e.path.length <= 500
-      ? { type: `navigation`, path: Ff(e.path), at: e.at }
+      ? { type: `navigation`, path: normalizeRecordedEventPath(e.path), at: e.at }
       : null;
   if (e.type === `scroll`) {
     let t = e.ratio;
-    if (
-      typeof e.path != `string` ||
-      e.path.length > 500 ||
-      typeof t != `number` ||
-      !Number.isFinite(t) ||
-      t <= 0 ||
-      t > 1
-    )
+    if (typeof e.path != `string` || e.path.length > 500 || !Number.isFinite(t) || t <= 0 || t > 1)
       return null;
-    let n = Hd(e.container);
+    let n = sanitizeContainerSelector(e.container);
     return {
       type: `scroll`,
-      path: Ff(e.path),
-      ratio: Math.min(1, Math.max(0, t)),
+      path: normalizeRecordedEventPath(e.path),
+      ratio: t,
       ...(n ? { container: n } : {}),
       at: e.at,
     };
   }
   if (e.type === `drag`) {
     let t = e,
-      n = Hf(t.selector),
-      r = Hf(t.toSelector);
+      n = sanitizeSelector(t.selector),
+      r = sanitizeSelector(t.toSelector);
     if (
       !n ||
       !r ||
@@ -1468,18 +1502,18 @@ function Uf(e) {
       t.path.length > 500
     )
       return null;
-    let i = Lf(e.anchor),
-      a = Lf(e.toAnchor),
-      o = Pf(e),
-      s = Nf(e.afterText),
+    let i = readAnchor(e.anchor),
+      a = readAnchor(e.toAnchor),
+      o = readScrollMetadata(e),
+      s = readPersonalTexts(e.afterText),
       c = e.evidence,
-      l = c && typeof c == `object` ? zd(c) : void 0;
+      l = c && typeof c == `object` ? readEvidenceWords(c) : void 0;
     return {
       type: `drag`,
       selector: n,
       toSelector: r,
       label: t.label.trim().slice(0, 100),
-      path: Ff(t.path),
+      path: normalizeRecordedEventPath(t.path),
       ...o,
       ...(i ? { anchor: i } : {}),
       ...(a ? { toAnchor: a } : {}),
@@ -1499,14 +1533,14 @@ function Uf(e) {
     e.path.length > 500
   )
     return null;
-  let t = Nf(e.afterText),
-    n = Pf(e),
+  let t = readPersonalTexts(e.afterText),
+    n = readScrollMetadata(e),
     r = e.label.trim().slice(0, 100),
-    i = Ff(e.path),
+    i = normalizeRecordedEventPath(e.path),
     a = e.selector.trim();
   if (e.type === `fill`) {
-    let o = Rf(e.fingerprint),
-      s = Vf(e.key);
+    let o = readPointerMetadata(e.fingerprint),
+      s = normalizeControlType(e.key);
     return {
       type: `fill`,
       selector: a,
@@ -1526,17 +1560,21 @@ function Uf(e) {
       at: e.at,
     };
   }
-  let o = zd(e.evidence),
-    s = Lf(e.anchor),
-    c = Bf(e.gesture),
-    l = Vf(e.key),
+  let o = readEvidenceWords(e.evidence),
+    s = readAnchor(e.anchor),
+    c = normalizePointerGesture(e.gesture),
+    l = normalizeControlType(e.key),
     u = e.holdMs,
-    d = typeof u == `number` && Number.isFinite(u) && u > 0 && u <= 6e4 ? Math.round(u) : void 0,
-    f = Lf(e.dragToAnchor),
-    p = Rf(e.fingerprint),
+    d = Number.isFinite(u) && u > 0 && u <= 6e4 ? Math.round(u) : void 0,
+    f = readAnchor(e.dragToAnchor),
+    p = readPointerMetadata(e.fingerprint),
     m = e.dragToSelector,
     h =
-      typeof m == `string` && m.trim() && m.length <= 300 && !m.includes(`text=`) && !tp(m.trim())
+      typeof m == `string` &&
+      m.trim() &&
+      m.length <= 300 &&
+      !m.includes(`text=`) &&
+      !containsUnreplayableSelector(m.trim())
         ? m.trim()
         : void 0;
   return {
@@ -1545,7 +1583,7 @@ function Uf(e) {
     label: r,
     path: i,
     ...(isLearnedLotteryAction(e) ? { checkinAction: `lottery` } : {}),
-    ...(If(e.href) ? { href: If(e.href) } : {}),
+    ...(normalizeRecordedUrl(e.href) ? { href: normalizeRecordedUrl(e.href) } : {}),
     ...(e.loginAction === `entry` || e.loginAction === `submit` || e.loginAction === `oauth`
       ? { loginAction: e.loginAction }
       : {}),
@@ -1563,7 +1601,7 @@ function Uf(e) {
   };
 }
 
-function Wf(e) {
+function isSafeVisibleText(e) {
   return !(
     !e ||
     e.length > 60 ||
@@ -1575,13 +1613,13 @@ function Wf(e) {
   );
 }
 
-function Zf(e) {
+function isHexIdentifier(e) {
   return e.length < bgLearningState.Xf || !/^[0-9a-f]+$/i.test(e)
     ? !1
     : /\d/.test(e) && /[a-f]/i.test(e);
 }
 
-function Qf(e) {
+function looksLikeOpaqueSelectorToken(e) {
   let t = e.trim();
   return !bgLearningState.Gf.test(t) ||
     bgLearningState.Kf.test(t) ||
@@ -1589,21 +1627,22 @@ function Qf(e) {
     bgLearningState.Jf.test(t) ||
     bgLearningState.Yf.test(t)
     ? !0
-    : t.split(/[-_]/).some(Zf);
+    : t.split(/[-_]/).some(isHexIdentifier);
 }
 
-function tp(e) {
+function containsUnreplayableSelector(e) {
   let t = e.trim();
   if (!t) return !1;
   if (bgLearningState.ep.test(t)) return !0;
   for (let e of t.split(`>>`))
     if (!e.trim().startsWith(`text=`)) {
-      for (let t of e.matchAll(bgLearningState.$f)) if (Qf(t[1])) return !0;
+      for (let t of e.matchAll(bgLearningState.$f))
+        if (looksLikeOpaqueSelectorToken(t[1])) return !0;
     }
   return !1;
 }
 
-function np(e) {
+function getLoginOrigin(e) {
   if (!e) return null;
   try {
     let t = new URL(e.loginUrl).origin;
@@ -1613,7 +1652,7 @@ function np(e) {
   }
 }
 
-function rp(e, t) {
+function isUrlOrigin(e, t) {
   if (!t || !e) return !1;
   try {
     return new URL(e).origin === t;
@@ -1622,7 +1661,7 @@ function rp(e, t) {
   }
 }
 
-function ip(e, t) {
+function buildLearnedLoginPatch(e, t) {
   let n = {};
   return (
     e.loginMethod && (n.loginMethod = e.loginMethod),
@@ -1642,7 +1681,7 @@ function ip(e, t) {
   );
 }
 
-function sp(e, t) {
+function validateLearnedLoginPatch(e, t) {
   if (!t) return { ok: !1, error: `学习登录配置写入后无法读回站点` };
   if (e.loginMethod !== `form` && e.loginMethod !== `oauth`)
     return { ok: !1, error: `学习登录配置缺少可回放的登录方式` };
@@ -1662,9 +1701,10 @@ function sp(e, t) {
     e.preLoginClickSelector,
     e.oauthButtonSelector,
   ])
-    if (t && tp(t)) return { ok: !1, error: `学习登录配置包含不可回放的选择器` };
+    if (t && containsUnreplayableSelector(t))
+      return { ok: !1, error: `学习登录配置包含不可回放的选择器` };
   for (let [n, r] of Object.entries(e.selectors ?? {})) {
-    if (typeof r != `string` || !r.trim() || tp(r))
+    if (typeof r != `string` || !r.trim() || containsUnreplayableSelector(r))
       return { ok: !1, error: `学习登录配置包含不可回放的选择器：${n}` };
     if (t.selectors?.[n] !== r)
       return { ok: !1, error: `学习登录配置写入后字段选择器不一致：${n}` };
@@ -1684,7 +1724,7 @@ function sp(e, t) {
     : { ok: !1, error: `学习登录配置写入后登录方式不一致` };
 }
 
-function cp(e) {
+function describeMissingSelector(e) {
   switch (e) {
     case `缺少用户名输入框选择器`:
       return `站点还没配置登录表单：缺少账号（用户名）输入框选择器`;
@@ -1697,19 +1737,20 @@ function cp(e) {
   }
 }
 
-function lp(e) {
-  return `这次学到的内容没有写入站点：站点自己的配置还不完整（${cp(e)}）。请先在该站点的设置里补齐登录方式与字段选择器，再回到这个页面点「结束学习」；本次学习还在继续，不需要重新开始`;
+function describeSiteConfigBlocker(e) {
+  return `这次学到的内容没有写入站点：站点自己的配置还不完整（${describeMissingSelector(e)}）。请先在该站点的设置里补齐登录方式与字段选择器，再回到这个页面点「结束学习」；本次学习还在继续，不需要重新开始`;
 }
 
-function up(e) {
+function summarizeLearningSaveResult(e) {
   let { saved: t, notices: n, failures: r, siteConfigBlockers: i } = e;
   if (t.length === 0)
     return i.length > 0
-      ? { ok: !1, error: lp(i[0]) }
+      ? { ok: !1, error: describeSiteConfigBlocker(i[0]) }
       : { ok: !1, error: r[0] ?? n[0] ?? `这次演示没有录到可保存的内容` };
   let a = [...n];
   return (
-    i.length > 0 && a.push(`有内容没能保存：站点自己的配置还不完整（${cp(i[0])}）`),
+    i.length > 0 &&
+      a.push(`有内容没能保存：站点自己的配置还不完整（${describeMissingSelector(i[0])}）`),
     r.length > 0 &&
       a.push(
         `这次没有保存完整：另一半保存失败（原因：${r[0]}）。已保存的部分不受影响、会继续生效；本次学习已结束，失败的那半需要重新学习才能补上`,
@@ -1718,40 +1759,40 @@ function up(e) {
   );
 }
 
-function mp(e, t) {
+function filterLearningKinds(e, t) {
   return Array.isArray(e) ? e.filter((e) => typeof e == `string` && t.includes(e)) : [];
 }
 
-function hp(e, t) {
+function readEvidenceMessages(e, t) {
   let n = t === `success` ? bgLearningState.fp : bgLearningState.pp,
     r = new Set();
   for (let i of e) {
     let e = i.type === `click` ? i.evidence : void 0;
-    if (e?.kind === t) for (let t of mp(e.words, n)) r.add(t);
+    if (e?.kind === t) for (let t of filterLearningKinds(e.words, n)) r.add(t);
   }
   return [...r];
 }
 
-function gp(e) {
+function hasConfirmedCheckinEvidence(e) {
   return e.some((e) => {
-    let t = Yu(e);
+    let t = checkinEvidence(e);
     return t === `confirmed` || t === `already`;
   });
 }
 
-function _p(e) {
+function readCredentialEvidence(e) {
   return {
     username: e.some((e) => e.type === `fill` && e.fieldRole === `username`),
     password: e.some((e) => e.type === `fill` && e.fieldRole === `password`),
   };
 }
 
-function vp() {
+function buildLogoutNotice() {
   return { status: `warn`, text: `⚠️ 这次演示点了「退出登录」：会话已经断开，建议重新演示一遍` };
 }
 
-function yp(e) {
-  let t = _p(e),
+function buildLoginNotices(e) {
+  let t = readCredentialEvidence(e),
     n = e.some((e) => e.type === `click` && e.loginAction === `oauth`);
   return t.username && t.password
     ? [{ status: `ok`, text: `✅ 登录配置已学会（表单：用户名/密码已识别）` }]
@@ -1767,16 +1808,16 @@ function yp(e) {
         : [{ status: `missing`, text: `⚠️ 没有录到登录动作（账号/密码字段或第三方登录入口）` }];
 }
 
-function bp(e, t) {
+function buildLoginVerdictNotice(e, t) {
   return t.credentials && t.signedIn
     ? {
         status: `ok`,
-        text: `✅ 登录配置已学会（表单：在登录页录到了账号/密码输入，并成功进入站内页面）`,
+        text: `✅ 已录到登录表单，页面已确认登录成功`,
       }
     : t.credentials
       ? {
           status: `warn`,
-          text: `⚠️ 登录部分可能学不全：只看到登录页上的输入，没看到登录成功（离开登录页）`,
+          text: `⚠️ 已录到表单输入，但还没有确认登录成功`,
         }
       : {
           status: `ok`,
@@ -1784,14 +1825,14 @@ function bp(e, t) {
         };
 }
 
-function xp(e, t) {
+function buildCheckinEvidenceNotice(e, t) {
   if (t.checkin === `none`) return null;
-  let n = hp(e, `success`);
+  let n = readEvidenceMessages(e, `success`);
   return n.length > 0
     ? { status: `ok`, text: `✅ 已录到「签到成功」证据（词：${n.join(`、`)}）` }
-    : hp(e, `already`).length > 0 || t.checkin === `already`
+    : readEvidenceMessages(e, `already`).length > 0 || t.checkin === `already`
       ? { status: `warn`, text: `⚠️ 页面显示今天已经签到：这遍录到的流程按「已完成」处理` }
-      : gp(e)
+      : hasConfirmedCheckinEvidence(e)
         ? { status: `ok`, text: `✅ 已录到页面的签到结果提示` }
         : {
             status: `warn`,
@@ -1799,7 +1840,7 @@ function xp(e, t) {
           };
 }
 
-function Ep(e, t) {
+function isCustomLoginFormConfig(e, t) {
   return (t && t !== `form` && t !== `auto`) || (e.loginMethod ?? `form`) !== `form`
     ? !0
     : !!(
@@ -1809,7 +1850,7 @@ function Ep(e, t) {
       );
 }
 
-function Dp(e, t) {
+function buildLoginCoverageNotice(e, t) {
   return !e.credentials && !e.login && !t
     ? { status: `missing`, text: bgLearningState.Cp }
     : e.signedIn
@@ -1819,12 +1860,13 @@ function Dp(e, t) {
       : { status: `warn`, text: bgLearningState.wp };
 }
 
-function Ap(e, t, n = {}) {
-  let r = $u(e, t),
+function buildLearningNotices(e, t, n = {}) {
+  let r = summarizeLearning(e, t),
     i = [],
-    a = e.some((e) => Iu(e.path));
-  if (t === `login`) i.push(...yp(e));
-  else if ((i.push(bp(e, r)), n.loginAsCheckin)) i.push(Dp(r, n.hasStoredLoginConfig === !0));
+    a = e.some((e) => isCheckinPath(e.path));
+  if (t === `login`) i.push(...buildLoginNotices(e));
+  else if ((i.push(buildLoginVerdictNotice(e, r)), n.loginAsCheckin))
+    i.push(buildLoginCoverageNotice(r, n.hasStoredLoginConfig === !0));
   else if (n.siteCheckinMethod === `none` && r.checkin === `none` && !a)
     i.push({ status: `ok`, text: bgLearningState.kp });
   else if (r.checkin === `none`)
@@ -1836,15 +1878,15 @@ function Ap(e, t, n = {}) {
     }),
       r.loginAsCheckinAvailable && i.push({ status: `warn`, text: bgLearningState.Op }));
   else {
-    let t = Zu(e).length;
+    let t = learningPaths(e).length;
     i.push({ status: `ok`, text: `✅ 签到流程已学会（经过 ${t} 个页面、${r.actions} 个动作）` });
-    let n = xp(e, r);
+    let n = buildCheckinEvidenceNotice(e, r);
     n && i.push(n);
   }
-  return (r.logout && i.push(vp()), Mp(i, t, n));
+  return (r.logout && i.push(buildLogoutNotice()), buildLearningArtifactSummary(i, t, n));
 }
 
-function jp(e) {
+function getLearningVerdict(e) {
   return e.some((e) => e.status === `missing`)
     ? `incomplete`
     : e.some((e) => e.status === `warn`)
@@ -1852,10 +1894,10 @@ function jp(e) {
       : `complete`;
 }
 
-function Mp(e, t, n = {}) {
+function buildLearningArtifactSummary(e, t, n = {}) {
   n.saveFailed === !0 &&
     e.push({ status: `missing`, text: `❌ 有内容没能保存成功，本次结论按「还差内容」处理` });
-  let r = jp(e);
+  let r = getLearningVerdict(e);
   return {
     verdict: r,
     lines: e,
@@ -1873,11 +1915,11 @@ function Mp(e, t, n = {}) {
   };
 }
 
-function Kp(e, t, n) {
+function accountsForSite(e, t, n) {
   return e.filter((account) => account.siteId === n.id);
 }
 
-function Jp(e) {
+function personalAccountTexts(e) {
   return [
     e.username,
     e.githubUsername,
@@ -1887,26 +1929,28 @@ function Jp(e) {
   ].filter((e) => typeof e == `string` && e.trim().length > 0);
 }
 
-function Yp(e) {
+function learningKindLabel(e) {
   return e === `login` ? `登录` : `登录与签到`;
 }
 
-async function Pm(e) {
-  const account = (await bgPlatformState.t.get(bgPlatformState.r.accounts, [])).find(
-    (item) => item.id === e.accountId,
-  );
-  if (!account || account.siteId !== e.siteId) return null;
+async function getLearningSite(session) {
+  const accounts = await bgPlatformState.t.get(bgPlatformState.r.accounts, []);
+  const account = accounts.find((item) => item.id === session.accountId);
+  if (!account || account.siteId !== session.siteId) return null;
   const sites = await bgPlatformState.t.get(bgPlatformState.r.sites, []);
-  return np(bgSitesState.Y(e.siteId, sites));
+  return learningSites.getConfig(session.siteId, sites);
 }
 
-async function Fm(e, t) {
-  return rp(t.url ?? t.tab?.url, await Pm(e));
+async function getLearningAccountSession(session) {
+  return getLoginOrigin(await getLearningSite(session));
 }
 
-function sanitizeLearnedIdentitySource(value, site, currentPath, kind) {
-  const source = readIdentitySource({ identitySource: value });
-  if (!source) return null;
+async function ownsSessionPage(e, t) {
+  return isUrlOrigin(t.url ?? t.tab?.url, await getLearningAccountSession(e));
+}
+
+function sanitizeLearnedIdentitySource(value, site, currentPath, kind, profilePageTested) {
+  const source = readIdentitySource({ identitySource: value }) ?? {};
   const result = {};
   const safeUrl = (path, page = false) => {
     try {
@@ -1943,28 +1987,89 @@ function sanitizeLearnedIdentitySource(value, site, currentPath, kind) {
         ...(source.pageFieldRules ? { pageFieldRules: source.pageFieldRules } : {}),
       });
   }
+  if (profilePageTested && !result.pagePath && safeUrl(currentPath, true) === currentPath)
+    result.pagePath = currentPath;
   return Object.keys(result).length ? result : null;
 }
 
+function sameLearningPath(first, second) {
+  const normalize = (value) => value.replace(/\/+$/, '') || '/';
+  return normalize(first) === normalize(second);
+}
+
 function latestLearningLogin(events = []) {
-  return [...events]
-    .reverse()
-    .find(
-      (event) =>
-        event.loginAction === 'submit' ||
-        event.loginAction === 'oauth' ||
-        (event.type === 'fill' && event.fieldRole === 'password' && event.key === 'Enter'),
-    );
+  return findLatestLearningLogin(events, checkinEvidence);
+}
+
+function learnedIdentityValues(identity) {
+  const values = {
+    ...(identity.userId ? { userId: identity.userId } : {}),
+    source: identity.source,
+    verifiedByLearning: true,
+  };
+  for (const field of ['username', 'email']) {
+    const value = identity[field];
+    if (typeof value === 'string' && value.trim() && value.length <= 160)
+      values[field] = value.trim();
+  }
+  return values;
+}
+
+function chooseLearnedIdentity(preferred, other) {
+  if (!other) return preferred;
+  const selected =
+    other.source === 'api' && preferred.source !== 'api'
+      ? selectAccountIdentity(other, preferred)
+      : selectAccountIdentity(preferred, other);
+  return learnedIdentityValues(selected);
+}
+
+function mergeLearnedSource(preferred, other) {
+  if (!preferred || !other) return preferred ?? other;
+  const combined = { ...other, ...preferred };
+  for (const property of ['pageFields', 'pageFieldRules']) {
+    if (other[property] && preferred[property])
+      combined[property] = { ...other[property], ...preferred[property] };
+  }
+  return combined;
+}
+
+function readLearningProfile(session, site) {
+  const sample = session.learnedIdentities?.[session.identitySourcePath];
+  if (!sample || sample.conflict) return {};
+  const recordedPath = sample.sourceDescriptor?.pagePath;
+  const saved = readIdentitySource(site);
+  if (
+    !session.identitySourceSelected &&
+    saved?.pagePath &&
+    (!recordedPath || !sameLearningPath(recordedPath, saved.pagePath))
+  )
+    return { retainedProfile: saved, identityPath: saved.pagePath };
+  return { identityPath: recordedPath };
+}
+
+async function saveLearningProgress(tabId, session) {
+  await bgPlatformState.n.set(bgLearningState.a(tabId), session);
+  return {
+    ok: true,
+    recordedProfilePath: session.recordedProfilePath,
+    recordedCheckinPath: session.recordedCheckinPath,
+  };
 }
 
 async function recordLearningIdentity(observation, sender, runId) {
   const tabId = sender.tab?.id;
-  if (tabId == null || !bgProxiesState.Xn(sender.frameId))
-    return { ok: false, error: '只能从学习标签页的顶层页面读取用户 ID' };
+  if (tabId == null || !learningProxies.isTopFrame(sender.frameId))
+    return { ok: false, error: '只能从学习标签页的顶层页面读取账号身份' };
   const session = await bgPlatformState.n.get(bgLearningState.a(tabId), null);
   if (!session || session.runId !== runId) return { ok: false, error: '学习会话已结束' };
-  if (!(await Fm(session, sender)))
-    return { ok: false, error: '用户 ID 来自本站之外的页面，已忽略' };
+  if (!(await ownsSessionPage(session, sender)))
+    return { ok: false, error: '账号身份来自本站之外的页面，已忽略' };
+  if (
+    session.events.some((event) => event.type === 'login-state' || isLogoutEvent(event)) &&
+    !summarizeLearning(session.events, session.kind).signedIn
+  )
+    return { ok: true, ignored: true, reason: '尚未确认当前登录，请登录后再测试账号' };
   const account = (await bgPlatformState.t.get(bgPlatformState.r.accounts, [])).find(
     (item) => item.id === session.accountId,
   );
@@ -1973,7 +2078,7 @@ async function recordLearningIdentity(observation, sender, runId) {
   const identity = observation?.identity;
   if (
     !['visible', 'api'].includes(identity?.source) ||
-    (identity.source === 'api' && observation.stable !== true) ||
+    observation.stable !== true ||
     identity.identityConflict ||
     !(
       (typeof identity.userId === 'string' && /^[\w.:-]{1,128}$/.test(identity.userId)) ||
@@ -1995,153 +2100,275 @@ async function recordLearningIdentity(observation, sender, runId) {
   }
   if (observation.path !== currentPath || currentPath.length > 500)
     return { ok: true, ignored: true };
-  const site = bgSitesState.Y(
+  const site = learningSites.getConfig(
     session.siteId,
     await bgPlatformState.t.get(bgPlatformState.r.sites, []),
   );
   if (!site) return { ok: false, error: '学习站点已不存在' };
+  const profilePageTested = observation.profilePageTested === true;
   const sourceDescriptor = sanitizeLearnedIdentitySource(
     observation.identitySource ?? identity.identitySource,
     site,
     currentPath,
     identity.source,
+    profilePageTested,
   );
-  if (identity.source === 'api' && !sourceDescriptor?.endpoint)
-    return { ok: true, ignored: true, reason: '尚未取得可重读的当前用户接口与字段路径' };
-  const login = latestLearningLogin(session.events);
-  if (
-    !login &&
-    (!(account.identity?.userId || account.identity?.username || account.identity?.email) ||
-      compareAccountIdentity(identity, account.username, account.identity?.userId, {
-        expectedIdentity: account.identity,
-      }).match !== 'confirmed')
-  )
+  if (profilePageTested && !sourceDescriptor?.pagePath)
     return {
       ok: true,
       ignored: true,
-      reason: '已读到页面身份；请先演示本账号的登录，再学习身份读取位置',
+      reason: '当前个人资料页地址不能保存，请打开本站的个人资料页后重新测试',
     };
-  if (login && Ff(login.path) === Ff(currentPath)) return { ok: true, ignored: true };
-  const previous = session.learnedIdentities?.[currentPath];
-  const clean = {
-    ...(identity.userId ? { userId: identity.userId } : {}),
-    source: identity.source,
-    verifiedByLearning: true,
-  };
-  for (const field of ['username', 'email'])
-    if (
-      typeof identity[field] === 'string' &&
-      identity[field].trim() &&
-      identity[field].length <= 160
-    )
-      clean[field] = identity[field].trim();
-  const sameLogin = previous?.loginAt === login?.at;
-  const previousSource = sameLogin ? previous?.sourceDescriptor : null;
+  if (identity.source === 'api' && !sourceDescriptor?.endpoint)
+    return { ok: true, ignored: true, reason: '尚未取得可重读的当前用户接口与字段路径' };
+  const login = latestLearningLogin(session.events);
+  const lastSample = session.learnedIdentities?.[currentPath];
+  const previous = lastSample?.loginAt === login?.at ? lastSample : null;
+  const clean = learnedIdentityValues(identity);
   const selectedFields = (
     Array.isArray(observation.selectedFields) ? observation.selectedFields : []
   ).filter(
     (field) =>
       ['userId', 'username', 'email'].includes(field) && sourceDescriptor?.pageFields?.[field],
   );
-  const descriptor = sourceDescriptor
-    ? {
-        ...previousSource,
-        ...sourceDescriptor,
-        ...(previousSource?.pageFields || sourceDescriptor.pageFields
-          ? { pageFields: { ...previousSource?.pageFields, ...sourceDescriptor.pageFields } }
-          : {}),
-        ...(previousSource?.pageFieldRules || sourceDescriptor.pageFieldRules
-          ? {
-              pageFieldRules: {
-                ...previousSource?.pageFieldRules,
-                ...sourceDescriptor.pageFieldRules,
-              },
-            }
-          : {}),
-      }
-    : previousSource;
+  const explicitlySelected = profilePageTested || selectedFields.length > 0;
+  const keepSelection =
+    previous &&
+    session.identitySourcePath === currentPath &&
+    session.identitySourceSelected &&
+    !explicitlySelected;
+  const observed = { identity: clean, sourceDescriptor, selectedFields };
+  const preferred = keepSelection ? previous : observed;
+  const alternate = keepSelection ? observed : previous;
+  const unrelated =
+    alternate &&
+    (keepSelection || explicitlySelected) &&
+    !findIdentityOwner(preferred.identity, [alternate.identity]);
+  const supplement = unrelated ? null : alternate;
+  const descriptor = mergeLearnedSource(preferred.sourceDescriptor, supplement?.sourceDescriptor);
+  const conflict =
+    previous?.conflict === true ||
+    (unrelated &&
+      !preferred.identity.userId &&
+      conflictingIdentitySamples(alternate.identity, account.identity)) ||
+    Object.values(session.learnedIdentities ?? {}).some(
+      (sample) =>
+        sample.loginAt === login?.at && conflictingIdentitySamples(sample.identity, clean),
+    );
   const value = {
-    identity: clean,
+    identity: conflict
+      ? preferred.identity
+      : chooseLearnedIdentity(preferred.identity, supplement?.identity),
     loginAt: login?.at,
     ...(descriptor ? { sourceDescriptor: descriptor } : {}),
     selectedFields: [
-      ...new Set([...(sameLogin ? (previous?.selectedFields ?? []) : []), ...selectedFields]),
+      ...new Set([...(preferred.selectedFields ?? []), ...(supplement?.selectedFields ?? [])]),
     ],
-    conflict:
-      (sameLogin && previous?.conflict === true) ||
-      Object.values(session.learnedIdentities ?? {}).some(
-        (sample) =>
-          sample.loginAt === login?.at && conflictingIdentitySamples(sample.identity, clean),
-      ),
+    conflict,
   };
-  await bgPlatformState.n.set(bgLearningState.a(tabId), {
+  const pendingPick = session.pendingIdentityPick;
+  if (pendingPick && selectedFields.length && !sameLearningPath(currentPath, pendingPick.path))
+    return { ok: true, ignored: true, reason: '所选身份字段不在目标个人资料页' };
+  const nextSession = {
     ...session,
     learnedIdentities: { ...session.learnedIdentities, [currentPath]: value },
     ...(sourceDescriptor &&
     (session.identitySourceLoginAt !== login?.at ||
-      selectedFields.length ||
+      explicitlySelected ||
       !session.identitySourcePath ||
       (sourceDescriptor.pageFields && !session.identitySourceSelected))
       ? {
           identitySourcePath: currentPath,
           identitySourceLoginAt: login?.at,
-          identitySourceSelected:
-            selectedFields.length > 0 ||
-            (session.identitySourceLoginAt === login?.at &&
-              session.identitySourceSelected === true),
+          identitySourceSelected: explicitlySelected,
         }
       : {}),
-  });
+  };
+  if (sourceDescriptor) delete nextSession.identityInterrupted;
+  if (
+    pendingPick &&
+    sameLearningPath(pendingPick.path, currentPath) &&
+    selectedFields.includes(pendingPick.field)
+  )
+    delete nextSession.pendingIdentityPick;
+  const { identityPath, retainedProfile } = readLearningProfile(nextSession, site);
+  nextSession.recordedProfilePath = retainedProfile ? undefined : identityPath;
+  return saveLearningProgress(tabId, nextSession);
+}
+
+async function requestLearningIdentityPage(request, sender, runId) {
+  const tabId = sender.tab?.id;
+  if (tabId == null || !learningProxies.isTopFrame(sender.frameId))
+    return { ok: false, error: '只能从学习标签页的顶层页面打开个人资料页' };
+  const session = await bgPlatformState.n.get(bgLearningState.a(tabId), null);
+  if (!session || session.runId !== runId) return { ok: false, error: '学习会话已结束' };
+  if (!(await ownsSessionPage(session, sender)))
+    return { ok: false, error: '个人资料页地址来自本站之外的页面，已忽略' };
+  const accounts = await bgPlatformState.t.get(bgPlatformState.r.accounts, []),
+    account = accounts.find((item) => item.id === session.accountId);
+  if (!account || account.siteId !== session.siteId)
+    return { ok: false, error: '学习目标账号归属已改变' };
+  const site = learningSites.getConfig(
+    session.siteId,
+    await bgPlatformState.t.get(bgPlatformState.r.sites, []),
+  );
+  if (!site) return { ok: false, error: '学习站点已不存在' };
+  if (typeof request.url !== 'string' || !request.url.trim())
+    return { ok: false, error: '个人资料页地址无效' };
+  let target;
+  try {
+    target = new URL(request.url, site.loginUrl);
+  } catch {
+    return { ok: false, error: '个人资料页地址无效' };
+  }
+  if (
+    !learningTasks.isSameOrigin(site, target.href) ||
+    target.username ||
+    target.password ||
+    target.search ||
+    target.pathname.length > 500 ||
+    /(?:access_token|refresh_token|id_token|code|state|token|secret|password)=/i.test(target.hash)
+  )
+    return { ok: false, error: '个人资料页地址必须与登录站点同源且不能包含查询参数或凭据' };
+  const field = request.field ?? null;
+  if (field != null && !['userId', 'username', 'email'].includes(field))
+    return { ok: false, error: '身份选择项无效' };
+  const path = target.pathname + target.hash;
+  const loginAt = latestLearningLogin(session.events)?.at ?? null;
+  const attempt = session.identityPageAttempt;
+  if (
+    field == null &&
+    attempt &&
+    attempt.loginAt === loginAt &&
+    sameLearningPath(attempt.path, path)
+  )
+    return {
+      ok: false,
+      error: `已尝试进入个人资料页 ${path}，但当前仍在其他页面；请手动打开后重新选择身份字段`,
+    };
+  const nextSession = {
+    ...session,
+    identityPageAttempt: { loginAt, path },
+  };
+  if (field) nextSession.pendingIdentityPick = { field, path };
+  else delete nextSession.pendingIdentityPick;
+  await bgPlatformState.n.set(bgLearningState.a(tabId), nextSession);
+  await chrome.tabs.update(tabId, { url: target.href });
+  return { ok: true, navigated: true, path };
+}
+
+async function clearLearningIdentity(runId, sender) {
+  const tabId = sender.tab?.id;
+  if (tabId == null || !learningProxies.isTopFrame(sender.frameId))
+    return { ok: false, error: '只能从学习标签页的顶层页面清除身份识别结果' };
+  const session = await bgPlatformState.n.get(bgLearningState.a(tabId), null);
+  if (!session || session.runId !== runId) return { ok: false, error: '学习会话已结束' };
+  if (!(await ownsSessionPage(session, sender)))
+    return { ok: false, error: '身份识别结果来自本站之外的页面，已忽略' };
+  let currentPath;
+  try {
+    const url = new URL(sender.url ?? sender.tab.url);
+    currentPath = url.pathname + url.hash;
+  } catch {
+    return { ok: true };
+  }
+  const learnedIdentities = { ...session.learnedIdentities };
+  for (const path of Object.keys(learnedIdentities))
+    if (sameLearningPath(path, currentPath)) delete learnedIdentities[path];
+  const nextSession = { ...session, learnedIdentities };
+  if (
+    nextSession.identitySourcePath &&
+    sameLearningPath(nextSession.identitySourcePath, currentPath)
+  ) {
+    delete nextSession.identitySourcePath;
+    delete nextSession.recordedProfilePath;
+    delete nextSession.identitySourceLoginAt;
+    delete nextSession.identitySourceSelected;
+  }
+  if (
+    nextSession.pendingIdentityPick &&
+    sameLearningPath(nextSession.pendingIdentityPick.path, currentPath)
+  )
+    delete nextSession.pendingIdentityPick;
+  return saveLearningProgress(tabId, nextSession);
+}
+
+async function clearLearningPendingIdentityPick(runId, sender) {
+  const tabId = sender.tab?.id;
+  if (tabId == null || !learningProxies.isTopFrame(sender.frameId))
+    return { ok: false, error: '只能从学习标签页的顶层页面更新身份选择状态' };
+  const session = await bgPlatformState.n.get(bgLearningState.a(tabId), null);
+  if (!session || session.runId !== runId) return { ok: false, error: '学习会话已结束' };
+  if (!session.pendingIdentityPick) return { ok: true };
+  const nextSession = { ...session };
+  delete nextSession.pendingIdentityPick;
+  await bgPlatformState.n.set(bgLearningState.a(tabId), nextSession);
   return { ok: true };
 }
 
+function learningIdentityTarget(account) {
+  return {
+    username: account.username,
+    effectiveLoginMethod: account.loginMethod || 'auto',
+    ...(account.loginMethod === 'github' && account.githubUsername
+      ? { githubUsername: account.githubUsername }
+      : {}),
+    ...(account.identity?.userId ? { accountIdentityUserId: account.identity.userId } : {}),
+    ...(account.identity?.username ? { accountIdentityUsername: account.identity.username } : {}),
+    ...(account.identity?.email ? { accountIdentityEmail: account.identity.email } : {}),
+  };
+}
+
 async function prepareLearnedAccountIdentity(session, account, site, workflow) {
+  if (session.identityInterrupted)
+    throw Error('学习期间登录已中断，请重新登录后在个人资料页点击「测试账号」');
   const identityPath = session.identitySourcePath ?? workflow?.identityPath;
   if (!identityPath) return null;
   const url = new URL(identityPath, site.loginUrl);
-  if (!bgCheckinState.N(site, url.href)) throw Error('学习的身份核验页不在本站');
+  if (!learningTasks.isSameOrigin(site, url.href)) throw Error('学习的身份核验页不在本站');
   const sample = session.learnedIdentities?.[url.pathname + url.hash];
   if (!sample) return null;
   if (sample.loginAt !== latestLearningLogin(session.events)?.at)
     throw Error('身份字段来自上一次登录，请在本次登录后重新打开个人资料页核验');
-  if (sample.conflict) throw Error('学习期间身份核验页出现过不同用户 ID，请确认目标账号后重新学习');
-  const identity = sample.identity;
+  if (sample.conflict)
+    throw Error('学习期间个人资料页出现过不同账号身份，请确认目标账号后重新学习');
+  const samples = Object.values(session.learnedIdentities).filter(
+    (other) => other.loginAt === sample.loginAt,
+  );
+  if (
+    samples.some(
+      (other) => other.conflict || conflictingIdentitySamples(other.identity, sample.identity),
+    )
+  )
+    throw Error('本次登录的不同页面出现过不同账号身份，请确认目标账号后重新学习');
+  const matchingApi =
+    sample.identity.source === 'visible'
+      ? findIdentityOwner(
+          sample.identity,
+          samples.map((other) => other.identity).filter((identity) => identity.source === 'api'),
+        )
+      : null;
+  const identity = chooseLearnedIdentity(sample.identity, matchingApi);
   const accounts = await bgPlatformState.t.get(bgPlatformState.r.accounts, []),
     sites = await bgPlatformState.t.get(bgPlatformState.r.sites, []);
   const current = accounts.find((item) => item.id === account.id);
   if (!current || current.siteId !== site.id) throw Error('学习目标账号归属已改变');
-  if (
-    (current.identity?.userId || current.identity?.username || current.identity?.email) &&
-    compareAccountIdentity(identity, current.username, current.identity?.userId, {
-      expectedIdentity: current.identity,
-    }).match !== 'confirmed'
-  )
-    throw Error('学习页身份与本账号原有绑定不符，已保留原绑定，请确认当前登录账号');
-  if (
-    !identity.userId &&
-    compareAccountIdentity(identity, current.username, undefined, {
-      expectedIdentity: current.identity,
-    }).match !== 'confirmed'
-  )
-    throw Error('学习页登录名未能精确核对到本账号，已保留原绑定');
-  if (
-    Object.values(session.learnedIdentities ?? {}).some(
-      (other) =>
-        other.loginAt === sample.loginAt && conflictingIdentitySamples(other.identity, identity),
-    )
-  )
-    throw Error('本次登录的不同页面出现过不同账号身份，请确认目标账号后重新学习');
-  const conflict = findIdentityOwner(
-    identity,
-    Kp(accounts, sites, site)
-      .filter((item) => item.id !== account.id)
-      .map((item) => ({ ...item.identity, label: item.label || item.username })),
-  );
-  if (conflict) throw Error('学习页用户 ID 已绑定给本站其他账号，已保留原有账号数据');
+  const comparison = compareLearningIdentity(identity, learningIdentityTarget(current));
+  if (comparison.match !== 'confirmed')
+    throw Error(
+      current.identity
+        ? '学习页身份与本账号原有绑定不符，已保留原绑定，请确认当前登录账号'
+        : '学习页登录名或邮箱未能精确核对到本账号，请确认当前登录账号',
+    );
+  const otherIdentities = accountsForSite(accounts, sites, site)
+    .filter((item) => item.id !== account.id && item.identity)
+    .map((item) => item.identity);
+  if (findIdentityOwner(identity, otherIdentities))
+    throw Error('学习页身份已绑定给本站其他账号，已保留原有账号数据');
   return identity;
 }
 
-function prepareLearnedIdentitySource(session, site, identity) {
+function prepareLearnedIdentitySource(session, site, identity, retainedProfile) {
   if (!identity) return null;
   const preferred = session.learnedIdentities?.[session.identitySourcePath];
   const samples = Object.values(session.learnedIdentities ?? {}).filter(
@@ -2152,39 +2379,45 @@ function prepareLearnedIdentitySource(session, site, identity) {
       !conflictingIdentitySamples(sample.identity, identity),
   );
   if (!samples.length) return null;
-  const page = preferred?.sourceDescriptor?.pageFields
-    ? preferred.sourceDescriptor
+  const profile = retainedProfile ?? preferred?.sourceDescriptor;
+  const page = profile?.pagePath
+    ? profile
     : (samples.find((sample) => sample.selectedFields?.length)?.sourceDescriptor ??
       samples.find((sample) => sample.sourceDescriptor.pageFields)?.sourceDescriptor);
-  const api = [...samples]
-    .reverse()
-    .find((sample) => sample.sourceDescriptor.endpoint)?.sourceDescriptor;
+  const api = preferred?.sourceDescriptor?.endpoint
+    ? preferred.sourceDescriptor
+    : samples.findLast((sample) => sample.sourceDescriptor.endpoint)?.sourceDescriptor;
+  const saved = readIdentitySource(site);
+  const pageSource =
+    page && !page.pageFields && saved?.pagePath && sameLearningPath(saved.pagePath, page.pagePath)
+      ? saved
+      : page;
   return {
-    ...readIdentitySource(site),
+    ...saved,
     ...(api ? { endpoint: api.endpoint, responseFields: api.responseFields } : {}),
     ...(page
       ? {
           pagePath: page.pagePath,
-          pageFields: page.pageFields,
-          pageFieldRules: page.pageFieldRules,
+          pageFields: pageSource.pageFields,
+          pageFieldRules: pageSource.pageFieldRules,
         }
       : {}),
   };
 }
 
-async function Im(e, i, o = {}) {
-  let s = await bgProxiesState.Mm(e);
+async function toggleLearning(e, i, o = {}) {
+  let s = await learningProxies.findLearningSession(e);
   if (!s) {
     let n = await bgPlatformState.t.get(bgPlatformState.r.accounts, []),
       a = n.find((t) => t.id === e);
     if (!a) return { ok: !1, error: `账号不存在` };
-    let o = Of(Object.entries(await chrome.storage.session.get(null))).active,
-      s = Df(o, { accountId: e, siteId: a.siteId, kind: i });
+    let o = classifySessions(Object.entries(await chrome.storage.session.get(null))).active,
+      s = canStartLearningSession(o, { accountId: e, siteId: a.siteId, kind: i });
     if (!s.allowed) {
       let e = n.find((e) => e.id === s.conflict.accountId);
       return {
         ok: !1,
-        error: `本站账号「${e?.label || e?.username || s.conflict.accountId}」正在学习${Yp(s.conflict.kind ?? `checkin`)}流程；同站点只能有一条录制，请先结束或放弃那条学习`,
+        error: `本站账号「${e?.label || e?.username || s.conflict.accountId}」正在学习${learningKindLabel(s.conflict.kind ?? `checkin`)}流程；同站点只能有一条录制，请先结束或放弃那条学习`,
       };
     }
   }
@@ -2199,11 +2432,11 @@ async function Im(e, i, o = {}) {
     let u = await bgPlatformState.t.get(bgPlatformState.r.accounts, []),
       d = u.find((t) => t.id === e),
       f = await bgPlatformState.t.get(bgPlatformState.r.sites, []),
-      p = d ? bgSitesState.Y(s.siteId, f) : void 0;
+      p = d ? learningSites.getConfig(s.siteId, f) : void 0;
     if (!d || !p) return { ok: !1, error: `学习目标账号或站点不存在` };
     if (d.siteId !== s.siteId)
       return { ok: !1, error: `学习账号已移到其他站点，本次录制不能写入其他站点的流程` };
-    let m = await zm(s.tabId, s.runId);
+    let m = await flushLearningEvents(s.tabId, s.runId);
     if (!m.ok) return { ok: !1, error: m.error ?? `学习动作尚未保存，请返回学习标签页后重试` };
     let h = m.challengeSeen === !0,
       _ = s.tabId,
@@ -2224,39 +2457,35 @@ async function Im(e, i, o = {}) {
         ok: !1,
         error: `本次只学登录，不产出签到流程；「登录即签到」请用「学习本站流程」完成`,
       };
-    if (b && !ed(s.events, c))
+    if (b && !canLearnLoginAsCheckin(s.events, c))
       return {
         ok: !1,
         error: `还不能按「登录即签到」保存：需要先登录成功并进入站内页面，且本次演示没有点到过签到按钮。请继续演示（或点「结束学习」按现有内容保存）`,
       };
-    let C = Jp(d),
-      w = vf(p, s.events, l, {
+    const { identityPath, retainedProfile } = readLearningProfile(s, p);
+    let C = personalAccountTexts(d),
+      w = buildLearningArtifacts(p, s.events, l, {
         loginAsCheckin: S,
         personalTexts: C,
-        identityPath: s.identitySourcePath,
+        identityPath,
       }),
       T =
-        w.checkin?.kind === `login-as-checkin`
-          ? (_f(p, s.events, { personalTexts: C, identityPath: s.identitySourcePath })?.workflow ??
-            null)
+        w.checkin?.kind === `login-as-checkin` &&
+        s.identitySourceLoginAt === latestLearningLogin(s.events)?.at &&
+        identityPath
+          ? {
+              route: [identityPath],
+              identityPath,
+            }
           : null,
-      E = s.endLearningPrompted === !0,
-      D = bf({
-        intent: l,
-        loginAsCheckinRequested: b,
-        artifacts: w,
-        loginAsCheckinPossible: ed(s.events, c),
-        alreadyPrompted: E,
-      })
-        ? bgLearningState.xf
-        : Sf({
-              intent: l,
-              artifacts: w,
-              checkinEvidence: $u(s.events, c).checkin,
-              alreadyPrompted: E,
-            })
-          ? bgLearningState.Cf
-          : null;
+      D = learningCompletionPrompt(
+        l,
+        b,
+        w,
+        canLearnLoginAsCheckin(s.events, c),
+        s.endLearningPrompted === true,
+        summarizeLearning(s.events, c).checkin,
+      );
     if (D)
       return (await bgLearningState.qp.run(async () => {
         let e = await bgPlatformState.n.get(bgLearningState.a(_), null);
@@ -2279,23 +2508,26 @@ async function Im(e, i, o = {}) {
       ee = [...w.notices];
     let te = [],
       ne = (e) => {
-        let [t] = bgCheckinState.Et(e);
+        let [t] = learningTasks.siteConfigErrors(e);
         return t !== void 0 && (te.push(t), !0);
       },
       re = p;
     for (let e of (m.unlearnedNotes ?? []).slice(0, 4)) ee.push(e);
     if (w.login) {
       let e = w.login,
-        n = ip(e, p);
+        n = buildLearnedLoginPatch(e, p);
       if (!ne({ ...p, ...n })) {
         try {
-          await bgSitesState.store.updateSite(p.id, n);
+          await learningSites.update(p.id, n);
         } catch (e) {
           A.push(e instanceof Error ? e.message : String(e));
         }
         if (A.length === 0) {
-          let n = bgSitesState.Y(p.id, await bgPlatformState.t.get(bgPlatformState.r.sites, [])),
-            i = sp(e, n);
+          let n = learningSites.getConfig(
+              p.id,
+              await bgPlatformState.t.get(bgPlatformState.r.sites, []),
+            ),
+            i = validateLearnedLoginPatch(e, n);
           i.ok ? (k.push(`login`), n && (re = n)) : A.push(i.error);
         }
       }
@@ -2305,7 +2537,6 @@ async function Im(e, i, o = {}) {
       const source = b ? `explicit` : existing.learnedLoginAsCheckinSource;
       let e = {
         checkin: {
-          ...existing,
           method: `none`,
           learnedLoginAsCheckin: !0,
           ...(source ? { learnedLoginAsCheckinSource: source } : {}),
@@ -2322,15 +2553,18 @@ async function Im(e, i, o = {}) {
       };
       if (!ne({ ...re, ...e })) {
         try {
-          await bgSitesState.store.updateSite(p.id, e);
+          await learningSites.update(p.id, e);
         } catch (e) {
           A.push(e instanceof Error ? e.message : String(e));
         }
         if (A.length === 0) {
-          let e = bgSitesState.Y(p.id, await bgPlatformState.t.get(bgPlatformState.r.sites, [])),
-            n = Af(e?.checkin);
+          let e = learningSites.getConfig(
+              p.id,
+              await bgPlatformState.t.get(bgPlatformState.r.sites, []),
+            ),
+            n = validateLearnedLoginCheckin(e?.checkin);
           n.ok
-            ? !e || !bgSitesState.se(e)
+            ? !e || !learningSites.isLearnedLoginCheckin(e)
               ? A.push(`学到的「登录即签到」写入后被站点默认配置覆盖，请重试`)
               : (k.push(`checkin`), (O = `login-as-checkin`), (re = e))
             : A.push(n.error);
@@ -2339,8 +2573,8 @@ async function Im(e, i, o = {}) {
     } else if (
       w.checkin?.kind === `workflow` &&
       A.length === 0 &&
-      bgSitesState.ue(p) &&
-      $u(s.events, c).checkin === `none`
+      learningSites.hasBuiltinWorkflowStep(p) &&
+      summarizeLearning(s.events, c).checkin === `none`
     )
       ee.push(`本次未录到签到或抽奖动作，保留原有专用流程；已录到的登录配置照常更新`);
     else if (w.checkin?.kind === `workflow` && A.length === 0) {
@@ -2350,36 +2584,27 @@ async function Im(e, i, o = {}) {
           `这次演示里没有点到真正的签到按钮（当天已签到、按钮已变成「已签到」时也会这样）。请在按钮可点时重新演示：先登录 → 进入能看到当前账号的页面 → 点击「立即签到」→ 再点「结束学习」；已经签到的当天无法学习签到流程`,
         );
       else {
-        let n = bgCheckinState.st(p, e.workflow);
+        let n = learningTasks.workflowErrors(p, e.workflow);
         if (n.length > 0) A.push(`学到的流程未通过校验：${n[0]}`);
         else {
-          let {
-              entry: n,
-              url: i,
-              learnedLoginAsCheckin: a,
-              learnedLoginAsCheckinSource: o,
-              ...s
-            } = p.checkin ?? {},
-            c = {
-              checkin: {
-                ...s,
-                method: `workflow`,
-                workflow: e.workflow,
-                workflowReplayDisabled: !1,
-              },
-            };
+          let c = {
+            checkin: {
+              method: `workflow`,
+              workflow: e.workflow,
+            },
+          };
           if (!ne({ ...re, ...c })) {
             try {
-              await bgSitesState.store.updateSite(p.id, c);
+              await learningSites.update(p.id, c);
             } catch (e) {
               A.push(e instanceof Error ? e.message : String(e));
             }
             if (A.length === 0) {
-              let n = bgSitesState.Y(
+              let n = learningSites.getConfig(
                   p.id,
                   await bgPlatformState.t.get(bgPlatformState.r.sites, []),
                 ),
-                i = jf(e.workflow, n?.checkin);
+                i = validateSavedWorkflow(e.workflow, n?.checkin);
               i.ok ? (k.push(`checkin`), (O = `workflow`), n && (re = n)) : A.push(i.error);
             }
           }
@@ -2392,16 +2617,16 @@ async function Im(e, i, o = {}) {
       );
     if (k.length && A.length === 0 && learnedIdentity)
       try {
-        const learnedSource = prepareLearnedIdentitySource(s, re, learnedIdentity);
+        const learnedSource = prepareLearnedIdentitySource(s, re, learnedIdentity, retainedProfile);
         if (learnedSource) {
-          await bgSitesState.store.updateSite(p.id, {
+          await learningSites.update(p.id, {
             identitySource: { ...learnedSource, learnedAt: Date.now() },
           });
           ee.push(
             `已学会本站身份读取位置${learnedSource.endpoint ? `（接口 ${learnedSource.endpoint}）` : `（页面 ${learnedSource.pagePath}）`}，本站现有和新增账号统一复用；各账号单独保存自己的身份值`,
           );
         }
-        await bgAccountsState.store.saveAccountIdentity(d.id, learnedIdentity, {
+        await learningAccounts.saveIdentity(d.id, learnedIdentity, {
           preserveBinding: !0,
         });
         ee.push(
@@ -2412,10 +2637,15 @@ async function Im(e, i, o = {}) {
       } catch (error) {
         A.push(error instanceof Error ? error.message : String(error));
       }
-    let ie = up({ saved: k, notices: ee, failures: A, siteConfigBlockers: te });
+    let ie = summarizeLearningSaveResult({
+      saved: k,
+      notices: ee,
+      failures: A,
+      siteConfigBlockers: te,
+    });
     if (!ie.ok) return { ok: !1, error: ie.error };
     let ae = ie.notices;
-    (await Vm(s), bgPlatformState.notifyStatusChanged());
+    (await endLearningSession(s), bgPlatformState.notifyStatusChanged());
     let j = [...ae, ...(h ? [bgLearningState.Xp] : [])];
     return {
       ok: !0,
@@ -2429,12 +2659,11 @@ async function Im(e, i, o = {}) {
           savedKinds: k,
           intent: l === `login` ? `login` : `both`,
           ...(O ? { checkinSavedAs: O } : {}),
-          ...(ed(s.events, c) ? { loginAsCheckinAvailable: !0 } : {}),
           ...(j.length ? { warnings: j } : {}),
           report: (() => {
-            let e = Ap(s.events, c, {
+            let e = buildLearningNotices(s.events, c, {
               loginAsCheckin: O === `login-as-checkin`,
-              hasStoredLoginConfig: Ep(re, d.loginMethod),
+              hasStoredLoginConfig: isCustomLoginFormConfig(re, d.loginMethod),
               siteCheckinMethod: re.checkin?.method,
               saveFailed: A.length > 0,
             });
@@ -2447,25 +2676,30 @@ async function Im(e, i, o = {}) {
   let c = (await bgPlatformState.t.get(bgPlatformState.r.accounts, [])).find((t) => t.id === e);
   if (!c) return { ok: !1, error: `账号不存在` };
   let l = await bgPlatformState.t.get(bgPlatformState.r.sites, []),
-    u = bgSitesState.Y(c.siteId, l);
+    u = learningSites.getConfig(c.siteId, l);
   if (!u) return { ok: !1, error: `站点配置不存在` };
-  if ((await bgCheckinState.Z.active())?.accountId === e)
+  if ((await learningTasks.getActiveTask())?.accountId === e)
     return { ok: !1, error: `该账号正在签到，请先停止任务` };
-  let d = bgCheckinState.wh(u),
-    f = await bgCheckinState.Eh(u);
+  let d = learningTasks.getCheckinUrl(u),
+    f = await learningTasks.findSiteTab(u);
   if (f != null) {
-    let e = await bgCheckinState.Oh(c, u);
-    (e.ok && bgProxiesState.Zo(e.proxy, await bgProxiesState.we())) || (f = void 0);
+    let e = await learningTasks.resolveAccountProxy(c, u);
+    (e.ok &&
+      learningProxies.matchesControlledProxy(
+        e.proxy,
+        await learningProxies.getControlledProxy(),
+      )) ||
+      (f = void 0);
   }
-  let p = await bgCheckinState.Oh(c, u);
+  let p = await learningTasks.resolveAccountProxy(c, u);
   if (!p.ok) return { ok: !1, error: p.error };
-  if (await bgCheckinState.Z.busy())
+  if (await learningTasks.isQueueBusy())
     return {
       ok: !1,
       error: `有签到任务正在执行或排队，请等它完成后再开始学习（学习与签到不能同时使用代理）`,
     };
   if (p.proxy) {
-    let { active: e } = Of(Object.entries(await chrome.storage.session.get(null)));
+    let { active: e } = classifySessions(Object.entries(await chrome.storage.session.get(null)));
     if (e.length > 0)
       return { ok: !1, error: `已有账号正在学习流程；学习会话之间不能互相打断，请先结束那一条` };
   }
@@ -2477,29 +2711,32 @@ async function Im(e, i, o = {}) {
   }
   let h = !1;
   if (p.proxy) {
-    if (!(await bgProxiesState.W.acquire(m, p.proxy).catch(() => !1)))
+    if (!(await learningProxies.acquire(m, p.proxy).catch(() => !1)))
       return (
-        f ?? (await bgCheckinState.Pp(m).catch(() => {})),
+        f ?? (await learningTasks.closeTaskTab(m).catch(() => {})),
         { ok: !1, error: `代理正被其他任务占用，请等它完成后再开始学习` }
       );
     h = !0;
   }
-  let g = bgProxiesState.Qo(p.proxy, await bgProxiesState.we());
+  let g = learningProxies.describeProxyMismatch(
+    p.proxy,
+    await learningProxies.getControlledProxy(),
+  );
   if (g)
     return (
       await bgPlatformState.n.remove(bgLearningState.a(m)).catch(() => {}),
-      h && (await bgProxiesState.W.release(m).catch(() => {})),
-      f ?? (await bgCheckinState.Pp(m).catch(() => {})),
+      h && (await learningProxies.release(m).catch(() => {})),
+      f ?? (await learningTasks.closeTaskTab(m).catch(() => {})),
       { ok: !1, error: g }
     );
   if (f == null)
     try {
-      await bgCheckinState.kh(m, d);
+      await learningTasks.navigateTaskTab(m, d);
     } catch (e) {
       return (
         await bgPlatformState.n.remove(bgLearningState.a(m)).catch(() => {}),
-        await bgProxiesState.W.release(m).catch(() => {}),
-        await bgCheckinState.Pp(m).catch(() => {}),
+        await learningProxies.release(m).catch(() => {}),
+        await learningTasks.closeTaskTab(m).catch(() => {}),
         { ok: !1, error: `学习页面加载失败：${e instanceof Error ? e.message : String(e)}` }
       );
     }
@@ -2514,10 +2751,23 @@ async function Im(e, i, o = {}) {
     tabId: m,
     createdAt: Date.now(),
     events: [],
-    personalTexts: Jp(c),
+    personalTexts: personalAccountTexts(c),
+    savedPages: readSavedWorkflowPages(u),
     identitySite: {
       id: u.id,
       loginUrl: u.loginUrl,
+      ...learningIdentityTarget(c),
+      selectors: u.selectors,
+      successIndicator: u.successIndicator,
+      ...(checkinMethod === 'button'
+        ? {
+            checkin: {
+              method: checkinMethod,
+              buttonSelector: u.checkin.buttonSelector,
+              alreadySelector: u.checkin.alreadySelector,
+            },
+          }
+        : {}),
       adapter: { family: u.adapter?.family },
       identitySource: readIdentitySource(u),
       ...(u.tokenConfig ? { tokenConfig: u.tokenConfig } : {}),
@@ -2526,11 +2776,11 @@ async function Im(e, i, o = {}) {
   };
   (await bgPlatformState.n.set(bgLearningState.a(m), _),
     await chrome.tabs.update(m, { active: !0 }).catch(() => {}));
-  let v = np(u),
+  let v = getLoginOrigin(u),
     y = !1;
   for (let e = 0; e < 50 && !y; e += 1) {
     try {
-      rp((await chrome.tabs.get(m)).url, v) &&
+      isUrlOrigin((await chrome.tabs.get(m)).url, v) &&
         (y =
           (await chrome.tabs.sendMessage(m, { type: `LEARN_MODE`, learning: _ }, { frameId: 0 }))
             ?.ok === !0);
@@ -2538,7 +2788,7 @@ async function Im(e, i, o = {}) {
     y || (await new Promise((e) => setTimeout(e, 150)));
   }
   return (
-    y && (await Rm(m, _, v)),
+    y && (await navigateLearningTab(m, _, v)),
     y
       ? {
           ok: !0,
@@ -2546,24 +2796,25 @@ async function Im(e, i, o = {}) {
             learning: { active: !0, eventCount: 0, tabId: m, kind: learningKind, checkinMethod },
           },
         }
-      : (await Vm(_), { ok: !1, error: `学习页面尚未准备好，未开始录制；请等待页面加载完成后重试` })
+      : (await endLearningSession(_),
+        { ok: !1, error: `学习页面尚未准备好，未开始录制；请等待页面加载完成后重试` })
   );
 }
 
-async function Lm(e, t) {
+async function findSameOriginFrames(e, t) {
   try {
     let n = await chrome.webNavigation.getAllFrames({ tabId: e });
     if (!n) return;
     let r = new Set([0]);
-    for (let e of n) e.frameId != null && (t == null || rp(e.url, t)) && r.add(e.frameId);
+    for (let e of n) e.frameId != null && (t == null || isUrlOrigin(e.url, t)) && r.add(e.frameId);
     return [...r];
   } catch {
     return;
   }
 }
 
-async function Rm(e, t, n) {
-  let r = await Lm(e, n);
+async function navigateLearningTab(e, t, n) {
+  let r = await findSameOriginFrames(e, n);
   if (!r)
     return (
       (await chrome.tabs.sendMessage(e, { type: `LEARN_MODE`, learning: t }).catch(() => void 0))
@@ -2582,12 +2833,12 @@ async function Rm(e, t, n) {
 async function resumeLearningNavigation(tabId, url) {
   const learningSession = await bgPlatformState.n.get(bgLearningState.a(tabId), null);
   if (!learningSession) return !1;
-  const siteOrigin = await Pm(learningSession);
-  if (!rp(url, siteOrigin)) return !1;
-  return Rm(tabId, learningSession, siteOrigin);
+  const siteOrigin = await getLearningAccountSession(learningSession);
+  if (!isUrlOrigin(url, siteOrigin)) return !1;
+  return navigateLearningTab(tabId, learningSession, siteOrigin);
 }
 
-async function zm(e, t) {
+async function flushLearningEvents(e, t) {
   let n = await chrome.tabs
     .sendMessage(e, { type: `FLUSH_LEARNING`, runId: t }, { frameId: 0 })
     .catch(() => ({
@@ -2646,22 +2897,24 @@ async function zm(e, t) {
   };
 }
 
-async function Bm(e) {
-  await Rm(e, null, null);
+async function stopLearningNavigation(e) {
+  await navigateLearningTab(e, null, null);
 }
 
-async function Vm(e) {
-  (await Bm(e.tabId),
+async function endLearningSession(e) {
+  (await stopLearningNavigation(e.tabId),
     await bgLearningState.qp.run(async () => {
       (await bgPlatformState.n.get(bgLearningState.a(e.tabId), null))?.runId === e.runId &&
         (await bgPlatformState.n.remove(bgLearningState.a(e.tabId)));
     }),
-    await bgProxiesState.W.release(e.tabId).catch(() => {}));
+    await learningProxies.release(e.tabId).catch(() => {}));
 }
 
-async function Hm() {
-  let { active: e, expired: t } = Of(Object.entries(await chrome.storage.session.get(null)));
-  for (let e of t) await bgCheckinState.Em(e);
+async function getLearningState() {
+  let { active: e, expired: t } = classifySessions(
+    Object.entries(await chrome.storage.session.get(null)),
+  );
+  for (let e of t) await endLearningSession(e);
   return {
     ok: !0,
     feature: {
@@ -2672,554 +2925,267 @@ async function Hm() {
         kind: e.kind ?? `checkin`,
         checkinMethod: e.checkinMethod,
         active: !0,
-        guide: ld($u(e.events, e.kind ?? `checkin`), e.checkinMethod),
-        ...(ed(e.events, e.kind ?? `checkin`) ? { loginAsCheckinAvailable: !0 } : {}),
+        guide: buildLearningGuide(
+          summarizeLearning(e.events, e.kind ?? `checkin`),
+          e.checkinMethod,
+        ),
         ...(e.preview ? { preview: e.preview } : {}),
       })),
     },
   };
 }
 
-async function Um(e) {
-  let t = await bgProxiesState.Mm(e);
+async function cancelLearning(e) {
+  let t = await learningProxies.findLearningSession(e);
   return t
-    ? (await Vm(t),
+    ? (await endLearningSession(t),
       bgPlatformState.notifyStatusChanged(),
       { ok: !0, feature: { learning: { active: !1, eventCount: 0, tabId: t.tabId } } })
     : { ok: !1, error: `该账号当前没有在进行的签到学习` };
 }
 
-async function Wm(e, t, r) {
-  let i = t.tab?.id;
-  if (i == null) return { ok: !1, error: `学习事件缺少顶层标签页` };
-  let o = await bgPlatformState.n.get(bgLearningState.a(i), null);
-  if (!o || o.runId !== r) return { ok: !1, error: `学习会话已结束` };
-  if (!(await Fm(o, t))) return { ok: !1, error: `学习事件来自本站之外的页面，已忽略` };
-  let s = Uf(e);
-  if (!s) return { ok: !1, error: `学习事件格式无效` };
-  let c = Mf(o, s);
-  if (!c.ok) return (c.expired && (await bgCheckinState.Em(o)), { ok: !1, error: c.error });
-  let l;
-  try {
-    l = nr(c.learning.events);
-  } catch {}
-  let u = l ? { ...c.learning, preview: l } : c.learning;
-  return (
-    await bgPlatformState.n.set(bgLearningState.a(i), u),
-    {
-      ok: !0,
-      feature: {
-        learning: {
-          active: !0,
-          eventCount: c.learning.events.length,
-          tabId: i,
-          ...(l ? { preview: l } : {}),
-        },
+async function recordLearningEvent(event, sender, runId) {
+  const tabId = sender.tab?.id;
+  if (tabId == null) return { ok: false, error: '学习事件缺少顶层标签页' };
+  const session = await bgPlatformState.n.get(bgLearningState.a(tabId), null);
+  if (!session || session.runId !== runId) return { ok: false, error: '学习会话已结束' };
+  const site = await getLearningSite(session);
+  if (!isUrlOrigin(sender.url ?? sender.tab.url, getLoginOrigin(site)))
+    return { ok: false, error: '学习事件来自本站之外的页面，已忽略' };
+  const recorded = normalizeLearningEvent(event);
+  if (!recorded) return { ok: false, error: '学习事件格式无效' };
+  const result = appendLearningEvent(session, recorded);
+  if (!result.ok) {
+    if (result.expired) await endLearningSession(session);
+    return { ok: false, error: result.error };
+  }
+  const { learning } = result;
+  learning.preview = summarizeRecentActions(learning.events);
+  if (learning.kind !== 'login' && learning.checkinMethod !== 'none') {
+    const { identityPath } = readLearningProfile(learning, site);
+    const { checkinAction } = readCheckinRecording(site, learning.events, identityPath);
+    learning.recordedCheckinPath = checkinAction && resolveActionPath(site, checkinAction);
+  }
+  const progress = await saveLearningProgress(tabId, learning);
+  return {
+    ...progress,
+    feature: {
+      learning: {
+        active: true,
+        eventCount: learning.events.length,
+        tabId,
+        preview: learning.preview,
       },
-    }
-  );
+    },
+  };
 }
-
-Object.assign(bgLearningState, {
-  Qn,
-  $n,
-  er,
-  tr,
-  nr,
-  bu,
-  xu,
-  Su,
-  Cu,
-  wu,
-  Eu,
-  Du,
-  Ou,
-  ku,
-  Au,
-  Iu,
-  Hu,
-  Uu,
-  Wu,
-  Gu,
-  Ku,
-  qu,
-  Ju,
-  Yu,
-  Zu,
-  Qu,
-  $u,
-  ed,
-  cd,
-  ld,
-  Id,
-  Ld,
-  Rd,
-  zd,
-  Bd,
-  Vd,
-  Hd,
-  Ud,
-  Wd,
-  Gd,
-  Kd,
-  qd,
-  Jd,
-  Yd,
-  J,
-  Zd,
-  Qd,
-  $d,
-  ef,
-  tf,
-  nf,
-  rf,
-  of,
-  sf,
-  cf,
-  lf,
-  uf,
-  df,
-  ff,
-  pf,
-  hf,
-  gf,
-  _f,
-  vf,
-  yf,
-  bf,
-  Sf,
-  wf,
-  Tf,
-  Ef,
-  Df,
-  Of,
-  kf,
-  Af,
-  jf,
-  Mf,
-  Nf,
-  Pf,
-  Ff,
-  If,
-  Lf,
-  Rf,
-  Bf,
-  Vf,
-  Hf,
-  Uf,
-  Wf,
-  Zf,
-  Qf,
-  tp,
-  np,
-  rp,
-  ip,
-  sp,
-  cp,
-  lp,
-  up,
-  mp,
-  hp,
-  gp,
-  _p,
-  vp,
-  yp,
-  bp,
-  xp,
-  Ep,
-  Dp,
-  Ap,
-  jp,
-  Mp,
-  Kp,
-  Jp,
-  Yp,
-  Pm,
-  Fm,
-  recordLearningIdentity,
-  sanitizeLearnedIdentitySource,
-  latestLearningLogin,
-  prepareLearnedAccountIdentity,
-  prepareLearnedIdentitySource,
-  Im,
-  Lm,
-  Rm,
-  zm,
-  Bm,
-  Vm,
-  Hm,
-  Um,
-  Wm,
-});
 
 export async function handleLearningMessage(e, i) {
   switch (e.type) {
     case `TOGGLE_LEARNING`:
-      return bgEntryState.Q(i)
+      return isExtensionPage(i)
         ? bgPlatformState.X(async () => {
             try {
-              return await Im(e.accountId, e.kind, { loginAsCheckin: e.loginAsCheckin === !0 });
+              return await toggleLearning(e.accountId, e.kind, {
+                loginAsCheckin: e.loginAsCheckin === !0,
+              });
             } finally {
-              let t = await bgProxiesState.Mm(e.accountId);
-              t && (await Rm(t.tabId, t, await Pm(t)));
+              let t = await learningProxies.findLearningSession(e.accountId);
+              t && (await navigateLearningTab(t.tabId, t, await getLearningAccountSession(t)));
             }
           })
         : { ok: !1, error: `仅扩展管理页可以操作学习流程` };
     case `LEARN_EVENT`:
-      return bgLearningState.qp.run(() => Wm(e.event, i, e.runId));
+      return bgLearningState.qp.run(() => recordLearningEvent(e.event, i, e.runId));
     case `LEARN_IDENTITY`:
       return bgLearningState.qp.run(() => recordLearningIdentity(e.observation, i, e.runId));
+    case `LEARN_IDENTITY_NAVIGATE`:
+      return bgLearningState.qp.run(() => requestLearningIdentityPage(e, i, e.runId));
+    case `LEARN_IDENTITY_PICK_CONSUMED`:
+      return bgLearningState.qp.run(() => clearLearningPendingIdentityPick(e.runId, i));
+    case `LEARN_IDENTITY_CLEAR`:
+      return bgLearningState.qp.run(() => clearLearningIdentity(e.runId, i));
     case `GET_LEARNING`:
-      return bgEntryState.Q(i) ? Hm() : { ok: !1, error: `仅扩展管理页可以查看学习状态` };
+      return isExtensionPage(i)
+        ? getLearningState()
+        : { ok: !1, error: `仅扩展管理页可以查看学习状态` };
     case `CANCEL_LEARNING`:
-      return bgEntryState.Q(i)
-        ? bgPlatformState.X(() => Um(e.accountId))
+      return isExtensionPage(i)
+        ? bgPlatformState.X(() => cancelLearning(e.accountId))
         : { ok: !1, error: `仅扩展管理页可以取消学习` };
   }
 }
 
-export async function handleLearningMutation(e) {
-  switch (e.action) {
-  }
-}
-
-export function initializeBackgroundLearning(step) {
-  switch (step) {
-    case 4: {
-      bgLearningState.a = (e) => `learn:${e}`;
-      break;
-    }
-    case 74: {
-      bgLearningState.Zn = 20;
-      break;
-    }
-    case 224: {
-      bgLearningState.Tu = /^\/[a-z]{2}(?:[-_][a-z]{2})?(?=\/)/i;
-      break;
-    }
-    case 225: {
-      bgLearningState.ju =
-        /(?:^|\/)(?:login|log-in|signin|sign-in|signup|sign-up|register|oauth|authorize|auth|password|reset|forgot)(?:\/|$)/i;
-      break;
-    }
-    case 226: {
-      bgLearningState.Mu = /(?:^|\/)(?:logout|log-out|signout|sign-out)(?:\/|$)/i;
-      break;
-    }
-    case 227: {
-      bgLearningState.Nu = /(?:^|\/)(?:profile|personal|account|user|me)\/?$/i;
-      break;
-    }
-    case 228: {
-      bgLearningState.Pu =
-        /(?:^|\/)(?:settings?|preferences?|config|billing|payments?|invoices?|subscription|plans?|pricing|orders?|usage|logs?|tokens?|keys?|api-?keys?|security|passwords?|passkeys?|2fa|mfa|notifications?|invites?|affiliate|referrals?)(?:\/|$)/i;
-      break;
-    }
-    case 229: {
-      bgLearningState.Fu =
-        /(?:^|\/)(?:check-?in|daily|rewards?|claim|points|lottery|draw|prize)(?:\/|$)/i;
-      break;
-    }
-    case 230: {
-      bgLearningState.Lu = bgCheckinState.xs(
-        /^(?:退出登录|退出账号|退出|登出|注销|log\s?out|sign\s?out|logout)$/i,
-      );
-      break;
-    }
-    case 231: {
-      bgLearningState.Ru = bgCheckinState.xs(
-        /(?:签到|打卡|领取|抽奖|抽签|翻牌|check[\s-]?in|daily|claim|redeem|\b(?:start\s+)?draw\b)/i,
-      );
-      break;
-    }
-    case 232: {
-      bgLearningState.zu = bgCheckinState.xs(
-        /个人(?:资料|信息|中心)|账户信息|账号信息|我的(?:账户|账号|资料|信息)|控制台|首页|设置|偏好|仪表盘|退出|登出|profile|personal|account|dashboard|console|preferences?|logout|log\s?out/i,
-      );
-      break;
-    }
-    case 233: {
-      bgLearningState.Bu = bgCheckinState.xs(/已签到|今日已|已经签到/);
-      break;
-    }
-    case 234: {
-      bgLearningState.Vu = bgCheckinState.xs(/签到成功|打卡成功|领取成功/);
-      break;
-    }
-    case 235: {
-      bgLearningState.Xu = { none: 0, action: 1, confirmed: 2, already: 3 };
-      break;
-    }
-    case 236: {
-      bgLearningState.td = [`①`, `②`, `③`, `④`];
-      break;
-    }
-    case 237: {
-      bgLearningState.nd = [`登录`, `账号页`, `签到`, `结束`];
-      break;
-    }
-    case 238: {
-      bgLearningState.rd = [`登录`, `结束`];
-      break;
-    }
-    case 239: {
-      bgLearningState.id = `检测到这次演示点了「退出登录」：会话已经断开，请重新登录后再继续演示（这段演示不建议保存）`;
-      break;
-    }
-    case 240: {
-      bgLearningState.ad = {
-        login: `在打开的站点上手动登录；全程不要点「退出登录」`,
-        profile: `先经过能显示当前账号的页面（如「个人资料 / 我的账户」），再进签到页`,
-        checkin: `点一次真正的签到/领取按钮；当天已经签过的站点学不到签到流程`,
-        done: `回到扩展里点「结束学习」保存`,
-      };
-      break;
-    }
-    case 241: {
-      bgLearningState.od = `若本站是「登录即签到」（先核对今天是否已签到，本轮登录后以签到成功提示或总额度增加为成功依据，页面上没有签到按钮），回扩展里点「登录即签到」即可保存完整流程`;
-      break;
-    }
-    case 242: {
-      bgLearningState.sd = {
-        login: `手动完成一次登录（填好账号密码并提交，或点第三方登录），全程不要点「退出登录」`,
-        profile: bgLearningState.ad.profile,
-        checkin: bgLearningState.ad.checkin,
-        done: `回到扩展里点「结束学习」保存`,
-      };
-      break;
-    }
-    case 253: {
-      bgLearningState.gd = 250;
-      break;
-    }
-    case 254: {
-      bgLearningState._d = 1e6;
-      break;
-    }
-    case 255: {
-      bgLearningState.vd = `scrollIntoView`;
-      break;
-    }
-    case 256: {
-      bgLearningState.yd = 12;
-      break;
-    }
-    case 257: {
-      bgLearningState.bd = 30;
-      break;
-    }
-    case 258: {
-      bgLearningState.xd = 3;
-      break;
-    }
-    case 259: {
-      bgLearningState.Sd = bgCheckinState.xs(
-        /签到|打卡|领取|奖励|福利|抽奖|抽签|翻牌|check[\s-]?in|claim|attendance|daily|\b(?:start\s+)?draw\b/i,
-      );
-      break;
-    }
-    case 260: {
-      bgLearningState.Cd =
-        /(?:^|\/)(?:check-?in|daily-check-?in|sign-?in|attendance|rewards?|benefit|lottery|draw|prize)(?:\/|$)/i;
-      break;
-    }
-    case 261: {
-      bgLearningState.wd = bgCheckinState.xs(
-        /个人资料|个人信息|账户信息|账号信息|我的(?:账户|账号|资料)|profile|my\s+account|account\s+(?:settings|info|details)|user\s+center/i,
-      );
-      break;
-    }
-    case 262: {
-      bgLearningState.Td = /(?:^|\/)(?:profile|personal|account|user|me)(?:\/|$)/i;
-      break;
-    }
-    case 263: {
-      bgLearningState.Ed =
-        /(?:^|\/)(?:settings?|preferences?|config|billing|payments?|invoices?|subscription|plans?|pricing|orders?|usage|logs?|tokens?|keys?|api-?keys?|security|passwords?|passkeys?|2fa|mfa|notifications?|invites?|affiliate|referrals?)(?:\/|$)/i;
-      break;
-    }
-    case 264: {
-      bgLearningState.Dd = bgCheckinState.xs(
-        /个人(?:资料|信息|中心)|账户信息|账号信息|我的(?:账户|账号|资料|信息)|控制台|首页|设置|偏好|仪表盘|退出|登出|profile|personal|account|dashboard|console|preferences?|logout|log\s?out/i,
-      );
-      break;
-    }
-    case 265: {
-      bgLearningState.Od = [...bgCheckinState.Cs, ...bgCheckinState.Ts];
-      break;
-    }
-    case 266: {
-      bgLearningState.kd = [...bgCheckinState.ws, ...bgCheckinState.Es];
-      break;
-    }
-    case 267: {
-      bgLearningState.Ad = [
-        `领取失败`,
-        `签到失败`,
-        `操作失败`,
-        `请稍后重试`,
-        `系统繁忙`,
-        `check-in failed`,
-      ];
-      break;
-    }
-    case 268: {
-      bgLearningState.jd = [
-        `请完成验证`,
-        `人机验证`,
-        `验证码`,
-        `请先登录`,
-        `登录已过期`,
-        `verify you are human`,
-      ];
-      break;
-    }
-    case 269: {
-      [...bgLearningState.kd, ...bgLearningState.Od, ...bgLearningState.Ad, ...bgLearningState.jd];
-      break;
-    }
-    case 270: {
-      bgLearningState.Md =
-        /(?:^|\/)(?:login|log-in|signin|sign-in|signup|sign-up|register|oauth|authorize|auth|logout)(?:\/|$|\?)/i;
-      break;
-    }
-    case 271: {
-      bgLearningState.Nd = /password|passwd|pwd|token|secret|captcha|otp|验证码|密码/i;
-      break;
-    }
-    case 272: {
-      bgLearningState.Pd =
-        /^(?:登录|登出|退出|退出登录|注销|注册|立即登录|去登录|免费注册|sign\s?in|sign\s?up|log\s?in|log\s?out|logout|oauth|github|google|passkey)$/i;
-      break;
-    }
-    case 273: {
-      bgLearningState.Fd =
-        /(?:^#|[?&])(?:access[_-]?token|refresh[_-]?token|id[_-]?token|token|code|state|secret|password|credential|session|auth)=/i;
-      break;
-    }
-    case 274: {
-      bgLearningState.Xd =
-        /(?:^|\/)(?:sign-?in|sign-?up|log-?in|log-?out|logout|register|auth|oauth|authorize|password|reset|forgot)(?:\/|$)/i;
-      break;
-    }
-    case 275: {
-      bgLearningState.af = /(?:^|\/)(?:profile|personal|account|user|me)\/?$/i;
-      break;
-    }
-    case 276: {
-      bgLearningState.mf = 3;
-      break;
-    }
-    case 277: {
-      bgLearningState.xf = `这次演示登录成功了，但没有录到签到动作。若本站没有签到按钮，请点账号行的「登录即签到（没有签到按钮）」保存；实际运行时先核对今天是否已签到，并以本轮登录后的签到成功提示或总额度增加作为成功依据。若本站有签到按钮，请在原页面点一次签到后再点「结束学习」。本次学习还在继续；确认只保存登录配置的话，再点一次「结束学习」`;
-      break;
-    }
-    case 278: {
-      bgLearningState.Cf = `这次演示没有录到签到动作（没有点到签到/领取按钮），保存后自动签到会回放刚才的点击，可能并不会签到。若本站没有签到按钮：请先放弃本次学习，在站点上退出登录后重新开始学习并完成一次登录，再核对今天的签到状态；运行时只有出现签到成功提示或总额度增加才记录成功。若刚才点的就是签到按钮（文案比较特别），再点一次「结束学习」即按回放流程保存`;
-      break;
-    }
-    case 279: {
-      bgLearningState.zf = new Set([
-        `Enter`,
-        `Space`,
-        `Escape`,
-        `Tab`,
-        `ArrowUp`,
-        `ArrowDown`,
-        `ArrowLeft`,
-        `ArrowRight`,
-      ]);
-      break;
-    }
-    case 280: {
-      bgLearningState.Gf = /^[A-Za-z][A-Za-z0-9_-]{0,80}$/;
-      break;
-    }
-    case 281: {
-      bgLearningState.Kf = /(?:^|[-_])_r_[0-9a-z]{1,4}_(?:$|[-_])/i;
-      break;
-    }
-    case 282: {
-      bgLearningState.qf = /^(?:radix|base-?ui)-/i;
-      break;
-    }
-    case 283: {
-      bgLearningState.Jf = /(?:^|[-_])(?:react-select|downshift)-\d+(?:[-_]|$)/i;
-      break;
-    }
-    case 284: {
-      bgLearningState.Yf = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-      break;
-    }
-    case 285: {
-      bgLearningState.Xf = 8;
-      break;
-    }
-    case 286: {
-      bgLearningState.$f = /(?:^|[\s>+~,(])#([^\s>+~,[\]]+)/g;
-      break;
-    }
-    case 287: {
-      bgLearningState.ep = /^[#.]?:r[0-9a-z]+:$/i;
-      break;
-    }
-    case 288: {
-      bgLearningState.dp = /^(?:\u26A0\uFE0F|\u2139\uFE0F|\u274C|\u26A0|\u2139)\s*/u;
-      break;
-    }
-    case 289: {
-      bgLearningState.fp = [...bgCheckinState.Cs, ...bgCheckinState.Ts];
-      break;
-    }
-    case 290: {
-      bgLearningState.pp = [...bgCheckinState.ws, ...bgCheckinState.Es];
-      break;
-    }
-    case 291: {
-      bgLearningState.Sp = `✅ 已按「登录即签到」学会：先核对今天是否已签到，本轮登录后出现签到成功提示或总额度增加才记录成功，不需要点签到按钮`;
-      break;
-    }
-    case 292: {
-      bgLearningState.Cp = `❌ 「登录即签到」未保存：没有录到登录配置`;
-      break;
-    }
-    case 293: {
-      bgLearningState.wp = `⚠️ 「登录即签到」未保存：已录到登录配置，但没有确认成功进入站内页面`;
-      break;
-    }
-    case 294: {
-      bgLearningState.Tp = `⚠️ 已按「登录即签到」保存：本次没录到登录动作（可能打开时已登录）；运行时若已登录，无法证明本轮登录拿到奖励，本次不记成功，队列继续处理下一个账号；要每轮强制退出重登，请把本站签到方式改成「退出再登录」`;
-      break;
-    }
-    case 295: {
-      bgLearningState.Op = `ℹ️ 若本站是「登录即签到」（先核对今天是否已签到，本轮登录后以签到成功提示或总额度增加为成功依据，页面上没有签到按钮）：开始学习并完成登录后，在账号行点「登录即签到」即可保存完整流程`;
-      break;
-    }
-    case 296: {
-      bgLearningState.kp = `✅ 本站签到方式为「登录即签到」：先核对今天是否已签到，本轮登录后出现签到成功提示或总额度增加才记录成功；页面上没有签到按钮属于正常情况`;
-      break;
-    }
-    case 303: {
-      bgLearningState.qp = bgProxiesState.Yn();
-      break;
-    }
-    case 304: {
-      bgLearningState.Xp = `学习过程中出现了验证码/二次验证（OTP）字段。按隐私设计，这类字段不会被学习，也不会采集任何内容；自动回放时需要你在页面上人工完成这一步。`;
-      break;
-    }
-    case 316: {
-      bgLearningState.Nm = new Map();
-      break;
-    }
-  }
-}
+export const learningStartup = {
+  initializeSessionKeys() {
+    bgLearningState.a = (e) => `learn:${e}`;
+  },
+  initializeLearningLimits() {
+    bgLearningState.Zn = 20;
+  },
+  initializeLearningStages() {
+    bgLearningState.Tu = /^\/[a-z]{2}(?:[-_][a-z]{2})?(?=\/)/i;
+    bgLearningState.ju =
+      /(?:^|\/)(?:login|log-in|signin|sign-in|signup|sign-up|register|oauth|authorize|auth|password|reset|forgot)(?:\/|$)/i;
+    bgLearningState.Mu = /(?:^|\/)(?:logout|log-out|signout|sign-out)(?:\/|$)/i;
+    bgLearningState.Nu = /(?:^|\/)(?:profile|personal|account|user|me)\/?$/i;
+    bgLearningState.Pu =
+      /(?:^|\/)(?:settings?|preferences?|config|billing|payments?|invoices?|subscription|plans?|pricing|orders?|usage|logs?|tokens?|keys?|api-?keys?|security|passwords?|passkeys?|2fa|mfa|notifications?|invites?|affiliate|referrals?)(?:\/|$)/i;
+    bgLearningState.Fu =
+      /(?:^|\/)(?:check-?in|daily|rewards?|claim|points|lottery|draw|prize)(?:\/|$)/i;
+    bgLearningState.Lu = learningTasks.expandTextPattern(
+      /^(?:退出登录|退出账号|退出|登出|注销|log\s?out|sign\s?out|logout)$/i,
+    );
+    bgLearningState.Ru = learningTasks.expandTextPattern(
+      /(?:签到|打卡|领取|抽奖|抽签|翻牌|check[\s-]?in|daily|claim|redeem|\b(?:start\s+)?draw\b)/i,
+    );
+    bgLearningState.zu = learningTasks.expandTextPattern(
+      /个人(?:资料|信息|中心)|账户信息|账号信息|我的(?:账户|账号|资料|信息)|控制台|首页|设置|偏好|仪表盘|退出|登出|profile|personal|account|dashboard|console|preferences?|logout|log\s?out/i,
+    );
+    bgLearningState.Bu = learningTasks.expandTextPattern(/已签到|今日已|已经签到/);
+    bgLearningState.Vu = learningTasks.expandTextPattern(/签到成功|打卡成功|领取成功/);
+    bgLearningState.Xu = { none: 0, action: 1, confirmed: 2, already: 3 };
+    bgLearningState.td = [`①`, `②`, `③`, `④`];
+    bgLearningState.nd = [`登录`, `账号页`, `签到`, `结束`];
+    bgLearningState.rd = [`登录`, `结束`];
+    bgLearningState.id = `检测到这次演示点了「退出登录」：会话已经断开，请重新登录后再继续演示（这段演示不建议保存）`;
+    bgLearningState.ad = {
+      login: `在打开的站点上手动登录；全程不要点「退出登录」`,
+      profile: `在个人资料页点「测试账号」。测试通过后会记住此页。再去签到页完成签到。`,
+      checkin: `按平时的方式滚动并点击签到或领取。扩展会记住签到页和操作步骤。`,
+      done: `回到扩展里点「结束学习」保存`,
+    };
+    bgLearningState.sd = {
+      login: `手动完成一次登录（填好账号密码并提交，或点第三方登录），全程不要点「退出登录」`,
+      profile: bgLearningState.ad.profile,
+      checkin: bgLearningState.ad.checkin,
+      done: `回到扩展里点「结束学习」保存`,
+    };
+  },
+  initializeRecordingRules() {
+    bgLearningState.gd = 250;
+    bgLearningState._d = 1e6;
+    bgLearningState.vd = `scrollIntoView`;
+    bgLearningState.yd = 12;
+    bgLearningState.bd = 30;
+    bgLearningState.xd = 3;
+    bgLearningState.Sd = learningTasks.expandTextPattern(
+      /签到|打卡|领取|奖励|福利|抽奖|抽签|翻牌|check[\s-]?in|claim|attendance|daily|\b(?:start\s+)?draw\b/i,
+    );
+    bgLearningState.Cd =
+      /(?:^|\/)(?:check-?in|daily-check-?in|sign-?in|attendance|rewards?|benefit|lottery|draw|prize)(?:\/|$)/i;
+    bgLearningState.wd = learningTasks.expandTextPattern(
+      /个人资料|个人信息|账户信息|账号信息|我的(?:账户|账号|资料)|profile|my\s+account|account\s+(?:settings|info|details)|user\s+center/i,
+    );
+    bgLearningState.Td = /(?:^|\/)(?:profile|personal|account|user|me)(?:\/|$)/i;
+    bgLearningState.Ed =
+      /(?:^|\/)(?:settings?|preferences?|config|billing|payments?|invoices?|subscription|plans?|pricing|orders?|usage|logs?|tokens?|keys?|api-?keys?|security|passwords?|passkeys?|2fa|mfa|notifications?|invites?|affiliate|referrals?)(?:\/|$)/i;
+    bgLearningState.Dd = learningTasks.expandTextPattern(
+      /个人(?:资料|信息|中心)|個人(?:資料|信息|中心)|账户信息|賬戶信息|账号信息|賬號信息|我的(?:账户|账号|资料|信息)|控制台|首页|首頁|设置|設置|偏好|仪表盘|儀表盤|退出|登出|profile|personal|account|dashboard|console|preferences?|logout|log\s?out/i,
+    );
+    bgLearningState.Od = [
+      ...learningTasks.getResultWords().success,
+      ...learningTasks.getResultWords().lotterySuccess,
+    ];
+    bgLearningState.kd = [
+      ...learningTasks.getResultWords().already,
+      ...learningTasks.getResultWords().lotteryAlready,
+    ];
+    bgLearningState.Ad = [
+      `领取失败`,
+      `签到失败`,
+      `操作失败`,
+      `请稍后重试`,
+      `系统繁忙`,
+      `check-in failed`,
+    ];
+    bgLearningState.jd = [
+      `请完成验证`,
+      `人机验证`,
+      `验证码`,
+      `请先登录`,
+      `登录已过期`,
+      `verify you are human`,
+    ];
+    [...bgLearningState.kd, ...bgLearningState.Od, ...bgLearningState.Ad, ...bgLearningState.jd];
+    bgLearningState.Md =
+      /(?:^|\/)(?:login|log-in|signin|sign-in|signup|sign-up|register|oauth|authorize|auth|logout)(?:\/|$|\?)/i;
+    bgLearningState.Nd = /password|passwd|pwd|token|secret|captcha|otp|验证码|密码/i;
+    bgLearningState.Pd =
+      /^(?:登录|登出|退出|退出登录|注销|注册|立即登录|去登录|免费注册|sign\s?in|sign\s?up|log\s?in|log\s?out|logout|oauth|github|google|passkey)$/i;
+    bgLearningState.Fd =
+      /(?:^#|[?&])(?:access[_-]?token|refresh[_-]?token|id[_-]?token|token|code|state|secret|password|credential|session|auth)=/i;
+    bgLearningState.Xd =
+      /(?:^|\/)(?:sign-?in|sign-?up|log-?in|log-?out|logout|register|auth|oauth|authorize|password|reset|forgot)(?:\/|$)/i;
+    bgLearningState.af = /(?:^|\/)(?:profile|personal|account|user|me)\/?$/i;
+    bgLearningState.mf = 3;
+    bgLearningState.xf = `这次演示登录成功了，但没有录到签到动作。若本站没有签到按钮，请先结束或放弃本次学习，在账号行把签到类型选为「登录即签到」，再重新学习；实际运行时先核对今天是否已签到，并以本轮登录后的签到成功提示或总额度增加作为成功依据。若本站有签到按钮，请在原页面点一次签到后再点「结束学习」。本次学习还在继续；确认只保存登录配置的话，再点一次「结束学习」`;
+    bgLearningState.Cf = `这次演示没有录到签到动作（没有点到签到/领取按钮），保存后自动签到会回放刚才的点击，可能并不会签到。若本站没有签到按钮：请先放弃本次学习，在站点上退出登录后重新开始学习并完成一次登录，再核对今天的签到状态；运行时只有出现签到成功提示或总额度增加才记录成功。若刚才点的就是签到按钮（文案比较特别），再点一次「结束学习」即按回放流程保存`;
+    bgLearningState.zf = new Set([
+      `Enter`,
+      `Space`,
+      `Escape`,
+      `Tab`,
+      `ArrowUp`,
+      `ArrowDown`,
+      `ArrowLeft`,
+      `ArrowRight`,
+    ]);
+    bgLearningState.Gf = /^[A-Za-z][A-Za-z0-9_-]{0,80}$/;
+    bgLearningState.Kf = /(?:^|[-_])_r_[0-9a-z]{1,4}_(?:$|[-_])/i;
+    bgLearningState.qf = /^(?:radix|base-?ui)-/i;
+    bgLearningState.Jf = /(?:^|[-_])(?:react-select|downshift)-\d+(?:[-_]|$)/i;
+    bgLearningState.Yf = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    bgLearningState.Xf = 8;
+    bgLearningState.$f = /(?:^|[\s>+~,(])#([^\s>+~,[\]]+)/g;
+    bgLearningState.ep = /^[#.]?:r[0-9a-z]+:$/i;
+    bgLearningState.dp = /^(?:\u26A0\uFE0F|\u2139\uFE0F|\u274C|\u26A0|\u2139)\s*/u;
+    bgLearningState.fp = [
+      ...learningTasks.getResultWords().success,
+      ...learningTasks.getResultWords().lotterySuccess,
+    ];
+    bgLearningState.pp = [
+      ...learningTasks.getResultWords().already,
+      ...learningTasks.getResultWords().lotteryAlready,
+    ];
+    bgLearningState.Sp = `✅ 已按「登录即签到」学会：先核对今天是否已签到，本轮登录后出现签到成功提示或总额度增加才记录成功，不需要点签到按钮`;
+    bgLearningState.Cp = `❌ 「登录即签到」未保存：没有录到登录配置`;
+    bgLearningState.wp = `⚠️ 「登录即签到」未保存：已录到登录配置，但没有确认成功进入站内页面`;
+    bgLearningState.Tp = `⚠️ 已按「登录即签到」保存：本次没录到登录动作（可能打开时已登录）；运行时若已登录，无法证明本轮登录拿到奖励，本次不记成功，队列继续处理下一个账号；要每轮强制退出重登，请把本站签到方式改成「退出再登录」`;
+    bgLearningState.Op = `ℹ️ 若本站是「登录即签到」（先核对今天是否已签到，本轮登录后以签到成功提示或总额度增加为成功依据，页面上没有签到按钮）：请先结束或放弃本次学习，在账号行把签到类型选为「登录即签到」，再重新学习`;
+    bgLearningState.kp = `✅ 本站签到方式为「登录即签到」：先核对今天是否已签到，本轮登录后出现签到成功提示或总额度增加才记录成功；页面上没有签到按钮属于正常情况`;
+  },
+  initializeLearningCoordinator() {
+    bgLearningState.qp = learningProxies.createOperationQueue();
+    bgLearningState.Xp = `学习过程中出现了验证码/二次验证（OTP）字段。按隐私设计，这类字段不会被学习，也不会采集任何内容；自动回放时需要你在页面上人工完成这一步。`;
+  },
+  initializeLearningSessions() {
+    bgLearningState.Nm = new Map();
+  },
+};
 
 export const learningService = Object.freeze({
-  toggle: (...args) => Im(...args),
-  cancel: (...args) => Um(...args),
+  clearSiteCookies: clearSiteCookies,
+  getSessionForTab: (tabId) => bgPlatformState.n.get(bgLearningState.a(tabId), null),
+  endSession: endLearningSession,
+  classifySessions: classifySessions,
+  ownsSessionPage: ownsSessionPage,
+  accountsForSite: accountsForSite,
+  toggle: (...args) => toggleLearning(...args),
+  cancel: (...args) => cancelLearning(...args),
   resumeNavigation: (tabId, url) => bgPlatformState.X(() => resumeLearningNavigation(tabId, url)),
-  getState: (...args) => Hm(...args),
-  recordEvent: (...args) => Wm(...args),
+  getState: (...args) => getLearningState(...args),
+  recordEvent: (...args) => recordLearningEvent(...args),
   recordIdentity: (...args) => recordLearningIdentity(...args),
   handleMessage: handleLearningMessage,
 });
+
+export {
+  checkinEvidence,
+  summarizeLearning,
+  mergeLearningEvents,
+  buildLearnedWorkflow,
+  buildLearnedLogin,
+  normalizeLearningEvent,
+  latestLearningLogin,
+};

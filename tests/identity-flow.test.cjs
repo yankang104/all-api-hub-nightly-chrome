@@ -30,18 +30,39 @@ function readScript(base, relativePath) {
           'shared',
           kind === 'content' ? 'content-support.js' : 'background-platform.js',
         ),
+        ...(kind === 'content'
+          ? [
+              'login-page.js',
+              'notices.js',
+              'account-session.js',
+              'results.js',
+              'workflow-replay.js',
+              'site-checkin.js',
+              'task-execution.js',
+            ].map((filename) => path.join(root, 'src', 'modules', 'checkin', filename))
+          : []),
         path.join(root, 'src', 'shared', 'account-identity.js'),
+        path.join(root, 'src', 'shared', 'site-login-recipes.js'),
+        path.join(root, 'src', 'modules', 'sites', 'checkin-presets.js'),
+        path.join(root, 'src', 'modules', 'sites', 'workflow-pages.js'),
+        path.join(root, 'src', 'modules', 'learning', 'progress.js'),
+        path.join(root, 'src', 'modules', 'learning', 'identity-learning.js'),
         path.join(root, 'src', 'shared', 'login-state.js'),
         path.join(root, 'src', 'shared', 'checkin-results.js'),
+        path.join(root, 'src', 'shared', 'rust-buffer.js'),
         path.join(root, 'output', 'rust', 'checkin-rules.js'),
         ...(kind === 'background' ? [path.join(root, 'src', 'entries', 'background.js')] : []),
       ].filter((filename) => fs.existsSync(filename));
   const functions = new Map();
+  const constants = new Map();
   for (const filename of files) {
     const source = fs.readFileSync(filename, 'utf8');
     const ast = acorn.parse(source, { ecmaVersion: 'latest', sourceType: 'module' });
     function visit(node) {
       if (!node || typeof node !== 'object') return;
+      if (node.type === 'VariableDeclarator' && node.id.name === 'loginReasons') {
+        constants.set(node.id.name, source.slice(node.init.start, node.init.end));
+      }
       if (node.type === 'FunctionDeclaration') {
         const found = functions.get(node.id.name) ?? [];
         found.push(source.slice(node.start, node.end));
@@ -58,10 +79,21 @@ function readScript(base, relativePath) {
     functions(...names) {
       const sharedIdentityFunctions = [
         'checkinRules',
+        'resolveSiteLogout',
+        'readSavedWorkflowPaths',
         'compareBalances',
+        'withRustF64',
+        'encodeBalanceSnapshot',
         'loginCheckinConfirmed',
+        'readPageBalanceSnapshot',
         'readIdentitySource',
+        'usesLearnedPageIdentity',
         'readIdentityFieldRules',
+        'normalizeIdentityFieldValue',
+        'readAccountIdentifiers',
+        'compareAccountIdentifiers',
+        'canBindSubmittedFormIdentity',
+        'selectAccountIdentity',
         'parseVisibleUserIdLabel',
         'identitySourceLabel',
         'identitiesEqual',
@@ -72,11 +104,17 @@ function readScript(base, relativePath) {
         'compareAccountIdentity',
         'identitySampleKey',
         'stableIdentitySamples',
+        'sameIdentityReading',
+        'readStableProfileScreenshot',
         'conflictingIdentitySamples',
         'resolveIdentityPage',
+        'getRouteNavigationPath',
         'isIdentityElementVisible',
         'loginStateLog',
         'classifyLoginState',
+        'classifyPageLoginState',
+        'canStartLogin',
+        'isLoginInterrupted',
       ];
       const implementation = [
         ...new Set([...sharedIdentityFunctions.filter((name) => functions.has(name)), ...names]),
@@ -102,7 +140,10 @@ function readScript(base, relativePath) {
             });`,
         )
         .join('\n');
-      return `${bindings}\n${implementation}`;
+      const declarations = [...constants]
+        .map(([name, value]) => `var ${name} = ${value};`)
+        .join('\n');
+      return `${bindings}\n${declarations}\n${implementation}`;
     },
   };
 }
@@ -118,7 +159,7 @@ for (const base of ['', 'output/chrome-mv3']) {
 
   for (const [kind, script, names, compare] of [
     ['content', content, ['xi', 'Ji', 'Yi', 'Xi', 'Zi'], 'Zi'],
-    ['background', background, ['br', 'Br', 'Vr', 'Hr', 'Ur'], 'Ur'],
+    ['background', background, ['compareIdentity'], 'compareIdentity'],
   ]) {
     const context = vm.createContext({});
     vm.runInContext(script.functions(...names), context);
@@ -146,10 +187,10 @@ for (const base of ['', 'output/chrome-mv3']) {
       }
     });
 
-    test(`${label}/${kind}: a bound ID requires the page to return its ID`, () => {
+    test(`${label}/${kind}: a missing ID allows an exact login name but not a page hint`, () => {
       assert.equal(
         context[compare]({ username: '3914', source: 'visible' }, '3914', '304', {}).match,
-        'unknown',
+        'confirmed',
       );
       assert.equal(
         context[compare](null, '3914', '304', { pageAccountMatch: '3914' }).match,
@@ -177,11 +218,16 @@ for (const base of ['', 'output/chrome-mv3']) {
     identitySaveOk = true,
     canSaveIdentity = true,
     pageIdentity,
+    profileScreenshots,
     stage = 'checkin',
     loginMethod = 'form',
     workflow = true,
     siteAccountCount = 2,
     pathname = '/profile',
+    identityPath = '/profile',
+    workflowRoute = ['/login', identityPath],
+    checkinPath,
+    profileLinks = [],
     identitySource,
     boundUsername,
     boundEmail,
@@ -195,10 +241,13 @@ for (const base of ['', 'output/chrome-mv3']) {
     },
     loginStates,
     pageSnapshot,
-    postLoginConfirmed = true,
+    postLoginState = loginState.status === 'authenticated'
+      ? loginState
+      : { status: 'authenticated', reason: 'logout_control', detail: '登录后已显示退出按钮' },
     identityConfirmed = false,
-    pageAccountMatch,
+    pageText = '',
     checkinMethod,
+    checkinSuccessText,
     pageResult = 'already',
     unattended = false,
     verification,
@@ -207,11 +256,16 @@ for (const base of ['', 'output/chrome-mv3']) {
     invokeCheckinHooks = false,
     checkinResult,
     workflowPhases = [],
+    beforeWorkflowAction,
     checkpointLoginForm = false,
     onIdentityPage = workflow,
     profileEntry = false,
     readIdentity,
     resolveLoginState,
+    useLoginStateResolver = false,
+    logoutSettings,
+    logoutResponse,
+    visibleLogout,
   } = {}) {
     const actions = {
       checkins: 0,
@@ -219,17 +273,23 @@ for (const base of ['', 'output/chrome-mv3']) {
       confirms: 0,
       identities: [],
       navigations: [],
+      navigationSteps: [],
       handoffs: [],
       handoffSteps: [],
       identityReads: 0,
+      visibleIdentityReads: 0,
+      profileScreenshotReads: 0,
       identityTokens: [],
       balanceReads: 0,
       savedBalances: [],
       githubLogouts: 0,
+      logoutRequests: [],
+      logoutClicks: [],
       loginReads: 0,
       oauthClicks: 0,
       credentialFills: 0,
       noticeChecks: [],
+      loginPreparations: [],
       verificationReads: 0,
       checkpoints: [],
       stages: [],
@@ -239,6 +299,7 @@ for (const base of ['', 'output/chrome-mv3']) {
     let now = 1000;
     let sampleIndex = 0;
     let latestLoginState = loginState;
+    let loginStateResolver;
     const identity = () => {
       const sample = samples ? samples[Math.min(sampleIndex++, samples.length - 1)] : pageId;
       if (sample == null) return null;
@@ -255,23 +316,50 @@ for (const base of ['', 'output/chrome-mv3']) {
       actions.verificationReads += 1;
       return verification?.(actions, phase) ?? { resolved: true, detected: false };
     }
-    const emptyStorage = { length: 0, key() {}, removeItem() {} };
+    const emptyStorage = {
+      length: 0,
+      key() {},
+      removeItem() {},
+      getItem() {
+        return null;
+      },
+    };
     const context = vm.createContext({
       URL,
       Date: clock,
       console: { log() {} },
-      location: {
-        href: `https://skybaby.us.ci${pathname}`,
-        origin: 'https://skybaby.us.ci',
-        pathname,
-        hash: '',
+      location: new URL(pathname, 'https://skybaby.us.ci'),
+      document: {
+        body: { innerText: pageText },
+        querySelectorAll: (selector) => {
+          if (selector === 'button, a, [role="button"]' && visibleLogout) return [visibleLogout];
+          return selector === 'a[href]'
+            ? profileLinks.filter((link) => link.getAttribute('href'))
+            : [];
+        },
       },
-      document: { body: { innerText: '' } },
+      getComputedStyle: () => ({ display: 'block', visibility: 'visible', opacity: '1' }),
       localStorage: emptyStorage,
       sessionStorage: emptyStorage,
+      fetch: async (url, options) => {
+        actions.logoutRequests.push({ url, method: options.method });
+        return { ok: true, text: async () => JSON.stringify(logoutResponse) };
+      },
+      Mf: JSON.parse,
+      O: () => true,
+      jf: (payload) => payload.message,
+      k: async (selector) => selector,
+      B: async () => null,
+      M: async (selector) => actions.logoutClicks.push(selector),
       Wm: '切换账号:',
       Km: '切换 GitHub:',
       Gm: 1,
+      Xm: '进入签到页: ',
+      Zm: '学习路线进度:',
+      sh: ['切换账号:', '切换 GitHub:', '恢复登录:'],
+      Qm: 2,
+      $m: 1,
+      eh: 3,
       rh: '个人资料身份已核验:',
       ih: '本轮已全新登录:',
       nh: 12000,
@@ -280,29 +368,26 @@ for (const base of ['', 'output/chrome-mv3']) {
       $: 300000,
       p: (site) => site.checkin?.method === 'workflow',
       rf: () => workflow,
+      af: () => workflowRoute.includes(pathname),
       cf: () => onIdentityPage,
-      sf: () => (workflow ? 'https://skybaby.us.ci/profile' : null),
-      of: () => true,
+      of: () =>
+        checkinPath === undefined ||
+        context.location.pathname + context.location.hash === checkinPath,
       lh: () => false,
       uh: () => false,
       xm: () => false,
       An: () => stage === 'relogin',
       ir: () => true,
       W: (site, url) => new URL(url).origin === new URL(site.loginUrl).origin,
-      Gi: () => pageAccountMatch,
       Uu: () => ({ kind: pageResult }),
       Dr: () => 'https://skybaby.us.ci',
-      xr: (site, log, options) => {
-        options.onResult(latestLoginState);
-        return postLoginConfirmed;
-      },
-      br: async () => false,
-      readLoginState: async () => {
-        latestLoginState = resolveLoginState
-          ? await resolveLoginState()
-          : loginStates
-            ? loginStates[Math.min(actions.loginReads, loginStates.length - 1)]
-            : loginState;
+      readLoginState: async (site, options) => {
+        actions.loginPreparations.push({ kind: 'state' });
+        if (useLoginStateResolver) latestLoginState = await loginStateResolver.wait(site, options);
+        else if (resolveLoginState) latestLoginState = await resolveLoginState();
+        else if (loginStates)
+          latestLoginState = loginStates[Math.min(actions.loginReads, loginStates.length - 1)];
+        else latestLoginState = options.stopOnLoginForm ? loginState : postLoginState;
         actions.loginReads += 1;
         return latestLoginState;
       },
@@ -317,7 +402,6 @@ for (const base of ['', 'output/chrome-mv3']) {
           logoutControl: latestLoginState.status === 'authenticated',
         };
       },
-      rr: () => pathname !== '/login',
       mr: async () => {},
       vr: async () => {
         actions.oauthClicks += 1;
@@ -338,7 +422,7 @@ for (const base of ['', 'output/chrome-mv3']) {
       qi: async (site, token, options) => {
         actions.identityReads += 1;
         actions.identityTokens.push(token ?? null);
-        if (readIdentity) return readIdentity(site, token, options);
+        if (readIdentity) return readIdentity(site, token, options, actions, context.location);
         return profileEntry && !actions.entryCalls ? null : identity();
       },
       kp: async () => {
@@ -346,12 +430,21 @@ for (const base of ['', 'output/chrome-mv3']) {
         actions.operationOrder.push('open-profile');
         return { status: 'ready' };
       },
-      Bi: () => pageIdentity ?? identity(),
+      Bi: () => {
+        actions.visibleIdentityReads += 1;
+        if (typeof pageIdentity === 'function') return pageIdentity(actions);
+        return pageIdentity === undefined ? identity() : pageIdentity;
+      },
       w: async (ms) => {
         now += ms;
       },
       U: async (site, log, options) => {
         actions.noticeChecks.push(plain(options ?? {}));
+        actions.loginPreparations.push({ kind: 'notice' });
+      },
+      lr: async (log, options) => {
+        actions.loginPreparations.push({ kind: 'terms', beforeClick: options.beforeClick });
+        return false;
       },
       di: () => {},
       Wp: () => null,
@@ -361,15 +454,17 @@ for (const base of ['', 'output/chrome-mv3']) {
       Vp: async () => verificationStep('after'),
       qm: '恢复登录:',
       Jm: 2,
-      Nf: async (site, log, callbacks) => {
+      executeSiteCheckin: async (site, log, callbacks) => {
         if (checkpointLoginForm) {
           context.An = () => true;
           context.ir = () => false;
         }
         for (const phase of workflowPhases) {
+          if (phase === 'action') beforeWorkflowAction?.(context.location);
           if (phase === 'submitted') {
             await callbacks.beforeCheckinSubmit();
             actions.checkins += 1;
+            actions.operationOrder.push('checkin');
             await callbacks.afterCheckinClick({ checkinAction: true });
             continue;
           }
@@ -377,16 +472,59 @@ for (const base of ['', 'output/chrome-mv3']) {
           actions.checkpoints.push(plain(checkpoint));
           if (checkpoint) return checkpoint;
         }
-        if (invokeCheckinHooks) await callbacks.beforeCheckinClick();
-        actions.checkins += 1;
-        actions.operationOrder.push('checkin');
+        if (invokeCheckinHooks) {
+          if (!(await callbacks.beforeCheckinClick())) return { status: 'interrupted' };
+          if (site.checkin.method === 'button') await callbacks.beforeCheckinSubmit();
+        }
+        if (!workflowPhases.includes('submitted')) {
+          actions.checkins += 1;
+          actions.operationOrder.push('checkin');
+        }
         if (invokeCheckinHooks) await callbacks.afterCheckinClick();
         if (balanceAfter) await callbacks.saveBalance(balanceAfter);
         return checkinResult ?? { status: 'already', message: '已确认签到' };
       },
     });
+    if (useLoginStateResolver) {
+      const { LoginStateResolver } = await import(
+        pathToFileURL(path.join(root, 'src/shared/login-state.js')).href
+      );
+      loginStateResolver = new LoginStateResolver({
+        readPage: (site) => context.readLoginSnapshot(site),
+        readIdentity: (site, options) => context.qi(site, undefined, options),
+        sleep: context.w,
+        now: () => now,
+      });
+    }
     vm.runInContext(
-      content.functions('xi', 'Ji', 'Yi', 'Xi', 'Zi', 'Qi', '$i', 'Zp', 'Qp', 'hh'),
+      content.functions(
+        'xi',
+        'Ji',
+        'Yi',
+        'Xi',
+        'Zi',
+        'Qi',
+        '$i',
+        'clearConfiguredLoginStorage',
+        'sf',
+        'zf',
+        'performSiteLogout',
+        'endBrowserSession',
+        'clickLogoutButton',
+        'findVisibleLogoutControl',
+        'isLogoutControlVisible',
+        'isExternalLoginMethod',
+        'resolveCheckinIdentityAction',
+        'ah',
+        'oh',
+        'ch',
+        'lh',
+        'dh',
+        'fh',
+        'ph',
+        'mh',
+        'runCheckinTask',
+      ),
       context,
     );
     const task = {
@@ -427,25 +565,45 @@ for (const base of ['', 'output/chrome-mv3']) {
         ...(identitySource ? { identitySource } : {}),
         checkin: {
           method: checkinMethod ?? (profileEntry ? 'button' : workflow ? 'workflow' : 'none'),
+          ...(checkinSuccessText ? { successText: checkinSuccessText } : {}),
+          ...logoutSettings,
           ...(profileEntry
             ? { entry: { readySelector: '#profile', steps: [{ selector: '#avatar' }] } }
             : {}),
           ...(workflow
-            ? { workflow: { route: ['/login', '/profile'], identityPath: '/profile', steps: [] } }
+            ? {
+                workflow: {
+                  route: workflowRoute,
+                  identityPath,
+                  ...(checkinPath === undefined ? {} : { checkinPath }),
+                  steps: [],
+                },
+              }
             : {}),
         },
       },
     };
-    const result = await context.hh(task, {
+    const result = await context.runCheckinTask(task, {
+      ...(profileScreenshots
+        ? {
+            async readProfileScreenshot() {
+              actions.operationOrder.push('read-profile-screenshot');
+              return profileScreenshots[actions.profileScreenshotReads++];
+            },
+          }
+        : {}),
       async saveBalance(snapshot) {
         actions.savedBalances.push(plain(snapshot));
       },
       async clearSiteCookies() {
         actions.clears += 1;
+        actions.operationOrder.push('clear-session');
         return cookies ?? { matched: 2, removed: 2, failed: 0 };
       },
       async navigate(url, log, stage) {
+        if (stage === 'login') actions.operationOrder.push('open-login');
         actions.navigations.push({ url, stage });
+        actions.navigationSteps.push(plain(log));
       },
       async needsUser(message, log) {
         actions.handoffs.push(message);
@@ -479,12 +637,640 @@ for (const base of ['', 'output/chrome-mv3']) {
     return { actions, result };
   }
 
+  function assertSwitchBeforeCheckin({ actions, result }) {
+    assert.equal(result, null);
+    assert.equal(actions.checkins, 0);
+    assert.equal(actions.clears, 1);
+    assert.deepEqual(actions.operationOrder.slice(-2), ['clear-session', 'open-login']);
+    assert.deepEqual(actions.navigations, [{ url: 'https://skybaby.us.ci/login', stage: 'login' }]);
+    assert.deepEqual(actions.handoffs, []);
+    assert.deepEqual(actions.savedBalances, []);
+    assert.deepEqual(actions.identities, []);
+  }
+
+  function profileScreenshot(fields) {
+    return { ok: true, identity: { source: 'visible', evidence: 'screenshot', ...fields } };
+  }
+
+  const screenshotProfile = {
+    unattended: true,
+    workflowRoute: ['/profile', '/check-in'],
+    checkinPath: '/check-in',
+    identitySource: { endpoint: '/account/current', pagePath: '/profile' },
+    samples: [null],
+    pageIdentity: null,
+    profileScreenshots: [
+      profileScreenshot({ userId: '304' }),
+      profileScreenshot({ userId: '304' }),
+    ],
+  };
+
+  for (const stage of ['login', 'relogin-verify']) {
+    test(`${label}: ${stage} uses the saved profile screenshot when already on the personal page without a workflow`, async () => {
+      const { actions, result } = await replay({
+        ...screenshotProfile,
+        stage,
+        workflow: false,
+        checkinMethod: stage === 'login' ? 'button' : 'relogin',
+        loginState: { status: 'authenticated', reason: 'logout_control', detail: '已登录' },
+        balanceAfter: { quota: 123, usedQuota: 0 },
+      });
+      assert.equal(result?.ok, true, result?.message);
+      assert.equal(actions.profileScreenshotReads, 2);
+      assert.equal(actions.confirms, 1);
+      assert.equal(actions.checkins, stage === 'login' ? 1 : 0);
+      assert.deepEqual(actions.savedBalances, [{ quota: 123, usedQuota: 0 }]);
+      assert.equal(actions.clears, 0);
+      assert.deepEqual(actions.navigations, []);
+    });
+  }
+
+  test(`${label}: login on the saved profile uses a matching page email before a screenshot when the API only has an unbound ID`, async () => {
+    const { SiteIdentityResolver } = await import(
+      pathToFileURL(path.join(root, 'src/shared/account-identity.js')).href
+    );
+    const email = 'member@example.test';
+    const reader = new SiteIdentityResolver({
+      getOrigin: () => 'https://skybaby.us.ci',
+      readPage: () => ({ source: 'visible', email }),
+      fetch: async () => Response.json({ id: 305 }),
+    });
+    const { actions, result } = await replay({
+      ...screenshotProfile,
+      stage: 'login',
+      workflow: false,
+      checkinMethod: 'button',
+      boundId: null,
+      boundEmail: email,
+      username: email,
+      useLoginStateResolver: true,
+      pageSnapshot: () => ({ accountShellVisible: true }),
+      readIdentity: (site, token, options) => reader.read(site, token, options),
+    });
+    assert.equal(result?.ok, true, result?.message);
+    assert.equal(actions.identityReads, 2);
+    assert.equal(actions.profileScreenshotReads, 0);
+    assert.equal(actions.confirms, 1);
+    assert.equal(actions.checkins, 1);
+  });
+
+  for (const source of ['api', 'visible']) {
+    test(`${label}: profile screenshot is skipped for a readable ${source} account`, async () => {
+      const { actions, result } = await replay({
+        ...screenshotProfile,
+        samples: [{ source, userId: '304' }],
+      });
+      assert.equal(result, null);
+      assert.equal(actions.profileScreenshotReads, 0);
+      assert.equal(actions.confirms, 1);
+      assert.deepEqual(actions.navigations, [
+        { url: 'https://skybaby.us.ci/check-in', stage: 'checkin' },
+      ]);
+    });
+  }
+
+  for (const [fields, account] of [
+    [{ userId: '304' }, {}],
+    [
+      { email: 'member@example.test' },
+      {
+        boundEmail: 'member@example.test',
+        samples: [{ source: 'api', displayName: '会员' }],
+        pageIdentity: { source: 'visible', displayName: '会员' },
+      },
+    ],
+    [{ username: 'member' }, { boundUsername: 'member' }],
+  ]) {
+    test(`${label}: profile screenshot confirms two matching ${Object.keys(fields)[0]} samples before opening check-in`, async () => {
+      const { actions, result } = await replay({
+        ...screenshotProfile,
+        ...account,
+        profileScreenshots: [profileScreenshot(fields), profileScreenshot(fields)],
+      });
+      assert.equal(result, null, result?.message);
+      assert.deepEqual(actions.operationOrder, [
+        'read-profile-screenshot',
+        'read-profile-screenshot',
+        'confirm-identity',
+      ]);
+      assert.deepEqual(actions.navigations, [
+        { url: 'https://skybaby.us.ci/check-in', stage: 'checkin' },
+      ]);
+      assert.equal(actions.checkins, 0);
+      assert.deepEqual(actions.identities, []);
+    });
+  }
+
+  test(`${label}: profile screenshot of another account returns to login before submission`, async () => {
+    const other = profileScreenshot({ userId: '303' });
+    const attempt = await replay({ ...screenshotProfile, profileScreenshots: [other, other] });
+    assert.equal(attempt.actions.profileScreenshotReads, 2);
+    assert.equal(attempt.actions.confirms, 0);
+    assertSwitchBeforeCheckin(attempt);
+  });
+
+  test(`${label}: a login form appearing after the first profile screenshot stops the second read`, async () => {
+    const { actions, result } = await replay({
+      ...screenshotProfile,
+      pageSnapshot: ({ profileScreenshotReads }) => ({
+        logoutControl: true,
+        loginForm: profileScreenshotReads > 0,
+      }),
+    });
+    assert.equal(actions.profileScreenshotReads, 1);
+    assert.equal(result?.ok, false, result?.message);
+    assert.equal(actions.checkins, 0);
+    assert.equal(actions.confirms, 0);
+    assert.equal(actions.clears, 0);
+    assert.deepEqual(actions.navigations, []);
+  });
+
+  for (const [change, afterShot, status, page, reason] of [
+    ['an expired login', 1, { sessionRejected: true }, null, /拒绝当前会话/],
+    ['a changed user ID', 2, {}, { source: 'visible', userId: '303' }, /截图.*不一致/],
+    ['a changed email', 1, {}, { source: 'visible', email: 'other@example.test' }, /截图.*不一致/],
+  ]) {
+    test(`${label}: ${change} during profile screenshot recognition prevents confirmation without a new website request`, async () => {
+      const { SiteIdentityResolver } = await import(
+        pathToFileURL(path.join(root, 'src/shared/account-identity.js')).href
+      );
+      let websiteRequests = 0;
+      const reader = new SiteIdentityResolver({
+        getOrigin: () => 'https://skybaby.us.ci',
+        readObserved: async () => status,
+        readPage: () => page,
+        fetch: async () => {
+          websiteRequests++;
+          return Response.json({});
+        },
+      });
+      const { actions, result } = await replay({
+        ...screenshotProfile,
+        boundEmail: 'member@example.test',
+        readIdentity: (site, token, options, { profileScreenshotReads }) =>
+          profileScreenshotReads < afterShot ? null : reader.read(site, token, options),
+      });
+      assert.equal(result?.ok, false, result?.message);
+      assert.match(result.message, reason);
+      assert.equal(websiteRequests, 0);
+      assert.equal(actions.profileScreenshotReads, afterShot);
+      assert.equal(actions.confirms, 0);
+      assert.equal(actions.checkins, 0);
+      assert.equal(actions.clears, 0);
+      assert.deepEqual(actions.navigations, []);
+    });
+  }
+
+  test(`${label}: a matching screenshot email cannot override a different ID already read from the site`, async () => {
+    const email = 'member@example.test';
+    const shot = profileScreenshot({ userId: '304', email });
+    const { actions, result } = await replay({
+      ...screenshotProfile,
+      boundId: null,
+      boundEmail: email,
+      readIdentity: (site, token, options) =>
+        options.pageOnly ? null : { source: 'api', userId: '305' },
+      profileScreenshots: [shot, shot],
+    });
+    assert.equal(result?.ok, false, result?.message);
+    assert.match(result.message, /截图.*不一致/);
+    assert.equal(actions.confirms, 0);
+    assert.deepEqual(actions.navigations, []);
+  });
+
+  for (const [scenario, options] of [
+    ['a login form', { pageSnapshot: () => ({ loginForm: true, logoutControl: true }) }],
+    ['a rejected session', { samples: [{ source: 'api', sessionRejected: true }] }],
+    ['conflicting IDs', { samples: [{ source: 'api', identityConflict: '两个用户 ID' }] }],
+    ['an unresolved account', { samples: [{ source: 'api', identityPending: '账号不一致' }] }],
+  ]) {
+    test(`${label}: profile screenshot cannot override ${scenario}`, async () => {
+      const { actions, result } = await replay({ ...screenshotProfile, ...options });
+      assert.equal(actions.profileScreenshotReads, 0);
+      assert.equal(actions.confirms, 0);
+      assert.equal(actions.checkins, 0);
+      assert.equal(actions.clears, 0);
+      assert.equal(result?.ok, false, result?.message);
+    });
+  }
+
+  for (const [scenario, profileScreenshots, reason] of [
+    ['unavailable', [{ ok: false, error: '个人资料页截图失败' }], /截图失败/],
+    [
+      'unstable',
+      [profileScreenshot({ userId: '304' }), profileScreenshot({ userId: '303' })],
+      /不一致/,
+    ],
+  ]) {
+    test(`${label}: ${scenario} profile screenshot stops without switching accounts`, async () => {
+      const { actions, result } = await replay({ ...screenshotProfile, profileScreenshots });
+      assert.equal(result?.ok, false, result?.message);
+      assert.match(result.message, reason);
+      assert.equal(actions.profileScreenshotReads, profileScreenshots.length);
+      assert.equal(actions.confirms, 0);
+      assert.equal(actions.clears, 0);
+      assert.equal(actions.checkins, 0);
+      assert.deepEqual(actions.navigations, []);
+      assert.deepEqual(actions.identities, []);
+    });
+  }
+
+  function accountChangedAfterSubmission({ checkins }) {
+    return { userId: checkins ? '303' : '304', source: 'visible' };
+  }
+
+  async function replayProfileAfterSwitch(site, changed, profileStage) {
+    assertSwitchBeforeCheckin(changed);
+    assert.deepEqual(changed.actions.stages, []);
+    const login = await replay({
+      ...site,
+      stage: changed.actions.navigations[0].stage,
+      pathname: '/login',
+      steps: changed.actions.navigationSteps[0],
+      useLoginStateResolver: true,
+      pageSnapshot: ({ credentialFills }) => ({ loginForm: !credentialFills, logoutControl: true }),
+    });
+    assert.equal(login.result, null);
+    assert.equal(login.actions.credentialFills, 1);
+    assert.equal(login.actions.checkins, 0);
+    assert.deepEqual(login.actions.navigations, [
+      { url: `https://skybaby.us.ci${site.identitySource.pagePath}`, stage: profileStage },
+    ]);
+    return replay({
+      ...site,
+      stage: login.actions.navigations[0].stage,
+      pathname: site.identitySource.pagePath,
+      steps: login.actions.navigationSteps[0],
+      formSubmitted: true,
+      pageId: '304',
+    });
+  }
+
+  const logoutTask = {
+    stage: 'logout',
+    unattended: true,
+    identityConfirmed: true,
+    loginState: { status: 'authenticated', reason: 'logout_control', detail: '已登录' },
+  };
+
+  test(`${label}: a submitted login form takes precedence over stale success controls until the form disappears`, async () => {
+    const login = {
+      stage: 'login',
+      pathname: '/portal',
+      identitySource: { pagePath: '/space/card' },
+      identityPath: '/space/card',
+      workflowRoute: ['/portal', '/space/card', '/club/stamp'],
+      checkinPath: '/club/stamp',
+      useLoginStateResolver: true,
+      unattended: true,
+    };
+    const rejected = await replay({
+      ...login,
+      pageSnapshot: () => ({ loginForm: true, logoutControl: true }),
+    });
+    assert.equal(rejected.result?.ok, false);
+    assert.match(rejected.result.message, /登录表单/);
+    assert.equal(rejected.actions.credentialFills, 1);
+    assert.equal(rejected.actions.identityReads, 0);
+    assert.equal(rejected.actions.checkins, 0);
+    assert.deepEqual(rejected.actions.navigations, []);
+
+    const accepted = await replay({
+      ...login,
+      pageSnapshot: ({ credentialFills }) => ({ loginForm: !credentialFills, logoutControl: true }),
+    });
+    assert.equal(accepted.result, null);
+    assert.equal(accepted.actions.credentialFills, 1);
+    assert.equal(accepted.actions.identityReads, 0);
+    assert.equal(accepted.actions.checkins, 0);
+    assert.deepEqual(accepted.actions.navigations, [
+      { url: 'https://skybaby.us.ci/space/card', stage: 'checkin' },
+    ]);
+  });
+
+  for (const stage of ['login', 'verify']) {
+    test(`${label}: ${stage} opens the learned profile for an empty API result but stops on unstable identity`, async () => {
+      const landing = {
+        stage,
+        pathname: '/dashboard',
+        identitySource: { pagePath: '/member/card', endpoint: '/api/me' },
+        identityPath: '/member/card',
+        workflowRoute: ['/member/card', '/daily/stamp'],
+        checkinPath: '/daily/stamp',
+        useLoginStateResolver: true,
+        pageSnapshot: () => ({ accountShellVisible: true }),
+      };
+      const identity = { source: 'api', userId: '304' };
+      const profile = [{ url: 'https://skybaby.us.ci/member/card', stage: 'checkin' }];
+      const shell = await replay({ ...landing, samples: [null] });
+      assert.deepEqual(shell.actions.navigations, profile);
+      assert.equal(shell.actions.identityReads, 0);
+      assert.equal(shell.actions.confirms, 0);
+      const probing = { ...landing, pageSnapshot: () => ({}) };
+      const empty = await replay({
+        ...probing,
+        readIdentity(site, token, options) {
+          options.diagnostics.push('身份接口 /api/me（当前会话）：未返回有效的当前用户字段');
+          return null;
+        },
+      });
+      assert.equal(empty.actions.identityReads, 1);
+      assert.deepEqual(empty.actions.navigations, profile);
+      assert.equal(empty.actions.confirms, 0);
+      assert.equal(empty.actions.checkins, 0);
+      assert.equal(empty.actions.credentialFills, 0);
+      const unstable = await replay({ ...probing, samples: [identity, null] });
+      assert.deepEqual(unstable.actions.navigations, []);
+      assert.equal(unstable.actions.checkins, 0);
+      assert.equal(unstable.actions.credentialFills, 0);
+
+      const visible = await replay({
+        ...landing,
+        pageSnapshot: () => ({ logoutControl: true }),
+      });
+      assert.deepEqual(visible.actions.navigations, profile);
+      assert.equal(visible.actions.identityReads, 0);
+
+      const verified = await replay({ ...probing, samples: [identity, identity] });
+      assert.deepEqual(verified.actions.navigations, profile);
+      assert.equal(verified.actions.identityReads, 2);
+      assert.equal(verified.actions.confirms, 0);
+      assert.equal(verified.actions.checkins, 0);
+    });
+  }
+
+  for (const [failure, reason] of [
+    ['timeout', 'identity_api_unavailable'],
+    ['missing fields', 'identity_response_unusable'],
+  ]) {
+    test(`${label}: Cookie and hint refusals followed by Token ${failure} require a matching profile before check-in`, async () => {
+      const { SiteIdentityResolver } = await import(
+        pathToFileURL(path.join(root, 'src/shared/account-identity.js')).href
+      );
+      const profilePath = '/account/settings';
+      const requests = [];
+      let currentProfile;
+      const reader = new SiteIdentityResolver({
+        getOrigin: () => 'https://skybaby.us.ci',
+        readStorage: (key) => ({ user: '{"id":304}', session: 'test-session' })[key],
+        userIdHeaders: (userId) => ({ 'New-API-User': userId }),
+        readPage: () => currentProfile,
+        fetch: async (url, { headers }) => {
+          if (!headers.Authorization) {
+            requests.push(headers['New-API-User'] ? 'hint' : 'cookie');
+            return Response.json({}, { status: 401 });
+          }
+          requests.push('token');
+          if (failure === 'timeout') throw new DOMException('Timed out', 'AbortError');
+          return Response.json({});
+        },
+      });
+      const account = {
+        identitySource: { endpoint: '/api/v1/auth/me', tokenKey: 'session' },
+        identityPath: profilePath,
+        workflowRoute: [profilePath, '/daily'],
+        checkinPath: '/daily',
+        unattended: true,
+        useLoginStateResolver: true,
+        pageSnapshot: () => ({}),
+        readIdentity: (site, token, options) => reader.read(site, token, options),
+      };
+      const landing = await replay({ ...account, stage: 'login', pathname: '/dashboard' });
+      assert.deepEqual(requests.slice(0, 3), ['cookie', 'hint', 'token']);
+      assert.deepEqual(landing.actions.navigations, [
+        { url: 'https://skybaby.us.ci/account/settings', stage: 'checkin' },
+      ]);
+      const steps = landing.actions.navigationSteps[0];
+      assert.ok(steps.some((step) => step.includes(`登录状态核验[${reason}]`)));
+      assert.equal(landing.actions.confirms, 0);
+      assert.equal(landing.actions.checkins, 0);
+      assert.equal(landing.actions.credentialFills, 0);
+      assert.equal(landing.actions.clears, 0);
+      const profile = { ...account, stage: 'checkin', pathname: profilePath, steps };
+      const unknown = await replay(profile);
+      assert.equal(unknown.actions.confirms, 0);
+      assert.equal(unknown.actions.checkins, 0);
+      assert.deepEqual(unknown.actions.navigations, []);
+      currentProfile = { source: 'visible', userId: '303' };
+      assertSwitchBeforeCheckin(await replay(profile));
+      currentProfile = { source: 'visible', userId: '304' };
+      const verified = await replay(profile);
+      assert.equal(verified.actions.identityReads, 2);
+      assert.equal(verified.actions.confirms, 1);
+      assert.equal(verified.actions.checkins, 0);
+      assert.deepEqual(verified.actions.navigations, [
+        { url: 'https://skybaby.us.ci/daily', stage: 'checkin' },
+      ]);
+      const daily = await replay({
+        ...account,
+        stage: 'checkin',
+        pathname: '/daily',
+        steps: verified.actions.navigationSteps[0],
+        identityConfirmed: true,
+        workflowPhases: ['before', 'action', 'result'],
+        pageIdentity: null,
+      });
+      assert.equal(daily.result?.ok, true, daily.result?.message);
+      assert.equal(daily.actions.checkins, 1);
+    });
+  }
+
+  test(`${label}: login, profile, check-in and logout share one confirmed account`, async () => {
+    const account = {
+      username: '330627052@qq.com',
+      boundId: '3693',
+      identityPath: '/profile',
+      checkinPath: '/check-in',
+      workflowRoute: ['/login', '/profile', '/check-in'],
+      identitySource: { endpoint: '/api/v1/auth/me', pagePath: '/profile' },
+      unattended: true,
+      useLoginStateResolver: true,
+      pageSnapshot: () => ({ accountShellVisible: true, logoutControl: true }),
+      samples: [{ userId: '3693', source: 'api' }],
+    };
+    const login = await replay({ ...account, stage: 'login', pathname: '/console' });
+    assert.equal(login.result, null);
+    assert.equal(login.actions.identityReads, 0);
+    assert.deepEqual(login.actions.navigations, [
+      { url: 'https://skybaby.us.ci/profile', stage: 'checkin' },
+    ]);
+    const profile = await replay({
+      ...account,
+      stage: login.actions.navigations[0].stage,
+      pathname: '/profile',
+      steps: login.actions.navigationSteps[0],
+    });
+    assert.equal(profile.result, null);
+    assert.equal(profile.actions.identityReads, 2);
+    assert.equal(profile.actions.confirms, 1);
+    assert.deepEqual(profile.actions.navigations, [
+      { url: 'https://skybaby.us.ci/check-in', stage: 'checkin' },
+    ]);
+    const checkin = await replay({
+      ...account,
+      stage: 'checkin',
+      pathname: '/check-in',
+      identityConfirmed: true,
+      steps: profile.actions.navigationSteps[0],
+      pageIdentity: null,
+      workflowPhases: ['before', 'action', 'after', 'result'],
+      balanceAfter: { quota: 149.5562, usedQuota: 0 },
+    });
+    assert.equal(checkin.result?.ok, true, checkin.result?.message);
+    assert.equal(checkin.actions.checkins, 1);
+    assert.equal(checkin.actions.identityReads, 0);
+    assert.deepEqual(checkin.actions.savedBalances, [{ quota: 149.5562, usedQuota: 0 }]);
+    const logout = await replay({
+      ...account,
+      stage: 'logout',
+      pathname: '/check-in',
+      identityConfirmed: true,
+      steps: checkin.result.steps,
+      pageIdentity: null,
+    });
+    assert.equal(logout.result, null);
+    assert.equal(logout.actions.identityReads, 0);
+    assert.equal(logout.actions.clears, 1);
+    assert.deepEqual(logout.actions.navigations, [
+      { url: 'https://skybaby.us.ci/login', stage: 'verify-logout' },
+    ]);
+    const verification = await replay({
+      ...account,
+      stage: 'verify-logout',
+      pathname: '/login',
+      identityConfirmed: true,
+      steps: logout.actions.navigationSteps[0],
+      pageSnapshot: () => ({ loginForm: true }),
+    });
+    assert.equal(verification.result?.ok, true, verification.result?.message);
+    assert.equal(verification.actions.identityReads, 0);
+    assert.equal(verification.actions.credentialFills, 0);
+  });
+
+  test(`${label}: final logout clears the matched browser session and only verifies after navigation`, async () => {
+    const { result, actions } = await replay(logoutTask);
+    assert.equal(result, null);
+    assert.equal(actions.clears, 1);
+    assert.equal(actions.identityReads, 0);
+    assert.equal(actions.checkins, 0);
+    assert.deepEqual(actions.stages, ['verify-logout']);
+    assert.deepEqual(actions.navigations, [
+      { url: 'https://skybaby.us.ci/login', stage: 'verify-logout' },
+    ]);
+    const verification = await replay({ stage: 'verify-logout', unattended: true });
+    assert.equal(verification.result.ok, true);
+    assert.match(verification.result.message, /显示登录入口/);
+    assert.equal(verification.actions.credentialFills, 0);
+    assert.equal(verification.actions.checkins, 0);
+    assert.equal(verification.actions.clears, 0);
+    assert.equal(verification.actions.identityReads, 0);
+  });
+
+  test(`${label}: direct check-in confirms the browser account before its first logout`, async () => {
+    for (const userId of ['304', '303']) {
+      const { actions, result } = await replay({
+        ...logoutTask,
+        identityConfirmed: false,
+        useLoginStateResolver: true,
+        pageSnapshot: () => ({ logoutControl: true }),
+        samples: [{ userId, source: 'api' }],
+      });
+      assert.equal(actions.identityReads, 2);
+      assert.equal(actions.checkins, 0);
+      assert.equal(actions.clears, userId === '304' ? 1 : 0);
+      if (userId === '304') {
+        assert.equal(result, null);
+        assert.deepEqual(actions.navigations, [
+          { url: 'https://skybaby.us.ci/login', stage: 'verify-logout' },
+        ]);
+      } else {
+        assert.equal(result?.ok, false, result?.message);
+        assert.match(result.message, /当前账号与任务不符/);
+        assert.deepEqual(actions.navigations, []);
+      }
+    }
+  });
+
+  test(`${label}: final logout prefers a visible logout button and never clicks an account deletion or external link`, async () => {
+    for (const [control, shouldClick] of [
+      [{ textContent: '退出登录' }, true],
+      [{ textContent: '注销账号' }, false],
+      [{ textContent: '退出登录', href: 'https://external.test/logout' }, false],
+    ]) {
+      const { actions, result } = await replay({ ...logoutTask, visibleLogout: control });
+      assert.equal(result, null);
+      assert.equal(actions.clears, shouldClick ? 0 : 1);
+      assert.deepEqual(actions.logoutClicks, shouldClick ? [control] : []);
+    }
+  });
+
+  test(`${label}: final logout uses the site endpoint after the second login without signing in again`, async () => {
+    const { actions, result } = await replay({
+      ...logoutTask,
+      checkinMethod: 'relogin',
+      logoutSettings: { logoutApiUrl: 'https://skybaby.us.ci/logout', logoutSelector: '#logout' },
+      logoutResponse: { success: true },
+    });
+    assert.equal(result, null);
+    assert.deepEqual(actions.logoutRequests, [
+      { url: 'https://skybaby.us.ci/logout', method: 'GET' },
+    ]);
+    assert.equal(actions.clears, 0);
+    assert.equal(actions.logoutClicks.length, 0);
+    assert.equal(actions.navigations[0].stage, 'verify-logout');
+    assert.equal(actions.checkins, 0);
+    assert.equal(actions.balanceReads, 0);
+  });
+
+  test(`${label}: a menu logout stores the verification step before a possible redirect`, async () => {
+    const { actions, result } = await replay({
+      ...logoutTask,
+      logoutSettings: { logoutMenuSelector: '#user', logoutSelector: '#exit' },
+    });
+    assert.equal(result, null);
+    assert.deepEqual(actions.logoutClicks, ['#user', '#exit']);
+    assert.deepEqual(actions.stages, ['verify-logout']);
+    assert.equal(actions.navigations[0].stage, 'verify-logout');
+  });
+
+  test(`${label}: a changed identity, rejected logout or residual session cannot report a successful logout`, async () => {
+    for (const [options, reason] of [
+      [{ pageId: '303' }, /账号与任务不符/],
+      [{ stage: 'verify-logout' }, /仍未看到登录入口/],
+      [{ cookies: { failed: 1 } }, /Cookie 未清除/],
+      [
+        {
+          logoutSettings: { logoutApiUrl: 'https://skybaby.us.ci/logout' },
+          logoutResponse: { success: false, message: '拒绝退出' },
+        },
+        /拒绝退出/,
+      ],
+      [{ logoutSettings: { logoutApiUrl: 'https://external.test/logout' } }, /不是本站地址/],
+    ]) {
+      const { actions, result } = await replay({ ...logoutTask, ...options });
+      assert.equal(result.ok, false);
+      assert.match(result.message, reason);
+      assert.equal(actions.checkins, 0);
+      assert.equal(actions.credentialFills, 0);
+      assert.deepEqual(actions.navigations, []);
+      assert.equal(actions.clears, options.cookies ? 1 : 0);
+    }
+  });
+
   async function replayProfileRoute({
     path = '/profile',
     pageId = '299',
     steps = [],
     apiIdentity = false,
     workflowReady = false,
+    siteOrigin = 'https://site.test',
+    identityPath = '/profile',
+    route = [identityPath],
+    checkinPath,
+    identityConfirmed = false,
+    workflowRouteIndex,
+    identitySource,
+    unattended = false,
     readIdentity,
   } = {}) {
     const actions = {
@@ -495,6 +1281,8 @@ for (const base of ['', 'output/chrome-mv3']) {
       navigations: [],
       handoffs: [],
       workflowCalls: 0,
+      routeIndexes: [],
+      workflowRouteIndexes: [],
     };
     let now = 1000;
     const identity = () => ({
@@ -513,12 +1301,7 @@ for (const base of ['', 'output/chrome-mv3']) {
       URL,
       Date: clock,
       console: { log() {} },
-      location: {
-        href: `https://site.test${path}`,
-        origin: 'https://site.test',
-        pathname: path,
-        hash: '',
-      },
+      location: new URL(path, siteOrigin),
       document: { body: { innerText: '' } },
       localStorage: emptyStorage,
       sessionStorage: emptyStorage,
@@ -551,6 +1334,7 @@ for (const base of ['', 'output/chrome-mv3']) {
       An: () => false,
       ir: () => true,
       Gi: () => null,
+      readLoginSnapshot: () => ({ sameOrigin: true, logoutControl: true }),
       qi: async (site, token, options) =>
         readIdentity ? readIdentity(site, token, options) : identity(),
       Bi: identity,
@@ -558,15 +1342,17 @@ for (const base of ['', 'output/chrome-mv3']) {
         now += ms;
       },
       U: async () => {},
+      lr: async () => false,
       di: () => {},
       Wp: () => null,
       Lu: async () => ({ resolved: true, detected: false }),
       zu: async () => ({ resolved: true, detected: false }),
-      Nf: async (site, log) => {
+      executeSiteCheckin: async (site, log, callbacks) => {
         actions.workflowCalls += 1;
-        if (path !== '/profile' && !workflowReady) {
-          log.push(`工作流接入学习路线: 从当前业务页 ${path} 进入 /profile`);
-          return { status: 'navigate', url: 'https://site.test/profile' };
+        actions.workflowRouteIndexes.push(callbacks.workflowRouteIndex);
+        if (path !== (checkinPath ?? route.at(-1)) && !workflowReady) {
+          log.push(`工作流接入学习路线: 从当前业务页 ${path} 进入 ${identityPath}`);
+          return { status: 'navigate', url: `${siteOrigin}${identityPath}` };
         }
         actions.checkins += 1;
         return { status: 'already', message: '已确认签到' };
@@ -581,8 +1367,8 @@ for (const base of ['', 'output/chrome-mv3']) {
         'Zi',
         'Qi',
         '$i',
-        'Zp',
-        'Qp',
+        'isExternalLoginMethod',
+        'resolveCheckinIdentityAction',
         'ah',
         'oh',
         'ch',
@@ -599,30 +1385,43 @@ for (const base of ['', 'output/chrome-mv3']) {
         'of',
         'sf',
         'cf',
-        'hh',
+        'runCheckinTask',
       ),
       context,
     );
     const task = {
       accountId: 'account-3306',
+      unattended,
       username: '3306',
       password: 'test-only',
       accountIdentityUserId: '299',
       formCredentialsSubmitted: false,
+      identityConfirmed,
+      workflowRouteIndex,
       siteAccountCount: 2,
       siteAccountUserIds: { 300: 'other-account' },
       stage: 'checkin',
       steps,
       site: {
         id: 'site-a',
-        loginUrl: 'https://site.test/login',
+        loginUrl: `${siteOrigin}/login`,
+        ...(identitySource
+          ? { identitySource }
+          : apiIdentity
+            ? { identitySource: { endpoint: '/api/user/self' } }
+            : {}),
         checkin: {
           method: 'workflow',
-          workflow: { route: ['/profile'], identityPath: '/profile', steps: [] },
+          workflow: {
+            route,
+            identityPath,
+            ...(checkinPath === undefined ? {} : { checkinPath }),
+            steps: [],
+          },
         },
       },
     };
-    const result = await context.hh(task, {
+    const result = await context.runCheckinTask(task, {
       async clearSiteCookies() {
         actions.clears += 1;
         return { matched: 2, removed: 2, failed: 0 };
@@ -638,6 +1437,9 @@ for (const base of ['', 'output/chrome-mv3']) {
       },
       async saveIdentity(identity) {
         actions.identities.push(plain(identity));
+      },
+      async saveWorkflowRouteIndex(routeIndex) {
+        actions.routeIndexes.push(routeIndex);
       },
       async markStage() {},
     });
@@ -699,6 +1501,18 @@ for (const base of ['', 'output/chrome-mv3']) {
     assert.match(actions.handoffs[0].message, /身份核验页未能到达/);
   });
 
+  test(`${label}: redirecting the saved profile twice stops before check-in`, async () => {
+    const { actions, result } = await replayProfileRoute({
+      path: '/dashboard',
+      steps: ['进入个人信息页: /profile', '进入个人信息页: /profile'],
+    });
+    assert.equal(result, null);
+    assert.equal(actions.checkins, 0);
+    assert.deepEqual(actions.navigations, []);
+    assert.equal(actions.handoffs.length, 1);
+    assert.match(actions.handoffs[0].message, /个人信息页 \/profile 已跳转 2 次仍未到达/);
+  });
+
   test(`${label}: redirect-budget reset never clears the fixed target account ID`, async () => {
     const { actions, result } = await replayProfileRoute({
       pageId: '300',
@@ -717,27 +1531,214 @@ for (const base of ['', 'output/chrome-mv3']) {
     assert.match(result.message, /切换次数上限/);
   });
 
-  test(`${label}: stable current-user API confirms before profile without skipping workflow execution`, async () => {
+  test(`${label}: stable current-user API still opens the learned profile before check-in`, async () => {
     const { actions, result } = await replayProfileRoute({
       path: '/dashboard',
       apiIdentity: true,
       workflowReady: true,
     });
-    assert.equal(result?.ok, true);
-    assert.equal(actions.confirms, 1);
-    assert.equal(actions.workflowCalls, 1);
-    assert.equal(actions.checkins, 1);
+    assert.equal(result, null);
+    assert.equal(actions.confirms, 0);
+    assert.equal(actions.workflowCalls, 0);
+    assert.equal(actions.checkins, 0);
     assert.equal(actions.clears, 0);
-    assert.deepEqual(actions.navigations, []);
+    assert.equal(actions.navigations.length, 1);
+    assert.equal(actions.navigations[0].url, 'https://site.test/profile');
+    assert.equal(actions.navigations[0].stage, 'checkin');
     assert.deepEqual(actions.handoffs, []);
   });
 
-  test(`${label}: stable API identity of another user cannot run the workflow from a business page`, async () => {
+  for (const site of [
+    {
+      name: 'daily rewards',
+      siteOrigin: 'https://daily.test',
+      identityPath: '/account/details',
+      route: ['/landing', '/account/details', '/menu/rewards', '/rewards/daily'],
+      checkinPath: '/rewards/daily',
+    },
+    {
+      name: 'attendance center',
+      siteOrigin: 'https://attendance.test',
+      identityPath: '/member/profile',
+      route: ['/landing', '/member/profile', '/events', '/attendance'],
+    },
+    {
+      name: 'a custom hash route',
+      siteOrigin: 'https://workspace.test',
+      identityPath: '/app/#/space/card',
+      route: ['/landing', '/app/#/space/card', '/app/#/menu', '/app/#/club/stamp'],
+      checkinPath: '/app/#/club/stamp',
+    },
+  ]) {
+    test(`${label}: ${site.name} verifies its profile then opens its saved check-in page directly`, async () => {
+      const finalPath = site.checkinPath ?? site.route.at(-1);
+      const finalRouteIndex = site.route.length - 1;
+      const afterLogin = await replayProfileRoute({
+        ...site,
+        path: '/landing',
+        apiIdentity: true,
+        identityConfirmed: true,
+      });
+      assert.equal(afterLogin.result, null);
+      assert.equal(afterLogin.actions.workflowCalls, 0);
+      assert.equal(afterLogin.actions.checkins, 0);
+      assert.equal(afterLogin.actions.navigations.length, 1);
+      assert.equal(afterLogin.actions.navigations[0].url, `${site.siteOrigin}${site.identityPath}`);
+
+      const onProfile = await replayProfileRoute({
+        ...site,
+        path: site.identityPath,
+        apiIdentity: true,
+        identityConfirmed: true,
+        steps: afterLogin.actions.navigations[0].steps,
+      });
+      assert.equal(onProfile.result, null);
+      assert.equal(onProfile.actions.confirms, 1);
+      assert.equal(onProfile.actions.workflowCalls, 0);
+      assert.equal(onProfile.actions.checkins, 0);
+      assert.deepEqual(onProfile.actions.routeIndexes, [finalRouteIndex]);
+      assert.equal(onProfile.actions.navigations.length, 1);
+      assert.equal(onProfile.actions.navigations[0].url, `${site.siteOrigin}${finalPath}`);
+      assert.ok(
+        onProfile.actions.navigations[0].steps.some((step) =>
+          step.startsWith('个人资料身份已核验:'),
+        ),
+      );
+
+      const onCheckin = await replayProfileRoute({
+        ...site,
+        path: finalPath,
+        apiIdentity: true,
+        identityConfirmed: true,
+        workflowRouteIndex: finalRouteIndex,
+        steps: onProfile.actions.navigations[0].steps,
+      });
+      assert.equal(onCheckin.result?.ok, true, onCheckin.result?.message);
+      assert.equal(onCheckin.actions.workflowCalls, 1);
+      assert.equal(onCheckin.actions.checkins, 1);
+      assert.equal(onCheckin.actions.confirms, 0);
+      assert.deepEqual(onCheckin.actions.workflowRouteIndexes, [finalRouteIndex]);
+      assert.deepEqual(onCheckin.actions.navigations, []);
+      assert.deepEqual(onCheckin.actions.handoffs, []);
+    });
+  }
+
+  test(`${label}: a different profile account cannot open or submit the saved check-in page`, async () => {
     const { actions, result } = await replayProfileRoute({
+      path: '/account/profile',
+      identityPath: '/account/profile',
+      route: ['/landing', '/account/profile', '/rewards'],
+      checkinPath: '/rewards',
+      pageId: '300',
+      apiIdentity: true,
+      identityConfirmed: true,
+    });
+    assert.equal(result, null);
+    assert.equal(actions.confirms, 0);
+    assert.equal(actions.workflowCalls, 0);
+    assert.equal(actions.checkins, 0);
+    assert.deepEqual(actions.routeIndexes, []);
+    assert.equal(actions.clears, 1);
+    assert.equal(actions.navigations.length, 1);
+    assert.equal(actions.navigations[0].stage, 'login');
+    assert.equal(actions.navigations[0].url, 'https://site.test/login');
+  });
+
+  test(`${label}: a shared profile and check-in page verifies then signs in without navigation`, async () => {
+    const { actions, result } = await replayProfileRoute({
+      path: '/member/home',
+      identityPath: '/member/home',
+      route: ['/landing', '/member/home'],
+      checkinPath: '/member/home',
+      identityConfirmed: true,
+      apiIdentity: true,
+    });
+    assert.equal(result?.ok, true, result?.message);
+    assert.equal(actions.confirms, 1);
+    assert.equal(actions.workflowCalls, 1);
+    assert.equal(actions.checkins, 1);
+    assert.deepEqual(actions.workflowRouteIndexes, [1]);
+    assert.deepEqual(actions.navigations, []);
+  });
+
+  test(`${label}: prior account confirmation cannot approve an unreadable learned profile`, async () => {
+    const { actions, result } = await replayProfileRoute({
+      identityConfirmed: true,
+      unattended: true,
+      route: ['/profile', '/rewards'],
+      checkinPath: '/rewards',
+      readIdentity: async () => null,
+    });
+    assert.equal(result?.ok, false, result?.message);
+    assert.match(result.message, /无法.*身份|无法确认/);
+    assert.equal(actions.clears, 0);
+    assert.equal(actions.checkins, 0);
+    assert.equal(actions.workflowCalls, 0);
+    assert.equal(actions.confirms, 0);
+    assert.deepEqual(actions.routeIndexes, []);
+    assert.deepEqual(actions.navigations, []);
+    assert.ok(result.steps.every((step) => !step.startsWith('个人资料身份已核验:')));
+  });
+
+  test(`${label}: the saved profile overrides an old check-in identity path throughout the run`, async () => {
+    const workflow = {
+      identityPath: '/check-in',
+      route: ['/landing', '/profile', '/check-in'],
+      checkinPath: '/check-in',
+      identitySource: { pagePath: '/profile', pageFields: { userId: '#profile-id' } },
+      unattended: true,
+    };
+    const beforeProfile = await replayProfileRoute({ ...workflow, path: '/landing' });
+    assert.equal(beforeProfile.result, null);
+    assert.equal(beforeProfile.actions.checkins, 0);
+    assert.equal(beforeProfile.actions.navigations[0].url, 'https://site.test/profile');
+
+    const onProfile = await replayProfileRoute({
+      ...workflow,
+      path: '/profile',
+      steps: beforeProfile.actions.navigations[0].steps,
+    });
+    assert.equal(onProfile.result, null);
+    assert.equal(onProfile.actions.confirms, 1);
+    assert.equal(onProfile.actions.checkins, 0);
+    assert.equal(onProfile.actions.navigations[0].url, 'https://site.test/check-in');
+    assert.deepEqual(onProfile.actions.routeIndexes, [2]);
+    assert.ok(
+      onProfile.actions.navigations[0].steps.some((step) => step.startsWith('个人资料身份已核验:')),
+    );
+
+    const onCheckin = await replayProfileRoute({
+      ...workflow,
+      path: '/check-in',
+      steps: onProfile.actions.navigations[0].steps,
+      identityConfirmed: true,
+      workflowRouteIndex: 2,
+      readIdentity: async () => null,
+    });
+    assert.equal(onCheckin.result?.ok, true, onCheckin.result?.message);
+    assert.equal(onCheckin.actions.checkins, 1);
+    assert.equal(onCheckin.actions.confirms, 0);
+    assert.deepEqual(onCheckin.actions.navigations, []);
+    assert.deepEqual(onCheckin.actions.workflowRouteIndexes, [2]);
+    assert.ok(onCheckin.result.steps.some((step) => step.startsWith('个人资料身份已核验:')));
+  });
+
+  test(`${label}: stable API identity of another user cannot run the workflow from a business page`, async () => {
+    const fromDashboard = await replayProfileRoute({
       path: '/dashboard',
       pageId: '300',
       apiIdentity: true,
       workflowReady: true,
+    });
+    assert.equal(fromDashboard.result, null);
+    assert.equal(fromDashboard.actions.workflowCalls, 0);
+    assert.equal(fromDashboard.actions.checkins, 0);
+    assert.equal(fromDashboard.actions.clears, 0);
+    assert.equal(fromDashboard.actions.navigations[0].url, 'https://site.test/profile');
+    const { actions, result } = await replayProfileRoute({
+      pageId: '300',
+      apiIdentity: true,
+      steps: fromDashboard.actions.navigations[0].steps,
     });
     assert.equal(result, null);
     assert.equal(actions.workflowCalls, 0);
@@ -786,43 +1787,36 @@ for (const base of ['', 'output/chrome-mv3']) {
       pathname: '/dashboard',
       pageId: null,
     });
-    assert.equal(result, null);
+    assert.equal(result?.ok, false, result?.message);
+    assert.match(result.message, /无法.*身份|无法确认/);
     assert.equal(actions.entryCalls, 1);
-    assert.equal(actions.clears, 1);
+    assert.equal(actions.clears, 0);
+    assert.deepEqual(actions.navigations, []);
     assert.equal(actions.checkins, 0);
     assert.equal(actions.confirms, 0);
   });
 
   for (const phase of ['action', 'result']) {
-    for (const apiId of ['303', '304']) {
-      test(`${label}: actual API/page disagreement stops a confirmed workflow at ${phase} with API user ${apiId}`, async () => {
-        const { SiteIdentityResolver } = await import(
-          pathToFileURL(path.join(root, 'src/shared/account-identity.js')).href
-        );
-        const resolver = new SiteIdentityResolver({
-          getOrigin: () => 'https://skybaby.us.ci',
-          readPage: () => ({ userId: apiId === '304' ? '303' : '304', source: 'visible' }),
-          fetch: async () => Response.json({ id: apiId }),
-        });
-        const { actions, result } = await replay({
-          identityConfirmed: true,
-          identitySource: { endpoint: '/api/me' },
-          workflowPhases: [phase],
-          readIdentity: (site, token, options) =>
-            resolver.read(site, token, { ...options, timeoutMs: 50 }),
-        });
-        assert.equal(result?.ok, false);
-        assert.match(result.message, /当前账号与页面个人资料不同.*保留当前登录状态/);
-        assert.equal(actions.checkins, 0);
-        assert.equal(actions.clears, 0);
-        assert.equal(actions.confirms, 0);
-        assert.deepEqual(actions.navigations, []);
-        assert.deepEqual(actions.identities, []);
+    test(`${label}: a confirmed workflow uses the page without another identity request at ${phase}`, async () => {
+      const { actions, result } = await replay({
+        identityConfirmed: true,
+        steps: ['个人资料身份已核验:'],
+        identitySource: { endpoint: '/api/me' },
+        workflowPhases: [phase],
+        pageIdentity: { userId: '304', source: 'visible' },
+        readIdentity: async () => assert.fail('The account was already confirmed for this run'),
       });
-    }
+      assert.equal(result?.ok, true, result?.message);
+      assert.equal(actions.checkins, 1);
+      assert.equal(actions.identityReads, 0);
+      assert.equal(actions.clears, 0);
+      assert.equal(actions.confirms, 0);
+      assert.deepEqual(actions.navigations, []);
+      assert.deepEqual(actions.identities, []);
+    });
   }
 
-  test(`${label}: workflow entry stops on actual API/page disagreement before route navigation`, async () => {
+  test(`${label}: workflow entry opens the profile then stops on actual API/page disagreement`, async () => {
     const { SiteIdentityResolver } = await import(
       pathToFileURL(path.join(root, 'src/shared/account-identity.js')).href
     );
@@ -835,10 +1829,19 @@ for (const base of ['', 'output/chrome-mv3']) {
       readPage: () => ({ userId: '300', source: 'visible' }),
       fetch: async () => Response.json({ id: 299 }),
     });
-    const { actions, result } = await replayProfileRoute({
+    const fromDashboard = await replayProfileRoute({
       path: '/dashboard',
       apiIdentity: true,
       workflowReady: true,
+      readIdentity: (site, token, options) =>
+        resolver.read(site, token, { ...options, timeoutMs: 50 }),
+    });
+    assert.equal(fromDashboard.result, null);
+    assert.equal(fromDashboard.actions.checkins, 0);
+    assert.equal(fromDashboard.actions.navigations[0].url, 'https://site.test/profile');
+    const { actions, result } = await replayProfileRoute({
+      apiIdentity: true,
+      steps: fromDashboard.actions.navigations[0].steps,
       readIdentity: (site, token, options) =>
         resolver.read(site, token, { ...options, timeoutMs: 50 }),
     });
@@ -864,10 +1867,19 @@ for (const base of ['', 'output/chrome-mv3']) {
       readPage: () => ({ userId: ++pageReads === 1 ? '299' : '300', source: 'visible' }),
       fetch: async () => Response.json({ id: 299 }),
     });
-    const { actions, result } = await replayProfileRoute({
+    const fromDashboard = await replayProfileRoute({
       path: '/dashboard',
       apiIdentity: true,
       workflowReady: true,
+      readIdentity: (site, token, options) =>
+        resolver.read(site, token, { ...options, timeoutMs: 50 }),
+    });
+    assert.equal(fromDashboard.result, null);
+    assert.equal(fromDashboard.actions.checkins, 0);
+    assert.equal(fromDashboard.actions.navigations[0].url, 'https://site.test/profile');
+    const { actions, result } = await replayProfileRoute({
+      apiIdentity: true,
+      steps: fromDashboard.actions.navigations[0].steps,
       readIdentity: (site, token, options) =>
         resolver.read(site, token, { ...options, timeoutMs: 50 }),
     });
@@ -903,11 +1915,11 @@ for (const base of ['', 'output/chrome-mv3']) {
 
   test(`${label}: profile waiting rechecks the live API instead of accepting stale page samples`, async () => {
     const { actions, result } = await replay({
-      pageIdentity: { userId: '303', username: 'other-user', source: 'visible' },
       samples: [
         { userId: '303', username: 'other-user', source: 'visible' },
         { userId: '304', username: '3914', source: 'api' },
         { userId: '304', username: '3914', source: 'api' },
+        { userId: '304', username: '3914', source: 'visible' },
       ],
     });
     assert.equal(result?.ok, true);
@@ -938,7 +1950,7 @@ for (const base of ['', 'output/chrome-mv3']) {
     assert.deepEqual(actions.identities, []);
   });
 
-  test(`${label}: conflicting identity evidence clears the existing session and restarts login`, async () => {
+  test(`${label}: conflicting identity evidence stops check-in and preserves the session`, async () => {
     const { actions, result } = await replay({
       samples: [
         {
@@ -947,11 +1959,12 @@ for (const base of ['', 'output/chrome-mv3']) {
         },
       ],
     });
-    assert.equal(result, null);
-    assert.equal(actions.clears, 1);
+    assert.equal(result?.ok, false, result?.message);
+    assert.match(result.message, /身份证据冲突.*保留当前登录状态/);
+    assert.equal(actions.clears, 0);
     assert.equal(actions.checkins, 0);
     assert.equal(actions.confirms, 0);
-    assert.deepEqual(actions.navigations, [{ url: 'https://skybaby.us.ci/login', stage: 'login' }]);
+    assert.deepEqual(actions.navigations, []);
     assert.deepEqual(actions.identities, []);
     assert.deepEqual(actions.handoffs, []);
   });
@@ -962,7 +1975,7 @@ for (const base of ['', 'output/chrome-mv3']) {
       boundId: null,
       boundUsername: 'alice',
       samples: [null],
-      pageAccountMatch: { matched: 'alice', masked: false },
+      pageText: '感谢用户 alice 的反馈',
       workflow: false,
       stage: 'checkin',
     });
@@ -981,7 +1994,8 @@ for (const base of ['', 'output/chrome-mv3']) {
       });
       assert.equal(actions.confirms, 1);
       assert.equal(result?.ok, true, result?.message);
-      if (pageResult === 'unknown') assert.equal(result.metrics.verdict, 'unknown');
+      assert.equal(result.metrics.verdict, 'unknown');
+      assert.match(result.message, pageResult === 'unknown' ? /奖励金额未知/ : /今日签到已完成/);
     }
   });
 
@@ -1081,34 +2095,74 @@ for (const base of ['', 'output/chrome-mv3']) {
     assert.deepEqual(actions.handoffs, []);
   });
 
-  test(`${label}: a rejected identity after a workflow redirect overrides a stale profile`, async () => {
+  test(`${label}: a workflow redirect preserves the confirmed account without another identity request`, async () => {
     const { actions, result } = await replay({
       unattended: true,
       identityConfirmed: true,
+      steps: ['个人资料身份已核验:'],
       workflowPhases: ['action'],
       pageIdentity: { userId: '304', source: 'visible' },
-      samples: [{ sessionRejected: true }],
+      readIdentity: async () => assert.fail('The redirect must reuse the confirmed account'),
     });
-    assert.equal(result?.ok, false);
-    assert.match(result.message, /未接受当前登录状态/);
-    assert.equal(actions.checkins, 0);
+    assert.equal(result?.ok, true, result?.message);
+    assert.equal(actions.checkins, 1);
+    assert.equal(actions.identityReads, 0);
   });
 
-  test(`${label}: a changed account before a button click prevents submission`, async () => {
-    const { actions, result } = await replay({
-      unattended: true,
+  for (const unattended of [false, true]) {
+    test(`${label}: a changed account just before a button click switches before submission (unattended: ${unattended})`, async () => {
+      const attempt = await replay({
+        unattended,
+        workflow: false,
+        checkinMethod: 'button',
+        identityConfirmed: true,
+        invokeCheckinHooks: true,
+        samples: ['304', '303'],
+      });
+      assertSwitchBeforeCheckin(attempt);
+      assert.deepEqual(attempt.actions.stages, []);
+    });
+
+    test(`${label}: a changed account after a button click cannot restart login or submission (unattended: ${unattended})`, async () => {
+      const { actions, result } = await replay({
+        unattended,
+        workflow: false,
+        checkinMethod: 'button',
+        identityConfirmed: true,
+        invokeCheckinHooks: true,
+        pageIdentity: accountChangedAfterSubmission,
+        balanceAfter: { quota: 200, usedQuota: 0 },
+      });
+      assert.equal(result?.ok, false, result?.message);
+      assert.match(result.message, /账号.*变化/);
+      assert.equal(actions.checkins, 1);
+      assert.deepEqual(actions.stages, ['checkin-result']);
+      assert.equal(actions.clears, 0);
+      assert.deepEqual(actions.navigations, []);
+      assert.deepEqual(actions.savedBalances, []);
+    });
+  }
+
+  test(`${label}: a button check-in on the profile waits for the target account after switching`, async () => {
+    const site = {
       workflow: false,
       checkinMethod: 'button',
-      identityConfirmed: true,
       invokeCheckinHooks: true,
-      samples: [
-        { userId: '304', source: 'api' },
-        { userId: '303', source: 'api' },
-      ],
+      unattended: true,
+      identitySource: { pagePath: '/member/card' },
+    };
+    const changed = await replay({
+      ...site,
+      pathname: '/member/card',
+      identityConfirmed: true,
+      samples: ['304', '303'],
     });
-    assert.equal(result?.ok, false);
-    assert.match(result.message, /账号.*变化/);
-    assert.equal(actions.checkins, 0);
+    const profile = await replayProfileAfterSwitch(site, changed, 'verify');
+    assert.equal(profile.result?.ok, true, profile.result?.message);
+    assert.deepEqual(profile.actions.operationOrder, ['confirm-identity', 'checkin']);
+    assert.deepEqual(profile.actions.stages, ['checkin', 'checkin-result']);
+    assert.equal(profile.actions.checkins, 1);
+    assert.equal(profile.actions.clears, 0);
   });
 
   for (const [page, reason] of [
@@ -1134,14 +2188,14 @@ for (const base of ['', 'output/chrome-mv3']) {
     });
   }
 
-  test(`${label}: a login form appearing during the final identity read stops a button submission`, async () => {
+  test(`${label}: a login form appearing before the button submission stops the confirmed account`, async () => {
     const { actions, result } = await replay({
       unattended: true,
       workflow: false,
       identityConfirmed: true,
       checkinMethod: 'button',
       invokeCheckinHooks: true,
-      pageSnapshot: ({ identityReads }) => ({ loginForm: identityReads >= 2 }),
+      pageSnapshot: ({ visibleIdentityReads }) => ({ loginForm: visibleIdentityReads >= 1 }),
       samples: [{ userId: '304', source: 'api' }],
     });
     assert.equal(result?.ok, false);
@@ -1149,6 +2203,46 @@ for (const base of ['', 'output/chrome-mv3']) {
     assert.equal(actions.checkins, 0);
     assert.deepEqual(actions.navigations, []);
   });
+
+  test(`${label}: a login form before an attended button click overrides a stale different user`, async () => {
+    const { actions, result } = await replay({
+      workflow: false,
+      checkinMethod: 'button',
+      identityConfirmed: true,
+      invokeCheckinHooks: true,
+      samples: ['304', '303'],
+      checkpointLoginForm: true,
+      pageSnapshot: ({ visibleIdentityReads }) => ({ loginForm: visibleIdentityReads >= 1 }),
+    });
+    assert.equal(result?.ok, false, result?.message);
+    assert.match(result.message, /登录表单|登录入口/);
+    assert.equal(actions.checkins, 0);
+    assert.equal(actions.clears, 0);
+    assert.deepEqual(actions.navigations, []);
+    assert.deepEqual(actions.stages, []);
+  });
+
+  for (const page of [{ loginForm: true, logoutControl: true }, { loginEntry: true }]) {
+    test(`${label}: ${Object.keys(page)[0]} on a resumed workflow returns to login before opening the learned profile`, async () => {
+      const { actions, result } = await replay({
+        stage: 'checkin',
+        pathname: '/landing',
+        identityPath: '/personal/card',
+        checkinPath: '/daily/stamp',
+        workflowRoute: ['/landing', '/personal/card', '/daily/stamp'],
+        unattended: true,
+        pageSnapshot: () => page,
+        samples: [{ userId: '304', source: 'api' }],
+      });
+      assert.equal(result, null);
+      assert.deepEqual(actions.navigations, [
+        { url: 'https://skybaby.us.ci/login', stage: 'login' },
+      ]);
+      assert.equal(actions.confirms, 0);
+      assert.equal(actions.checkins, 0);
+      assert.equal(actions.clears, 0);
+    });
+  }
 
   test(`${label}: a login form during the first binding prevents saving an old account`, async () => {
     const { actions, result } = await replay({
@@ -1169,6 +2263,7 @@ for (const base of ['', 'output/chrome-mv3']) {
     const { actions, result } = await replay({
       unattended: true,
       identityConfirmed: true,
+      steps: ['个人资料身份已核验:'],
       checkpointLoginForm: true,
       workflowPhases: ['action'],
       samples: [{ userId: '304', source: 'api' }],
@@ -1183,8 +2278,9 @@ for (const base of ['', 'output/chrome-mv3']) {
     const { actions, result } = await replay({
       unattended: true,
       identityConfirmed: true,
+      steps: ['个人资料身份已核验:'],
       workflowPhases: ['result'],
-      pageSnapshot: ({ identityReads }) => ({ loginForm: identityReads > 0 }),
+      pageSnapshot: () => ({ loginForm: true }),
       samples: [{ userId: '304', source: 'api' }],
     });
     assert.equal(result?.ok, false, result?.message);
@@ -1193,21 +2289,40 @@ for (const base of ['', 'output/chrome-mv3']) {
     assert.deepEqual(actions.savedBalances, []);
   });
 
-  for (const phase of ['action', 'waiting', 'after', 'result']) {
-    test(`${label}: an unattended workflow leaves a changed account untouched at ${phase}`, async () => {
+  for (const phase of ['before', 'waiting', 'action', 'after']) {
+    test(`${label}: a changed workflow account at ${phase} switches before submission`, async () => {
+      const attempt = await replay({
+        unattended: true,
+        identityConfirmed: true,
+        steps: ['个人资料身份已核验:'],
+        workflowPhases: [phase],
+        pageIdentity: { userId: '303', source: 'visible' },
+      });
+      assertSwitchBeforeCheckin(attempt);
+      assert.equal(attempt.actions.checkpoints[0].status, 'interrupted');
+      assert.deepEqual(attempt.actions.stages, []);
+    });
+  }
+
+  for (const phase of ['before', 'waiting', 'action', 'after', 'result']) {
+    test(`${label}: a changed workflow account at ${phase} cannot restart a submitted action`, async () => {
       const { actions, result } = await replay({
         unattended: true,
         identityConfirmed: true,
-        workflowPhases: [phase],
-        pageIdentity: { userId: '303', source: 'visible' },
-        samples: [{ userId: '303', source: 'api' }],
+        steps: ['个人资料身份已核验:'],
+        workflowPhases: ['action', 'submitted', phase],
+        pageIdentity: accountChangedAfterSubmission,
+        balanceAfter: { quota: 200, usedQuota: 0 },
       });
       assert.equal(result?.ok, false, result?.message);
       assert.match(result.message, /账号.*变化/);
-      assert.equal(actions.checkins, 0);
+      assert.equal(actions.checkins, 1);
+      assert.deepEqual(actions.stages, ['checkin-result']);
+      assert.equal(actions.checkpoints.at(-1).status, 'interrupted');
       assert.equal(actions.clears, 0);
       assert.deepEqual(actions.navigations, []);
       assert.deepEqual(actions.identities, []);
+      assert.deepEqual(actions.savedBalances, []);
     });
   }
 
@@ -1221,6 +2336,7 @@ for (const base of ['', 'output/chrome-mv3']) {
       const { actions, result } = await replay({
         unattended: true,
         identityConfirmed: true,
+        steps: ['个人资料身份已核验:'],
         checkpointLoginForm: true,
         workflowPhases: ['action'],
         samples: [sample],
@@ -1234,14 +2350,26 @@ for (const base of ['', 'output/chrome-mv3']) {
   }
 
   test(`${label}: a login form during an early API sample stops a learned identity binding`, async () => {
-    const { actions, result } = await replay({
+    const options = {
       unattended: true,
       boundId: null,
       formSubmitted: true,
-      onIdentityPage: false,
-      pageSnapshot: ({ identityReads }) => ({ loginForm: identityReads >= 2 }),
+      identitySource: { endpoint: '/api/user/self' },
+      pageSnapshot: ({ identityReads }) => ({ logoutControl: true, loginForm: identityReads >= 2 }),
       samples: [{ userId: '304', source: 'api' }],
+    };
+    const beforeProfile = await replay({
+      ...options,
+      pathname: '/dashboard',
+      onIdentityPage: false,
     });
+    assert.equal(beforeProfile.result, null);
+    assert.equal(beforeProfile.actions.checkins, 0);
+    assert.deepEqual(beforeProfile.actions.identities, []);
+    assert.deepEqual(beforeProfile.actions.navigations, [
+      { url: 'https://skybaby.us.ci/profile', stage: 'checkin' },
+    ]);
+    const { actions, result } = await replay(options);
     assert.equal(result?.ok, false, result?.message);
     assert.match(result.message, /登录表单/);
     assert.equal(actions.checkins, 0);
@@ -1253,6 +2381,7 @@ for (const base of ['', 'output/chrome-mv3']) {
     const { actions, result } = await replay({
       unattended: true,
       identityConfirmed: true,
+      steps: ['个人资料身份已核验:'],
       workflowPhases: ['action', 'submitted', 'before'],
       pageSnapshot: ({ checkins }) => ({ loginForm: checkins > 0 }),
       samples: [{ userId: '304', source: 'api' }],
@@ -1352,33 +2481,98 @@ for (const base of ['', 'output/chrome-mv3']) {
   });
 
   for (const checkinMethod of ['none', 'relogin', 'button']) {
-    test(`${label}: ${checkinMethod} stops when the account changed after confirmation`, async () => {
-      const { actions, result } = await replay({
+    test(`${label}: ${checkinMethod} switches after confirmation when the account changes before check-in`, async () => {
+      const attempt = await replay({
         workflow: false,
         stage: 'checkin',
         identityConfirmed: true,
         checkinMethod,
         samples: [{ userId: '303', source: 'api' }],
       });
-      assert.equal(actions.checkins, 0);
-      assert.equal(result, null);
-      assert.match(actions.handoffs[0], /账号.*变化|其他账号/);
+      assertSwitchBeforeCheckin(attempt);
     });
   }
 
-  test(`${label}: alternating personal IDs cannot confirm the last read on timeout`, async () => {
-    let count = 0;
-    const { actions } = await replay({
-      stage: 'checkin',
-      workflow: false,
-      identitySource: { pagePath: '/profile' },
-      readIdentity: () => ({ source: 'api', userId: ++count % 2 ? '303' : '304' }),
-    });
-    assert.equal(actions.confirms, 0);
-    assert.equal(actions.checkins, 0);
+  test(`${label}: alternating personal IDs cannot confirm or switch to the last read on timeout`, async () => {
+    for (const userIds of [
+      ['303', '304'],
+      ['304', '303'],
+    ]) {
+      let index = 0;
+      const { actions, result } = await replay({
+        stage: 'checkin',
+        workflow: false,
+        identitySource: { pagePath: '/profile' },
+        readIdentity: () => ({ source: 'api', userId: userIds[index++ % userIds.length] }),
+      });
+      assert.equal(actions.confirms, 0);
+      assert.equal(actions.checkins, 0);
+      assert.equal(actions.clears, 0);
+      assert.deepEqual(actions.navigations, []);
+      assert.equal(result?.ok, false, result?.message);
+      assert.match(result.message, /身份仍在变化/);
+    }
   });
 
   for (const stage of ['relogin', 'relogin-verify']) {
+    test(`${label}: GitHub ${stage} rejects an account change while reading the second login balance`, async () => {
+      const { actions, result } = await replay({
+        stage,
+        workflow: false,
+        checkinMethod: 'relogin',
+        loginMethod: 'github',
+        githubCredentials: true,
+        identityConfirmed: true,
+        pathname: '/console/personal',
+        identitySource: { pagePath: '/console/personal' },
+        samples: [{ userId: '304', source: 'visible', evidence: 'profile-card' }],
+        pageIdentity: ({ balanceReads }) => ({
+          userId: balanceReads ? '305' : '304',
+          source: 'visible',
+          evidence: 'profile-card',
+        }),
+        balanceAfter: { quota: 123, usedQuota: 0 },
+      });
+      assert.equal(result?.ok, false, result?.message);
+      assert.match(result.message, /记录重登结果时账号发生变化.*305/);
+      assert.equal(actions.confirms, 1);
+      assert.equal(actions.balanceReads, 1);
+      assert.deepEqual(actions.savedBalances, []);
+      assert.equal(actions.githubLogouts, 0);
+      assert.equal(actions.clears, 0);
+      assert.equal(actions.checkins, 0);
+      assert.deepEqual(actions.navigations, []);
+    });
+
+    test(`${label}: GitHub ${stage} stops on a different profile without restarting the login reward`, async () => {
+      const { actions, result } = await replay({
+        stage,
+        workflow: false,
+        checkinMethod: 'relogin',
+        loginMethod: 'github',
+        githubCredentials: true,
+        identityConfirmed: true,
+        pathname: '/console/personal',
+        identitySource: { pagePath: '/console/personal' },
+        samples: [
+          { userId: '305', username: 'github_other', source: 'visible', evidence: 'profile-card' },
+        ],
+        balanceAfter: { quota: 123, usedQuota: 0 },
+      });
+      assert.equal(result, null);
+      assert.equal(actions.oauthClicks, stage === 'relogin' ? 1 : 0);
+      assert.equal(actions.githubLogouts, 0);
+      assert.equal(actions.clears, 0);
+      assert.deepEqual(actions.navigations, []);
+      assert.equal(actions.checkins, 0);
+      assert.equal(actions.confirms, 0);
+      assert.deepEqual(actions.identities, []);
+      assert.equal(actions.balanceReads, 0);
+      assert.deepEqual(actions.savedBalances, []);
+      assert.equal(actions.handoffs.length, 1);
+      assert.match(actions.handoffs[0], /第二次登录身份核验未通过.*305/);
+    });
+
     test(`${label}: ${stage} cannot finish for a different user or conflicting identity`, async () => {
       for (const sample of [
         { userId: '300', username: '3914', source: 'api' },
@@ -1417,7 +2611,9 @@ for (const base of ['', 'output/chrome-mv3']) {
       assert.equal(result?.ok, true);
       assert.equal(actions.confirms, 1);
       assert.ok(actions.identityReads >= 2);
-      assert.ok(actions.balanceReads > 0);
+      assert.equal(actions.balanceReads, 1);
+      assert.equal(result.metrics.verdict, 'unknown');
+      assert.deepEqual(actions.savedBalances, []);
       assert.deepEqual(actions.handoffs, []);
     });
   }
@@ -1473,26 +2669,193 @@ for (const base of ['', 'output/chrome-mv3']) {
     assert.match(actions.handoffs[0], /身份|用户 ID/);
   });
 
-  for (const stage of ['checkin', 'verify', 'relogin-verify']) {
-    test(`${label}: ${stage} uses the shared identity page before rejecting missing dashboard IDs`, async () => {
+  for (const stage of ['login', 'checkin', 'verify', 'relogin-verify']) {
+    test(`${label}: ${stage} opens the saved identity page without requesting the dashboard identity`, async () => {
       const { actions, result } = await replay({
         stage,
         workflow: false,
         pathname: '/console',
         identitySource: { pagePath: '/console/personal' },
-        samples: [{ username: '3914', source: 'api' }],
+        useLoginStateResolver: true,
+        pageSnapshot: () => ({ logoutControl: true }),
       });
       assert.equal(result, null);
+      assert.equal(actions.identityReads, 0);
       assert.equal(actions.checkins, 0);
       assert.equal(actions.confirms, 0);
       assert.equal(actions.balanceReads, 0);
       assert.equal(actions.clears, 0);
       assert.deepEqual(actions.handoffs, []);
       assert.deepEqual(actions.navigations, [
-        { url: 'https://skybaby.us.ci/console/personal', stage },
+        {
+          url: 'https://skybaby.us.ci/console/personal',
+          stage: stage === 'login' ? 'checkin' : stage,
+        },
       ]);
     });
   }
+
+  test(`${label}: relogin reuses the confirmed account when the page has no additional ID`, async () => {
+    for (const missingIdentity of [null, { username: '3914', source: 'api' }]) {
+      const { actions, result } = await replay({
+        stage: 'login',
+        workflow: false,
+        checkinMethod: 'relogin',
+        unattended: true,
+        invokeCheckinHooks: true,
+        pathname: '/console',
+        identitySource: { pagePath: '/console/personal' },
+        loginState: {
+          status: 'authenticated',
+          reason: 'stable_api_identity',
+          detail: '当前用户接口连续确认本账号',
+          identity: { userId: '304', username: '3914', source: 'api' },
+        },
+        samples: [missingIdentity],
+      });
+      assert.equal(result?.ok, true, result?.message);
+      assert.equal(actions.confirms, 1);
+      assert.equal(actions.checkins, 1);
+      assert.equal(actions.identityReads, 0);
+      assert.equal(actions.clears, 0);
+      assert.deepEqual(actions.logoutRequests, []);
+      assert.deepEqual(actions.logoutClicks, []);
+      assert.deepEqual(actions.savedBalances, []);
+      assert.deepEqual(actions.handoffs, []);
+      assert.deepEqual(actions.navigations, []);
+    }
+  });
+
+  test(`${label}: relogin resumes from the confirmed profile before starting the second login`, async () => {
+    const { actions, result } = await replay({
+      workflow: false,
+      checkinMethod: 'relogin',
+      unattended: true,
+      identityConfirmed: true,
+      invokeCheckinHooks: true,
+      pathname: '/console/personal',
+      identitySource: { pagePath: '/console/personal' },
+      samples: [{ userId: '304', source: 'visible', evidence: 'profile-card' }],
+      checkinResult: {
+        status: 'relogin',
+        url: 'https://skybaby.us.ci/login',
+        message: '已退出，准备重新登录',
+      },
+    });
+    assert.equal(result, null);
+    assert.equal(actions.checkins, 1);
+    assert.equal(actions.clears, 0);
+    assert.deepEqual(actions.savedBalances, []);
+    assert.deepEqual(actions.handoffs, []);
+    assert.deepEqual(actions.navigations, [
+      { url: 'https://skybaby.us.ci/login', stage: 'relogin' },
+    ]);
+  });
+
+  test(`${label}: relogin confirms the second login once and then saves its result`, async () => {
+    const { actions, result } = await replay({
+      stage: 'relogin-verify',
+      workflow: false,
+      checkinMethod: 'relogin',
+      unattended: true,
+      pathname: '/console/personal',
+      identitySource: { pagePath: '/console/personal' },
+      loginState: {
+        status: 'authenticated',
+        reason: 'success_indicator',
+        detail: '页面显示登录成功标志',
+      },
+      samples: [{ userId: '304', source: 'api' }, { userId: '304', source: 'api' }, null],
+      balanceAfter: { quota: 123, usedQuota: 0 },
+    });
+    assert.equal(result?.ok, true, result?.message);
+    assert.equal(actions.confirms, 1);
+    assert.equal(actions.identityReads, 2);
+    assert.equal(actions.balanceReads, 1);
+    assert.equal(actions.checkins, 0);
+    assert.equal(actions.clears, 0);
+    assert.deepEqual(actions.savedBalances, [{ quota: 123, usedQuota: 0 }]);
+    assert.deepEqual(actions.handoffs, []);
+    assert.deepEqual(actions.navigations, []);
+  });
+
+  test(`${label}: relogin only switches a known different account before the first logout`, async () => {
+    for (const stage of ['login', 'relogin-verify']) {
+      for (const [identityEvidence, reason] of [
+        [{ userId: '303', source: 'api' }, /账号.*变化/],
+        [{ sessionRejected: true }, /未接受当前登录状态/],
+        [{ identityConflict: '两个当前用户 ID' }, /身份证据冲突/],
+      ]) {
+        const { actions, result } = await replay({
+          stage,
+          workflow: false,
+          checkinMethod: 'relogin',
+          unattended: true,
+          invokeCheckinHooks: true,
+          pathname: '/console',
+          identitySource: { pagePath: '/console/personal' },
+          loginState: {
+            status: 'authenticated',
+            reason: 'stable_api_identity',
+            detail: '当前用户接口连续确认本账号',
+            identity: { userId: '304', username: '3914', source: 'api' },
+          },
+          pageIdentity: identityEvidence,
+          balanceAfter: { quota: 123, usedQuota: 0 },
+        });
+        if (stage === 'login' && identityEvidence.userId === '303') {
+          assertSwitchBeforeCheckin({ actions, result });
+          continue;
+        }
+        assert.equal(result?.ok, false, result?.message);
+        assert.match(result.message, reason);
+        assert.equal(actions.identityReads, 0);
+        assert.equal(actions.checkins, 0);
+        assert.equal(actions.clears, 0);
+        assert.deepEqual(actions.savedBalances, []);
+        assert.deepEqual(actions.navigations, []);
+        assert.deepEqual(actions.logoutRequests, []);
+        assert.deepEqual(actions.logoutClicks, []);
+      }
+    }
+  });
+
+  test(`${label}: relogin does not revisit a profile after the current login was confirmed`, async () => {
+    for (const stage of ['login', 'relogin-verify']) {
+      const phase = stage === 'login' ? '本轮登录' : '第二次登录';
+      for (const [pathname, steps] of [
+        ['/console/personal', []],
+        ['/console', [`身份读取进入资料页: /console/personal（${phase}）`]],
+      ]) {
+        const { actions, result } = await replay({
+          stage,
+          steps,
+          workflow: false,
+          checkinMethod: 'relogin',
+          unattended: true,
+          invokeCheckinHooks: true,
+          pathname,
+          identitySource: { pagePath: '/console/personal' },
+          loginState: {
+            status: 'authenticated',
+            reason: 'stable_api_identity',
+            detail: '当前用户接口连续确认本账号',
+            identity: { userId: '304', username: '3914', source: 'api' },
+          },
+          pageIdentity: null,
+          balanceAfter: { quota: 123, usedQuota: 0 },
+        });
+        assert.equal(result?.ok, true, result?.message);
+        assert.equal(actions.identityReads, 0);
+        assert.equal(actions.checkins, stage === 'login' ? 1 : 0);
+        assert.equal(actions.clears, 0);
+        assert.deepEqual(actions.savedBalances, [{ quota: 123, usedQuota: 0 }]);
+        assert.deepEqual(actions.navigations, []);
+        assert.deepEqual(actions.logoutRequests, []);
+        assert.deepEqual(actions.logoutClicks, []);
+      }
+    }
+  });
 
   test(`${label}: second login verifies a stable profile card before saving its result`, async () => {
     const { actions, result } = await replay({
@@ -1588,6 +2951,39 @@ for (const base of ['', 'output/chrome-mv3']) {
     assert.deepEqual(actions.identities, []);
   });
 
+  for (const stage of ['login', 'relogin']) {
+    test(`${label}: ${stage} prepares notices and terms before diagnosing the current session`, async () => {
+      const { actions, result } = await replay({
+        stage,
+        loginMethod: 'oauth',
+        loginState: {
+          status: 'authenticated',
+          reason: 'logout_control',
+          detail: '页面显示可见的退出登录控件',
+        },
+      });
+      assert.deepEqual(
+        actions.loginPreparations.slice(0, 3).map(({ kind }) => kind),
+        ['notice', 'terms', 'state'],
+      );
+      assert.equal(typeof actions.loginPreparations[1].beforeClick, 'function');
+      assert.equal(actions.noticeChecks[0].waitForAppear, true);
+      assert.equal(actions.oauthClicks, 0);
+      assert.equal(actions.credentialFills, 0);
+      assert.equal(actions.clears, 0);
+      if (stage === 'login') {
+        assert.equal(result?.ok, true, result?.message);
+        assert.equal(actions.checkins, 1);
+        assert.equal(actions.confirms, 1);
+      } else {
+        assert.equal(result, null);
+        assert.equal(actions.checkins, 0);
+        assert.equal(actions.confirms, 0);
+        assert.match(actions.handoffs[0], /退出操作没有真正结束会话/);
+      }
+    });
+  }
+
   test(`${label}: an existing OAuth session verifies its bound account without searching for a provider entry`, async () => {
     const { actions, result } = await replay({
       stage: 'login',
@@ -1609,7 +3005,7 @@ for (const base of ['', 'output/chrome-mv3']) {
     assert.equal(actions.noticeChecks[0].waitForAppear, true);
   });
 
-  test(`${label}: an unbound automatic account cannot use a matching name from an existing browser session`, async () => {
+  test(`${label}: an unbound automatic account binds a matching existing browser session before check-in`, async () => {
     const { actions, result } = await replay({
       stage: 'login',
       workflow: false,
@@ -1617,18 +3013,160 @@ for (const base of ['', 'output/chrome-mv3']) {
       boundId: null,
       username: 'existing-user',
       samples: [{ userId: '304', username: 'existing-user', source: 'api' }],
+      useLoginStateResolver: true,
+      pageSnapshot: () => ({ accountShellVisible: true }),
+    });
+    assert.equal(result?.ok, true, result?.message);
+    assert.equal(actions.checkins, 1);
+    assert.equal(actions.confirms, 1);
+    assert.equal(actions.identityReads, 2);
+    assert.equal(actions.clears, 0);
+    assert.equal(actions.credentialFills, 0);
+    assert.equal(actions.oauthClicks, 0);
+    assert.deepEqual(actions.navigations, []);
+    assert.deepEqual(actions.handoffs, []);
+    assert.equal(actions.identities.length, 1);
+    assert.equal(actions.identities[0].userId, '304');
+    assert.equal(actions.identities[0].username, 'existing-user');
+    assert.equal(actions.identities[0].source, 'api');
+    assert.equal(actions.identities[0].verifiedByCurrentSession, true);
+    assert.notEqual(actions.identities[0].verifiedByManagedLogin, true);
+    assert.deepEqual(actions.operationOrder, ['confirm-identity', 'checkin']);
+  });
+
+  test(`${label}: an unbound form account saves a stable logged-in profile identity before running the workflow`, async () => {
+    const { actions, result } = await replay({
+      stage: 'login',
+      workflow: true,
+      loginMethod: 'form',
+      boundId: null,
+      username: '3914',
+      workflowPhases: ['before', 'action', 'result'],
+      samples: [
+        { userId: '304', username: '3914', source: 'visible', evidence: 'profile-card' },
+        { userId: '304', username: '3914', source: 'visible', evidence: 'profile-card' },
+      ],
+      useLoginStateResolver: true,
+      pageSnapshot: () => ({ accountShellVisible: true }),
+    });
+    assert.equal(result?.ok, true, result?.message);
+    assert.equal(actions.checkins, 1);
+    assert.equal(actions.confirms, 1);
+    assert.equal(actions.identityReads, 2);
+    assert.equal(actions.clears, 0);
+    assert.equal(actions.credentialFills, 0);
+    assert.deepEqual(actions.navigations, []);
+    assert.deepEqual(actions.handoffs, []);
+    assert.equal(actions.identities.length, 1);
+    assert.equal(actions.identities[0].userId, '304');
+    assert.equal(actions.identities[0].username, '3914');
+    assert.equal(actions.identities[0].source, 'visible');
+    assert.equal(actions.identities[0].verifiedByCurrentSession, true);
+    assert.notEqual(actions.identities[0].verifiedByManagedLogin, true);
+    assert.deepEqual(actions.operationOrder, ['confirm-identity', 'checkin']);
+    assert.deepEqual(actions.checkpoints, [null, null, null]);
+  });
+
+  test(`${label}: an unbound logged-in page with another account's identity still clears the session and starts login`, async () => {
+    const { actions, result } = await replay({
+      stage: 'login',
+      workflow: false,
+      loginMethod: 'auto',
+      boundId: null,
+      username: '3914',
+      samples: [{ userId: '303', username: 'other-user', source: 'api' }],
+      loginState: {
+        status: 'authenticated',
+        reason: 'stable_api_identity',
+        detail: '当前浏览器已登录其他账号',
+      },
+    });
+    assert.equal(result, null);
+    assert.equal(actions.checkins, 0);
+    assert.equal(actions.confirms, 0);
+    assert.equal(actions.credentialFills, 0);
+    assert.deepEqual(actions.identities, []);
+    assert.equal(actions.clears, 1);
+    assert.deepEqual(actions.navigations, [{ url: 'https://skybaby.us.ci/login', stage: 'login' }]);
+  });
+
+  test(`${label}: an unbound logged-in page with conflicting identity evidence cannot bind or check in`, async () => {
+    const { actions, result } = await replay({
+      stage: 'login',
+      workflow: false,
+      loginMethod: 'auto',
+      boundId: null,
+      username: '3914',
+      samples: [
+        {
+          source: 'api',
+          identityConflict: '身份接口同时返回不同用户 ID（303、304）',
+        },
+      ],
       loginState: {
         status: 'authenticated',
         reason: 'stable_api_identity',
         detail: '当前浏览器已有登录会话',
       },
     });
-    assert.equal(result, null);
+    assert.equal(result?.ok, false, result?.message);
+    assert.match(result.message, /身份证据冲突.*保留当前登录状态/);
     assert.equal(actions.checkins, 0);
     assert.equal(actions.confirms, 0);
+    assert.equal(actions.credentialFills, 0);
     assert.deepEqual(actions.identities, []);
-    assert.equal(actions.clears, 1);
-    assert.deepEqual(actions.navigations, [{ url: 'https://skybaby.us.ci/login', stage: 'login' }]);
+    assert.equal(actions.clears, 0);
+    assert.deepEqual(actions.navigations, []);
+  });
+
+  test(`${label}: an unbound logged-in page cannot bind from unreadable or changing identity samples`, async () => {
+    for (const samples of [
+      [null],
+      [
+        { userId: '304', username: '3914', source: 'api' },
+        { userId: '305', username: '3914', source: 'api' },
+      ],
+    ]) {
+      const { actions, result } = await replay({
+        stage: 'login',
+        workflow: false,
+        loginMethod: 'auto',
+        boundId: null,
+        username: '3914',
+        samples,
+        loginState: {
+          status: 'authenticated',
+          reason: 'stable_api_identity',
+          detail: '当前浏览器已有登录会话',
+        },
+      });
+      assert.equal(result?.ok, false, result?.message);
+      assert.match(result.message, /无法确认当前登录身份.*保留当前登录状态/);
+      assert.equal(actions.checkins, 0);
+      assert.equal(actions.confirms, 0);
+      assert.equal(actions.credentialFills, 0);
+      assert.deepEqual(actions.identities, []);
+      assert.equal(actions.clears, 0);
+      assert.deepEqual(actions.navigations, []);
+    }
+  });
+
+  test(`${label}: a rejected session without profile evidence cannot bind or check in an unbound account`, async () => {
+    const { actions, result } = await replay({
+      stage: 'checkin',
+      workflow: false,
+      boundId: null,
+      username: '3914',
+      samples: [{ sessionRejected: true }],
+    });
+    assert.equal(result?.ok, false);
+    assert.match(result.message, /未接受当前登录状态/);
+    assert.equal(actions.checkins, 0);
+    assert.equal(actions.confirms, 0);
+    assert.equal(actions.clears, 0);
+    assert.equal(actions.credentialFills, 0);
+    assert.deepEqual(actions.identities, []);
+    assert.deepEqual(actions.navigations, []);
   });
 
   test(`${label}: an existing form-login session matching this account is reused without clearing cookies`, async () => {
@@ -1652,7 +3190,7 @@ for (const base of ['', 'output/chrome-mv3']) {
     assert.equal(actions.confirms, 1);
   });
 
-  test(`${label}: an already verified login account reaches the saved check-in action without restarting identity collection`, async () => {
+  test(`${label}: a verified login account supplies the profile identity without more requests`, async () => {
     for (const stage of ['login', 'verify']) {
       const { actions, result } = await replay({
         stage,
@@ -1662,7 +3200,7 @@ for (const base of ['', 'output/chrome-mv3']) {
           detail: '当前用户接口连续确认本账号',
           identity: { userId: '304', username: '3914', source: 'api' },
         },
-        readIdentity: async () => null,
+        samples: [{ userId: '304', username: '3914', source: 'api' }],
         workflowPhases: ['before', 'action', 'result'],
       });
       assert.equal(result?.ok, true, result?.message);
@@ -1670,7 +3208,7 @@ for (const base of ['', 'output/chrome-mv3']) {
       assert.equal(actions.confirms, 1);
       assert.equal(actions.clears, 0);
       assert.equal(actions.credentialFills, 0);
-      assert.equal(actions.identityReads, 2);
+      assert.equal(actions.identityReads, 0);
       assert.deepEqual(actions.navigations, []);
       assert.deepEqual(actions.handoffs, []);
       assert.deepEqual(actions.operationOrder, ['confirm-identity', 'checkin']);
@@ -1687,7 +3225,7 @@ for (const base of ['', 'output/chrome-mv3']) {
         detail: '当前用户接口连续确认其他账号',
         identity: { userId: '303', username: 'other-account', source: 'api' },
       },
-      samples: [{ userId: '304', source: 'api' }],
+      samples: [{ userId: '303', username: 'other-account', source: 'api' }],
     });
     assert.equal(result, null);
     assert.equal(actions.checkins, 0);
@@ -1744,7 +3282,7 @@ for (const base of ['', 'output/chrome-mv3']) {
     assert.deepEqual(actions.handoffs, []);
     assert.deepEqual(actions.operationOrder, ['confirm-identity', 'checkin']);
     assert.deepEqual(actions.checkpoints, [null, null, null]);
-    assert.equal(actions.identityReads, 2);
+    assert.equal(actions.identityReads, 0);
     assert.ok(requests.some((request) => request.headers.Authorization));
     assert.ok(requests.every((request) => request.url === 'https://skybaby.us.ci/api/user/self'));
     assert.doesNotMatch(JSON.stringify(result), /logged-in-checkin-session/);
@@ -1772,7 +3310,7 @@ for (const base of ['', 'output/chrome-mv3']) {
     assert.deepEqual(actions.handoffs, []);
   });
 
-  test(`${label}: a confirmed logged-in page with unreadable identity clears the session and restarts account login`, async () => {
+  test(`${label}: an authenticated OAuth page with unreadable identity preserves the current login`, async () => {
     const { actions, result } = await replay({
       stage: 'login',
       loginMethod: 'oauth',
@@ -1783,14 +3321,412 @@ for (const base of ['', 'output/chrome-mv3']) {
         detail: '页面显示可见的退出登录控件',
       },
     });
-    assert.equal(result, null);
+    assert.equal(result?.ok, false, result?.message);
+    assert.match(result.message, /无法.*身份|无法确认/);
     assert.equal(actions.checkins, 0);
     assert.equal(actions.oauthClicks, 0);
-    assert.equal(actions.clears, 1);
-    assert.deepEqual(actions.navigations, [{ url: 'https://skybaby.us.ci/login', stage: 'login' }]);
+    assert.equal(actions.clears, 0);
+    assert.deepEqual(actions.navigations, []);
     assert.deepEqual(actions.identities, []);
     assert.deepEqual(actions.handoffs, []);
   });
+
+  for (const profileSource of ['configured', 'visible link']) {
+    const profileLink = {
+      parentElement: null,
+      hidden: false,
+      innerText: '个人资料',
+      getAttribute(name) {
+        return name === 'href' ? '/profile' : name === 'aria-label' ? '个人资料' : null;
+      },
+      hasAttribute() {
+        return false;
+      },
+      closest(selector) {
+        return selector.includes('nav') ? {} : null;
+      },
+    };
+    const profileOptions =
+      profileSource === 'configured'
+        ? { identitySource: { pagePath: '/profile' } }
+        : { identityPath: null, profileLinks: [profileLink] };
+
+    test(`${label}: profile selection uses the ${profileSource} page when no workflow profile takes precedence`, async () => {
+      const { actions, result } = await replay({
+        stage: 'login',
+        username: 'profile-route-test@example.test',
+        pathname: '/console',
+        identityPath: '/check-in',
+        workflowRoute: ['/console', '/profile', '/check-in'],
+        useLoginStateResolver: true,
+        pageSnapshot: () => ({ accountShellVisible: true, logoutControl: true }),
+        samples: [null],
+        ...profileOptions,
+      });
+      assert.equal(result, null);
+      assert.deepEqual(actions.navigations, [
+        { url: 'https://skybaby.us.ci/profile', stage: 'checkin' },
+      ]);
+      assert.equal(actions.identityReads, 0);
+      assert.equal(actions.checkins, 0);
+      assert.equal(actions.clears, 0);
+      assert.equal(actions.credentialFills, 0);
+    });
+
+    test(`${label}: learned profile selection stays on the ${profileSource} page when identity remains unavailable`, async () => {
+      const { actions, result } = await replay({
+        stage: 'login',
+        username: 'profile-route-test@example.test',
+        pathname: '/profile',
+        identityPath: '/check-in',
+        workflowRoute: ['/console', '/profile', '/check-in'],
+        useLoginStateResolver: true,
+        pageSnapshot: () => ({ accountShellVisible: true }),
+        samples: [null],
+        ...profileOptions,
+      });
+      assert.equal(result, null);
+      assert.deepEqual(actions.navigations, []);
+      assert.equal(actions.checkins, 0);
+      assert.equal(actions.clears, 0);
+      assert.equal(actions.credentialFills, 0);
+      assert.equal(actions.confirms, 0);
+      assert.equal(actions.handoffs.length, 1);
+      assert.match(actions.handoffs[0], /当前登录状态尚未确认/);
+    });
+  }
+
+  test(`${label}: a saved current-user identity confirms on the profile page and continues the learned check-in flow`, async () => {
+    const { actions, result } = await replay({
+      stage: 'login',
+      username: 'current-user-api-test@example.test',
+      boundId: '3693',
+      pathname: '/profile',
+      identityPath: '/check-in',
+      workflowRoute: ['/console', '/profile', '/check-in'],
+      identitySource: { endpoint: '/api/v1/auth/me', pagePath: '/profile' },
+      useLoginStateResolver: true,
+      pageSnapshot: () => ({ accountShellVisible: true }),
+      samples: [{ userId: '3693', username: 'current-user-api-test', source: 'api' }],
+    });
+    assert.equal(result?.ok, true, result?.message);
+    assert.equal(actions.checkins, 1);
+    assert.equal(actions.confirms, 1);
+    assert.ok(actions.identityReads >= 2);
+    assert.equal(actions.clears, 0);
+    assert.equal(actions.credentialFills, 0);
+    assert.deepEqual(actions.navigations, []);
+    assert.deepEqual(actions.handoffs, []);
+    assert.deepEqual(actions.operationOrder, ['confirm-identity', 'checkin']);
+    assert.ok(result.steps.some((step) => step.includes('登录状态核验[stable_api_identity]')));
+  });
+
+  test(`${label}: an arrived profile stays selected when its navigation link disappears`, async () => {
+    const { actions, result } = await replay({
+      stage: 'login',
+      username: 'arrived-profile-test@example.test',
+      pathname: '/profile',
+      identityPath: null,
+      workflowRoute: ['/console', '/profile', '/check-in'],
+      steps: ['身份读取进入资料页: /profile（本轮登录）'],
+      useLoginStateResolver: true,
+      pageSnapshot: () => ({ accountShellVisible: true }),
+      samples: [null],
+    });
+    assert.equal(result, null);
+    assert.deepEqual(actions.navigations, []);
+    assert.equal(actions.checkins, 0);
+    assert.equal(actions.clears, 0);
+    assert.equal(actions.credentialFills, 0);
+    assert.equal(actions.confirms, 0);
+    assert.equal(actions.handoffs.length, 1);
+    assert.match(actions.handoffs[0], /当前登录状态尚未确认/);
+  });
+
+  for (const stage of ['login', 'verify', 'verify-oauth', 'checkin']) {
+    test(`${label}: ${stage} uses the displayed pages even when a different profile link is visible`, async () => {
+      const { readSavedWorkflowPages } = await import(
+        pathToFileURL(path.join(root, 'src/modules/sites/workflow-pages.js')).href
+      );
+      const identityPath = '/workspace#/member/card';
+      const checkinPath = '/workspace#/daily/stamp';
+      const workflowRoute = [identityPath, checkinPath];
+      const identitySource =
+        stage === 'login'
+          ? {
+              pagePath: '/workspace#/chosen',
+              pageFields: { userId: '#member-id' },
+              endpoint: '/api/me',
+            }
+          : undefined;
+      const pages = readSavedWorkflowPages({
+        loginUrl: 'https://skybaby.us.ci/login',
+        identitySource,
+        checkin: {
+          method: 'workflow',
+          workflow: { route: workflowRoute, identityPath, checkinPath },
+        },
+      });
+      const profilePath = identitySource?.pagePath ?? identityPath;
+      assert.equal(pages.profile, 'https://skybaby.us.ci' + profilePath);
+      assert.equal(pages.checkin, 'https://skybaby.us.ci' + checkinPath);
+      const workflow = {
+        ...screenshotProfile,
+        identityPath,
+        checkinPath,
+        workflowRoute,
+        identitySource,
+        useLoginStateResolver: true,
+        pageSnapshot: () => ({ accountShellVisible: true }),
+        profileLinks: [
+          {
+            innerText: '个人资料',
+            getAttribute: (name) => (name === 'href' ? '/wrong-profile' : null),
+            hasAttribute: () => false,
+            closest: () => ({}),
+          },
+        ],
+      };
+      const landing = await replay({ ...workflow, stage, pathname: '/portal' });
+      assert.deepEqual(landing.actions.navigations, [{ url: pages.profile, stage: 'checkin' }]);
+      assert.equal(landing.actions.checkins, 0);
+      assert.equal(landing.actions.confirms, 0);
+      assert.equal(landing.actions.credentialFills, 0);
+      const steps = landing.actions.navigationSteps[0];
+      const redirected = await replay({ ...workflow, steps, pathname: '/portal' });
+      assert.deepEqual(redirected.actions.navigations, []);
+      assert.equal(redirected.actions.checkins, 0);
+      const profile = await replay({ ...workflow, steps, pathname: profilePath });
+      assert.equal(profile.actions.profileScreenshotReads, 2);
+      assert.equal(profile.actions.confirms, 1);
+      assert.equal(profile.actions.checkins, 0);
+      assert.deepEqual(profile.actions.navigations, [{ url: pages.checkin, stage: 'checkin' }]);
+    });
+  }
+
+  test(`${label}: changing the profile route during a read cannot confirm the account`, async () => {
+    const { actions, result } = await replay({
+      ...screenshotProfile,
+      readIdentity(site, token, options, actions, location) {
+        location.hash = '#/other';
+        return { userId: '304', source: 'visible' };
+      },
+    });
+    assert.equal(result?.ok, false);
+    assert.match(result.message, /已离开个人信息页/);
+    assert.equal(actions.confirms, 0);
+    assert.equal(actions.checkins, 0);
+    assert.deepEqual(actions.navigations, []);
+  });
+
+  test(`${label}: changing the saved hash route just before clicking stops the action`, async () => {
+    const { actions, result } = await replay({
+      identityConfirmed: true,
+      steps: ['个人资料身份已核验:'],
+      pathname: '/app#/daily',
+      workflowRoute: ['/profile', '/app#/daily'],
+      checkinPath: '/app#/daily',
+      workflowPhases: ['action'],
+      beforeWorkflowAction(location) {
+        location.hash = '#/other';
+      },
+    });
+    assert.equal(result?.ok, false);
+    assert.match(result.message, /已离开保存的签到网址/);
+    assert.equal(actions.checkins, 0);
+    assert.deepEqual(actions.navigations, []);
+  });
+
+  test(`${label}: a visible profile link is used only after login is confirmed`, async () => {
+    const profileLink = {
+      parentElement: null,
+      hidden: false,
+      innerText: '个人资料',
+      getAttribute(name) {
+        return name === 'href' ? '/account/profile' : name === 'aria-label' ? '个人资料' : null;
+      },
+      hasAttribute() {
+        return false;
+      },
+      closest(selector) {
+        return selector.includes('nav') ? {} : null;
+      },
+    };
+    for (const stage of ['login', 'verify']) {
+      const workflow = {
+        identityPath: null,
+        workflowRoute: ['/console', '/account/profile', '/rewards/daily'],
+        checkinPath: '/rewards/daily',
+      };
+      const landing = {
+        ...workflow,
+        stage,
+        pathname: '/console',
+        profileLinks: [profileLink],
+        boundId: null,
+        formSubmitted: true,
+        useLoginStateResolver: true,
+        samples: [null],
+      };
+      const pending = await replay({
+        ...landing,
+        pageSnapshot: () => ({ accountShellVisible: true }),
+      });
+      assert.deepEqual(pending.actions.navigations, [], stage);
+      assert.equal(pending.actions.checkins, 0, stage);
+      assert.equal(pending.actions.confirms, 0, stage);
+      assert.equal(pending.actions.credentialFills, 0, stage);
+      assert.equal(pending.actions.clears, 0, stage);
+      const { actions, result } = await replay({
+        ...landing,
+        pageSnapshot: () => ({ accountShellVisible: true, logoutControl: true }),
+      });
+      assert.equal(result, null, stage);
+      assert.deepEqual(actions.navigations, [
+        { url: 'https://skybaby.us.ci/account/profile', stage: 'checkin' },
+      ]);
+      assert.equal(actions.checkins, 0);
+      assert.equal(actions.confirms, 0);
+      assert.equal(actions.clears, 0);
+      assert.equal(actions.credentialFills, 0);
+
+      const verified = await replay({
+        ...workflow,
+        stage: actions.navigations[0].stage,
+        pathname: '/account/profile',
+        steps: actions.navigationSteps[0],
+        onIdentityPage: true,
+        boundId: null,
+        formSubmitted: true,
+        loginState: {
+          status: 'authenticated',
+          reason: 'stable_visible_identity',
+          detail: '个人资料连续返回当前用户 ID',
+        },
+        samples: [{ userId: '304', username: '3914', source: 'visible', evidence: 'profile-card' }],
+      });
+      assert.equal(verified.result, null);
+      assert.equal(verified.actions.checkins, 0);
+      assert.equal(verified.actions.confirms, 1);
+      assert.equal(verified.actions.clears, 0);
+      assert.equal(verified.actions.credentialFills, 0);
+      assert.ok(verified.actions.identityReads >= 2);
+      assert.equal(verified.actions.identities[0]?.verifiedByManagedLogin, true);
+      assert.deepEqual(verified.actions.operationOrder, ['confirm-identity']);
+      assert.deepEqual(verified.actions.navigations, [
+        { url: 'https://skybaby.us.ci/rewards/daily', stage: 'checkin' },
+      ]);
+      assert.ok(
+        verified.actions.navigationSteps[0].some((step) => step.startsWith('个人资料身份已核验:')),
+      );
+
+      const checkedIn = await replay({
+        ...workflow,
+        stage: 'checkin',
+        pathname: '/rewards/daily',
+        steps: verified.actions.navigationSteps[0],
+        boundId: '304',
+        identityConfirmed: true,
+        samples: [null],
+        unattended: true,
+        workflowPhases: ['before', 'action', 'result'],
+      });
+      assert.equal(checkedIn.result?.ok, true, checkedIn.result?.message);
+      assert.equal(checkedIn.actions.checkins, 1);
+      assert.equal(checkedIn.actions.confirms, 0);
+      assert.deepEqual(checkedIn.actions.checkpoints, [null, null, null]);
+      assert.deepEqual(checkedIn.actions.navigations, []);
+    }
+  });
+
+  for (const stage of ['login', 'verify', 'relogin-verify']) {
+    test(`${label}: ${stage} timeout with a saved profile cannot turn a blank page into a successful login`, async () => {
+      const { actions, result } = await replay({
+        stage,
+        pathname: '/landing',
+        identitySource: { pagePath: '/space/my-card' },
+        identityPath: '/space/my-card',
+        workflowRoute: ['/landing', '/space/my-card', '/club/stamp'],
+        checkinPath: '/club/stamp',
+        useLoginStateResolver: true,
+        formSubmitted: stage !== 'login',
+        pageSnapshot: () => ({}),
+        samples: [null],
+      });
+      assert.deepEqual(actions.navigations, []);
+      assert.equal(actions.confirms, 0);
+      assert.equal(actions.credentialFills, 0);
+      assert.equal(actions.checkins, 0);
+      assert.equal(actions.clears, 0);
+      if (stage === 'login') assert.match(actions.handoffs[0], /尚未确认/);
+      else assert.equal(result?.ok, false);
+    });
+  }
+
+  test(`${label}: pending account shell without a profile link does not guess a route or repeat submitted credentials`, async () => {
+    const { actions, result } = await replay({
+      stage: 'login',
+      pathname: '/console',
+      identityPath: '/console',
+      formSubmitted: true,
+      loginState: {
+        status: 'pending',
+        reason: 'account_shell_unverified',
+        detail: '当前会话尚未取得有效的身份读取证据',
+      },
+      samples: [null],
+    });
+    assert.equal(result, null);
+    assert.deepEqual(actions.navigations, []);
+    assert.equal(actions.checkins, 0);
+    assert.equal(actions.confirms, 0);
+    assert.equal(actions.clears, 0);
+    assert.equal(actions.credentialFills, 0);
+  });
+
+  for (const stage of ['login', 'verify', 'verify-oauth', 'checkin']) {
+    test(`${label}: missing tokens on another site require the saved profile at ${stage}`, async () => {
+      const missingToken = {
+        status: 'pending',
+        reason: 'session_token_missing',
+        detail: '当前页面没有可用的会话 Token',
+      };
+      const login = {
+        ...screenshotProfile,
+        stage,
+        loginMethod: stage === 'verify' ? 'form' : 'oauth',
+        loginState: missingToken,
+        postLoginState: missingToken,
+        pageSnapshot: () => ({}),
+        identitySource: {
+          pagePath: '/profile',
+          tokenKey: 'auth-token',
+          endpoint: 'https://server.orevx.ai/api/user/me',
+        },
+      };
+      const { actions } = await replay({ ...login, pathname: '/dashboard' });
+      assert.deepEqual(actions.navigations, [
+        { url: 'https://skybaby.us.ci/profile', stage: 'checkin' },
+      ]);
+      assert.equal(actions.profileScreenshotReads, 0);
+      assert.equal(actions.confirms, 0);
+      assert.equal(actions.clears, 0);
+      assert.equal(actions.credentialFills, 0);
+      assert.equal(actions.oauthClicks, 0);
+      assert.equal(actions.checkins, 0);
+      const profile = await replay({
+        ...login,
+        stage: 'checkin',
+        pathname: '/profile',
+        steps: actions.navigationSteps[0],
+      });
+      assert.equal(profile.actions.profileScreenshotReads, 2);
+      assert.equal(profile.actions.confirms, 1);
+      assert.deepEqual(profile.actions.navigations, [
+        { url: 'https://skybaby.us.ci/check-in', stage: 'checkin' },
+      ]);
+    });
+  }
 
   test(`${label}: unavailable or unstable login evidence cannot start OAuth or clear the existing session`, async () => {
     for (const state of [
@@ -1861,17 +3797,18 @@ for (const base of ['', 'output/chrome-mv3']) {
 
   test(`${label}: clicking OAuth without a confirmed returned session cannot bind an account or record check-in success`, async () => {
     for (const stage of ['login', 'relogin']) {
+      const loginEntry = {
+        status: 'pending',
+        reason: 'login_entry_visible',
+        detail: '页面仍显示登录入口，等待本站更新登录状态',
+      };
       const { actions, result } = await replay({
         stage,
         loginMethod: 'oauth',
         workflow: false,
-        postLoginConfirmed: false,
+        postLoginState: loginEntry,
         samples: [null],
-        loginState: {
-          status: 'pending',
-          reason: 'login_entry_visible',
-          detail: '页面仍显示登录入口，等待本站更新登录状态',
-        },
+        loginState: loginEntry,
       });
       assert.equal(actions.oauthClicks, 1, stage);
       assert.equal(result?.ok, false, stage);
@@ -1907,6 +3844,26 @@ for (const base of ['', 'output/chrome-mv3']) {
     assert.equal(actions.clears, 0);
     assert.equal(actions.checkins, 1);
     assert.ok(result.steps.some((step) => /准备登录期间已确认当前会话登录/.test(step)));
+  });
+
+  test(`${label}: a disappearing login entry and an API timeout open the saved profile before a button check-in`, async () => {
+    const { actions } = await replay({
+      stage: 'login',
+      pathname: '/dashboard',
+      workflow: false,
+      checkinMethod: 'button',
+      identitySource: { endpoint: '/account/current', pagePath: '/member/card' },
+      loginStates: [
+        { status: 'pending', reason: 'login_entry_visible', detail: '页面显示登录入口' },
+        { status: 'pending', reason: 'identity_api_unavailable', detail: '请求超时' },
+      ],
+    });
+    assert.deepEqual(actions.navigations, [
+      { url: 'https://skybaby.us.ci/member/card', stage: 'checkin' },
+    ]);
+    assert.equal(actions.checkins, 0);
+    assert.equal(actions.credentialFills, 0);
+    assert.equal(actions.confirms, 0);
   });
 
   test(`${label}: a disappearing login entry triggers another session diagnosis instead of a missing-provider error`, async () => {
@@ -2051,31 +4008,35 @@ for (const base of ['', 'output/chrome-mv3']) {
       formSubmitted: true,
       samples: [null],
     });
-    assert.equal(result, null);
+    assert.equal(result?.ok, false, result?.message);
+    assert.match(result.message, /无法.*身份|无法确认/);
     assert.ok(actions.identityReads > 0);
     assert.equal(actions.checkins, 0);
     assert.equal(actions.confirms, 0);
-    assert.equal(actions.clears, 1);
+    assert.equal(actions.clears, 0);
+    assert.deepEqual(actions.navigations, []);
   });
 
-  test(`${label}: check-in without a configured identity route clears the previous session when identity differs or is unreadable`, async () => {
-    for (const samples of [
-      [
+  test(`${label}: a different stable account without a configured profile restarts login`, async () => {
+    const attempt = await replay({
+      workflow: false,
+      samples: [
         { userId: '304', username: '3914', source: 'api' },
         { userId: '303', username: 'other-user', source: 'api' },
       ],
-      [null],
-    ]) {
-      const { actions, result } = await replay({ workflow: false, samples });
-      assert.equal(result, null);
-      assert.equal(actions.checkins, 0);
-      assert.equal(actions.confirms, 0);
-      assert.equal(actions.clears, 1);
-      assert.deepEqual(actions.navigations, [
-        { url: 'https://skybaby.us.ci/login', stage: 'login' },
-      ]);
-      assert.deepEqual(actions.handoffs, []);
-    }
+    });
+    assertSwitchBeforeCheckin(attempt);
+    assert.equal(attempt.actions.confirms, 0);
+  });
+
+  test(`${label}: an unreadable account without a configured profile preserves the current login`, async () => {
+    const { actions, result } = await replay({ workflow: false, samples: [null] });
+    assert.equal(result?.ok, false, result?.message);
+    assert.match(result.message, /无法.*身份|无法确认/);
+    assert.equal(actions.checkins, 0);
+    assert.equal(actions.confirms, 0);
+    assert.equal(actions.clears, 0);
+    assert.deepEqual(actions.navigations, []);
   });
 
   test(`${label}: ID 303 switches once and cannot reach the check-in action`, async () => {
@@ -2087,9 +4048,9 @@ for (const base of ['', 'output/chrome-mv3']) {
   });
 
   test(`${label}: a transient matching ID cannot pass the profile check`, async () => {
-    const { actions } = await replay({ samples: ['303', '303'] });
-    assert.equal(actions.checkins, 0);
-    assert.equal(actions.clears, 1);
+    const attempt = await replay({ samples: ['304', '303', '303'] });
+    assertSwitchBeforeCheckin(attempt);
+    assert.equal(attempt.actions.confirms, 0);
   });
 
   test(`${label}: an unbound account starts its own login without relearning the site workflow`, async () => {
@@ -2117,18 +4078,26 @@ for (const base of ['', 'output/chrome-mv3']) {
     assert.deepEqual(actions.identities, []);
   });
 
-  test(`${label}: another saved account's ID cannot bind or check in after form submission`, async () => {
-    const { actions, result } = await replay({
+  test(`${label}: another saved account's ID after form submission starts a switch without binding`, async () => {
+    const attempt = await replay({
       pageId: '303',
       boundId: null,
       formSubmitted: true,
     });
-    assert.equal(result, null);
-    assert.equal(actions.checkins, 0);
-    assert.equal(actions.confirms, 0);
-    assert.ok(actions.identityReads > 0);
-    assert.deepEqual(actions.identities, []);
-    assert.equal(actions.handoffs.length, 1);
+    assertSwitchBeforeCheckin(attempt);
+    assert.equal(attempt.actions.confirms, 0);
+    assert.ok(attempt.actions.identityReads > 0);
+  });
+
+  test(`${label}: a new ID cannot bind a different email after the first form submission`, async () => {
+    const attempt = await replay({
+      username: 'member@example.test',
+      boundId: null,
+      formSubmitted: true,
+      samples: [{ source: 'api', userId: '305', email: 'other@example.test' }],
+    });
+    assertSwitchBeforeCheckin(attempt);
+    assert.equal(attempt.actions.confirms, 0);
   });
 
   test(`${label}: changing first-login identity samples cannot bind or check in`, async () => {
@@ -2206,24 +4175,48 @@ for (const base of ['', 'output/chrome-mv3']) {
     });
   }
 
-  for (const phase of ['action', 'result']) {
-    test(`${label}: an already-confirmed workflow stops when the account changes at ${phase}`, async () => {
-      const { actions, result } = await replay({
-        identityConfirmed: true,
-        samples: [{ userId: '303', username: 'other-account', source: 'api' }],
-        workflowPhases: [phase],
-      });
-      assert.equal(result, null);
-      assert.equal(actions.checkins, 0);
-      assert.equal(actions.identityReads, 1);
-      assert.equal(actions.clears, 1);
-      assert.equal(actions.checkpoints[0].status, 'interrupted');
+  test(`${label}: a changed workflow account signs in again and rechecks the saved profile before submitting once`, async () => {
+    const site = {
+      identityPath: '/member/card',
+      checkinPath: '/daily/stamp',
+      workflowRoute: ['/login', '/member/card', '/daily/stamp'],
+      identitySource: { pagePath: '/member/card' },
+    };
+    const changed = await replay({
+      ...site,
+      pathname: site.checkinPath,
+      identityConfirmed: true,
+      steps: ['个人资料身份已核验:'],
+      samples: ['304', '303'],
+      workflowPhases: ['before', 'action', 'submitted'],
     });
-  }
+    assert.equal(changed.actions.identityReads, 0);
+    assert.equal(changed.actions.checkpoints[1].status, 'interrupted');
+    const profile = await replayProfileAfterSwitch(site, changed, 'checkin');
+    assert.equal(profile.result, null);
+    assert.equal(profile.actions.confirms, 1);
+    assert.equal(profile.actions.checkins, 0);
+    assert.deepEqual(profile.actions.navigations, [
+      { url: 'https://skybaby.us.ci/daily/stamp', stage: 'checkin' },
+    ]);
+    const checked = await replay({
+      ...site,
+      pathname: site.checkinPath,
+      steps: profile.actions.navigationSteps[0],
+      identityConfirmed: true,
+      workflowPhases: ['before', 'action', 'submitted', 'result'],
+    });
+    assert.equal(checked.result?.ok, true, checked.result?.message);
+    assert.equal(checked.actions.checkins, 1);
+    assert.deepEqual(checked.actions.stages, ['checkin-result']);
+    assert.equal(checked.actions.clears, 0);
+    assert.deepEqual(checked.actions.navigations, []);
+  });
 
   test(`${label}: an unchanged confirmed workflow continues through action and result checks`, async () => {
     const { actions, result } = await replay({
       identityConfirmed: true,
+      steps: ['个人资料身份已核验:'],
       samples: [{ userId: '304', source: 'api' }],
       workflowPhases: ['before', 'action', 'result'],
     });
@@ -2233,9 +4226,26 @@ for (const base of ['', 'output/chrome-mv3']) {
     assert.equal(actions.clears, 0);
   });
 
+  test(`${label}: a success message cannot override an account change after workflow submission`, async () => {
+    const { actions, result } = await replay({
+      identityConfirmed: true,
+      steps: ['个人资料身份已核验:'],
+      samples: ['304', '303'],
+      pageText: '签到成功，今天 +$8.00',
+      checkinSuccessText: ['签到成功', '今天 +'],
+      pageResult: 'success',
+      checkinResult: { status: 'success', message: '页面显示签到成功' },
+      workflowPhases: ['action', 'submitted', 'result'],
+    });
+    assert.equal(actions.checkins, 1);
+    assert.equal(result?.ok, false, result?.message);
+    assert.match(result.message, /学习流程中的账号发生变化/);
+  });
+
   test(`${label}: missing extra identity fields do not erase a confirmed workflow session`, async () => {
     const { actions, result } = await replay({
       identityConfirmed: true,
+      steps: ['个人资料身份已核验:'],
       samples: [null],
       workflowPhases: ['action', 'result'],
     });
@@ -2244,9 +4254,137 @@ for (const base of ['', 'output/chrome-mv3']) {
     assert.deepEqual(actions.checkpoints, [null, null]);
   });
 
+  for (const [identityPath, checkinPath, route] of [
+    ['/profile', '/dashboard', ['/dashboard', '/profile', '/dashboard']],
+    ['/account/details', '/rewards/daily', ['/account/details', '/rewards/daily']],
+  ]) {
+    test(`${label}: learned-page identity continuity preserves a confirmed account on ${checkinPath}`, async () => {
+      const balanceAfter = { quota: 55.589, usedQuota: 0 };
+      const { actions, result } = await replay({
+        unattended: true,
+        identityConfirmed: true,
+        steps: ['个人资料身份已核验:'],
+        boundId: null,
+        boundUsername: 'study104',
+        username: '330627052@qq.com',
+        pathname: checkinPath,
+        identityPath,
+        workflowRoute: route,
+        onIdentityPage: false,
+        identitySource: { pagePath: identityPath, pageFields: { username: '#profile-name' } },
+        samples: [null],
+        workflowPhases: ['before', 'action', 'after', 'result'],
+        balanceAfter,
+      });
+      assert.equal(result?.ok, true, result?.message);
+      assert.equal(actions.checkins, 1);
+      assert.deepEqual(actions.checkpoints, [null, null, null, null]);
+      assert.deepEqual(actions.savedBalances, [balanceAfter]);
+      assert.deepEqual(actions.navigations, []);
+      assert.equal(actions.clears, 0);
+      assert.equal(actions.confirms, 0);
+      assert.equal(actions.identityReads, 0);
+    });
+  }
+
+  test(`${label}: learned-page identity continuity also applies before saving the final balance`, async () => {
+    const balanceAfter = { quota: 55.589, usedQuota: 0 };
+    const { actions, result } = await replay({
+      unattended: true,
+      identityConfirmed: true,
+      steps: ['个人资料身份已核验:'],
+      pathname: '/dashboard',
+      workflowRoute: ['/profile', '/dashboard'],
+      onIdentityPage: false,
+      identitySource: { pagePath: '/profile', pageFields: { userId: '#profile-id' } },
+      samples: [null],
+      balanceAfter,
+    });
+    assert.equal(result?.ok, true, result?.message);
+    assert.equal(actions.checkins, 1);
+    assert.deepEqual(actions.savedBalances, [balanceAfter]);
+  });
+
+  for (const [name, options] of [
+    ['identity page', { pathname: '/profile', onIdentityPage: true }],
+    ['outside learned route', { pathname: '/keys' }],
+    ['API identity', { identitySource: { endpoint: '/api/me' } }],
+    ['partial identity', { samples: [{ source: 'visible', email: 'unmapped@example.test' }] }],
+  ]) {
+    test(`${label}: a confirmed workflow needs no additional identity on ${name}`, async () => {
+      const { actions, result } = await replay({
+        unattended: true,
+        identityConfirmed: true,
+        steps: ['个人资料身份已核验:'],
+        pathname: '/dashboard',
+        workflowRoute: ['/profile', '/dashboard'],
+        onIdentityPage: false,
+        identitySource: { pagePath: '/profile', pageFields: { userId: '#profile-id' } },
+        samples: [null],
+        workflowPhases: ['action'],
+        ...options,
+      });
+      assert.equal(result?.ok, true, result?.message);
+      assert.equal(actions.identityReads, 0);
+      assert.equal(actions.checkins, 1);
+      assert.deepEqual(actions.savedBalances, []);
+    });
+  }
+
+  test(`${label}: learned-page identity continuity cannot start without this run's account confirmation`, async () => {
+    const { actions, result } = await replay({
+      unattended: true,
+      identityConfirmed: false,
+      pathname: '/dashboard',
+      workflowRoute: ['/profile', '/dashboard'],
+      onIdentityPage: false,
+      identitySource: { pagePath: '/profile', pageFields: { userId: '#profile-id' } },
+      samples: [null],
+      workflowPhases: ['action'],
+    });
+    assert.equal(result, null);
+    assert.equal(actions.checkins, 0);
+    assert.deepEqual(actions.navigations, [
+      { url: 'https://skybaby.us.ci/profile', stage: 'checkin' },
+    ]);
+    assert.deepEqual(actions.savedBalances, []);
+  });
+
+  for (const phase of ['action', 'result']) {
+    for (const [sample, reason] of [
+      [{ source: 'api', sessionRejected: true }, /未接受当前登录状态/],
+      [{ source: 'visible', identityConflict: '两个当前账号' }, /身份证据冲突/],
+      [{ source: 'visible', userId: '303' }, /账号.*变化/],
+    ]) {
+      test(`${label}: learned-page identity continuity does not hide ${Object.keys(sample)[1]} at ${phase}`, async () => {
+        const { actions, result } = await replay({
+          unattended: true,
+          identityConfirmed: true,
+          steps: ['个人资料身份已核验:'],
+          pathname: '/dashboard',
+          workflowRoute: ['/profile', '/dashboard'],
+          onIdentityPage: false,
+          identitySource: { pagePath: '/profile', pageFields: { userId: '#profile-id' } },
+          samples: [sample],
+          workflowPhases: [phase],
+        });
+        if (sample.userId === '303' && phase === 'action') {
+          assertSwitchBeforeCheckin({ actions, result });
+          return;
+        }
+        assert.equal(result?.ok, false, result?.message);
+        assert.match(result.message, reason);
+        assert.equal(actions.checkins, 0);
+        assert.deepEqual(actions.savedBalances, []);
+        assert.equal(actions.clears, 0);
+      });
+    }
+  }
+
   test(`${label}: a confirmed workflow returns to login when its session expires`, async () => {
     const { actions, result } = await replay({
       identityConfirmed: true,
+      steps: ['个人资料身份已核验:'],
       samples: [null],
       checkpointLoginForm: true,
       workflowPhases: ['action'],
@@ -2256,7 +4394,7 @@ for (const base of ['', 'output/chrome-mv3']) {
     assert.deepEqual(actions.navigations, [{ url: 'https://skybaby.us.ci/login', stage: 'login' }]);
   });
 
-  for (const stage of ['login', 'verify-oauth', 'relogin', 'relogin-verify']) {
+  for (const stage of ['login', 'verify-oauth']) {
     for (const failure of ['exhausted', 'cookie-residue']) {
       test(`${label}: GitHub ${stage} returns its ${failure} failure instead of waiting forever`, async () => {
         const { actions, result } = await replay({
@@ -2329,18 +4467,37 @@ for (const base of ['', 'output/chrome-mv3']) {
         },
       },
       a: (tab) => `learn:${tab}`,
-      Xn: (frame) => frame === 0,
-      Fm: async (session, sender) => new URL(sender.url).origin === new URL(site.loginUrl).origin,
-      Ff: (value) => new URL(value, site.loginUrl).pathname,
-      N: (selected, value) => new URL(value).origin === new URL(selected.loginUrl).origin,
-      M: (selected) => new URL(selected.loginUrl).hostname,
-      Y: (id, sites) => sites.find((selected) => selected.id === id),
+      learningProxies: { isTopFrame: (frame) => frame === 0 },
+      Mu: /(?:^|\/)(?:logout|log-out|signout|sign-out)(?:\/|$)/i,
+      Lu: /退出登录|登出|log out/i,
+      learningTasks: {
+        isSameOrigin: (selected, value) =>
+          new URL(value).origin === new URL(selected.loginUrl).origin,
+      },
+      learningSites: { getConfig: (id, sites) => sites.find((selected) => selected.id === id) },
+      ownsSessionPage: async (session, sender) =>
+        new URL(sender.url).origin === new URL(site.loginUrl).origin,
+      checkinEvidence: () => 'none',
     });
     vm.runInContext(
       background.functions(
-        'Kp',
+        'accountsForSite',
+        'readHashRoute',
+        'eventPath',
+        'isLogoutEvent',
+        'isLogoutPath',
+        'learnedIdentityValues',
+        'learningIdentityTarget',
+        'compareLearningIdentity',
+        'chooseLearnedIdentity',
+        'mergeLearnedSource',
         'sanitizeLearnedIdentitySource',
+        'isLearningLoginAction',
+        'findLatestLearningLogin',
         'latestLearningLogin',
+        'saveLearningProgress',
+        'readLearningProfile',
+        'sameLearningPath',
         'recordLearningIdentity',
         'prepareLearnedAccountIdentity',
         'prepareLearnedIdentitySource',
@@ -2350,6 +4507,7 @@ for (const base of ['', 'output/chrome-mv3']) {
     const sender = { tab: { id: 7 }, frameId: 0, url: 'https://skybaby.us.ci/profile' };
     const observation = {
       path: '/profile',
+      stable: true,
       identity: { userId: '304', username: '3914', source: 'visible' },
     };
     const workflow = { identityPath: '/profile' };
@@ -2379,14 +4537,19 @@ for (const base of ['', 'output/chrome-mv3']) {
     );
   });
 
-  test(`${label}: learning ignores the previous session before manual login`, async () => {
-    const { context, state, sender, observation } = learningContext();
+  test(`${label}: learning accepts the current page identity without a recorded login`, async () => {
+    const { context, state, site, account, sender, observation, workflow } = learningContext();
     state.session.events = [];
-    assert.equal(
-      (await context.recordLearningIdentity(observation, sender, 'learn-1')).ignored,
-      true,
+    assert.equal((await context.recordLearningIdentity(observation, sender, 'learn-1')).ok, true);
+    assert.ok(state.session.learnedIdentities['/profile']);
+    const identity = await context.prepareLearnedAccountIdentity(
+      state.session,
+      account,
+      site,
+      workflow,
     );
-    assert.equal(state.session.learnedIdentities, undefined);
+    assert.equal(identity.userId, '304');
+    assert.equal(identity.username, '3914');
   });
 
   test(`${label}: learning refuses changing IDs and preserves another account's binding`, async () => {
@@ -2409,7 +4572,7 @@ for (const base of ['', 'output/chrome-mv3']) {
     );
     await assert.rejects(
       () => context.prepareLearnedAccountIdentity(state.session, account, site, workflow),
-      /出现过不同用户 ID/,
+      /出现过不同账号身份/,
     );
   });
 

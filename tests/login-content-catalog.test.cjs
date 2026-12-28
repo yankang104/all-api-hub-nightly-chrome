@@ -561,7 +561,6 @@ test('page login: visible explicit account entries first read the current sessio
     ['manual', 'email-code', '邮箱验证码登录'],
   ]) {
     const current = fixture({ document: page([new Button(label)]) });
-    let brCalls = 0;
     let identityProbesBeforeAction = 0;
     let loginActionStarted = false;
     const events = [];
@@ -572,10 +571,6 @@ test('page login: visible explicit account entries first read the current sessio
       U: async () => {},
       Lu: async () => ({ resolved: true, detected: false }),
       zu: async () => ({ resolved: true, detected: false }),
-      br: async () => {
-        brCalls += 1;
-        throw new Error('Explicit visible login entry must bypass session polling');
-      },
       qi: async () => {
         if (!loginActionStarted) identityProbesBeforeAction += 1;
         return loginActionStarted && method === 'manual'
@@ -607,7 +602,7 @@ test('page login: visible explicit account entries first read the current sessio
       gr: async () => {
         throw new Error('An explicit external entry must not submit native credentials');
       },
-      Nf: async () => {
+      executeSiteCheckin: async () => {
         events.push('checkin');
         return { status: 'already', message: '身份已确认' };
       },
@@ -649,9 +644,7 @@ test('page login: visible explicit account entries first read the current sessio
         },
       },
     );
-    assert.equal(brCalls, 0, method);
     assert.ok(identityProbesBeforeAction > 0, method);
-    assert.doesNotMatch(result?.message ?? '', /session polling/, method);
     if (method === 'manual') {
       assert.ok(events.includes(`click:${label}`));
       assert.equal(result?.ok, true, result?.message);
@@ -687,7 +680,6 @@ async function runManual({
     U: async () => {},
     Lu: async () => ({ resolved: true, detected: false }),
     zu: async () => ({ resolved: true, detected: false }),
-    br: async () => authenticated,
     B: async () => null,
     M: async (control) => {
       events.push(`entry-click:${control.innerText}`);
@@ -707,7 +699,7 @@ async function runManual({
       events.push('password-submit');
       throw new Error('Page-completed login must never submit a password form');
     },
-    Nf: async () => {
+    executeSiteCheckin: async () => {
       events.push('checkin');
       return { status: 'already', message: '身份已确认，签到已完成' };
     },

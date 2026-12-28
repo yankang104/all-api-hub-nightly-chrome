@@ -329,6 +329,7 @@ function baibeiGift(fixture, { semantic = true, disabled = false } = {}) {
 test('checkin learning: existing calendar legends and history do not become click evidence', () => {
   const fixture = recorderFixture({ url: 'https://napi.kid1412.qzz.io/profile' }),
     button = new Button('立即签到', { id: 'daily-checkin' });
+  fixture.events.push({ type: 'login-state', status: 'authenticated', path: '/profile', at: 900 });
   fixture.body.append(
     button,
     new Element('div', { class: 'calendar-legend' }).append(new Element('span', {}, '已签到')),
@@ -376,6 +377,7 @@ test('checkin learning: unchanged valid result text does not belong to a later c
 test('checkin learning: a fresh success wins over the button completed state', () => {
   const fixture = recorderFixture({ url: 'https://site.test/profile' }),
     button = new Button('立即签到', { id: 'daily-checkin' });
+  fixture.events.push({ type: 'login-state', status: 'authenticated', path: '/profile', at: 900 });
   fixture.body.append(button);
   fixture.click(button);
   button.text = '已签到';
@@ -473,6 +475,33 @@ test('login learning: a button click and its form submission are recorded only o
   fixture.click(button);
   fixture.recorder.onSubmit({ target: form });
   assert.equal(fixture.events.filter((event) => event.loginAction === 'submit').length, 1);
+});
+
+test('lottery learning: only a draw after confirmed login counts and retains its page and scroll', () => {
+  const path = '/app#/lottery';
+  const fixture = recorderFixture({ url: `https://site.test${path}` });
+  const draw = new Button('抽 1 次', { type: 'button', id: 'draw-once' });
+  fixture.body.append(draw);
+  const progress = () => fixture.scope.jm(fixture.events, 'checkin');
+  fixture.click(draw);
+  assert.equal(progress().stage, 'login');
+  assert.equal(progress().checkin, 'none');
+  fixture.events.push({ type: 'login-state', status: 'authenticated', path, at: 1100 });
+  assert.equal(progress().checkin, 'none');
+  fixture.advance(200);
+  fixture.document.documentElement.scrollHeight = 1800;
+  fixture.document.documentElement.scrollTop = 720;
+  fixture.recorder.onScroll({ target: fixture.document });
+  fixture.advance(250);
+  fixture.click(draw);
+  const [scroll, click] = fixture.events.slice(-2);
+  assert.equal(scroll.type, 'scroll');
+  assert.equal(scroll.path, path);
+  assert.equal(scroll.ratio, 0.6);
+  assert.equal(click.checkinAction, 'lottery');
+  assert.equal(click.path, path);
+  assert.equal(click.scrollBeforeY, 720);
+  assert.equal(progress().checkin, 'action');
 });
 
 test('lottery learning: Baibei quantity buttons and graphical gift clicks count as actual actions', async () => {

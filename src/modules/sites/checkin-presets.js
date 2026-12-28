@@ -1,3 +1,16 @@
+import { checkinRules } from '../../../output/rust/checkin-rules.js';
+
+export function resolveSiteLogout(site) {
+  const settings = {
+    ...site.checkin,
+    logoutApiUrl: site.checkin?.logoutApiUrl || site.logoutApiUrl,
+  };
+  const method = ['api', 'button', 'browser'][
+    checkinRules().site_logout_method(!!settings.logoutApiUrl, !!settings.logoutSelector)
+  ];
+  return { method, settings };
+}
+
 const agentRouter = {
   id: `agentrouter`,
   label: `Agent Router`,
@@ -11,7 +24,7 @@ const agentRouter = {
 
 const anyRouter = {
   id: `anyrouter`,
-  label: `AnyRouter（登录即签到）`,
+  label: `AnyRouter`,
   siteType: `anyrouter`,
   loginPath: `/sign-in`,
   fingerprints: { hostnames: [`anyrouter.top`], titleWords: [`any router`, `anyrouter`] },
@@ -75,11 +88,9 @@ export function createRouterTemplates({ closeModalSelectors, username, password 
         },
         loginMethod: `auto`,
         closeModalSelectors,
-        checkin: { method: `none` },
         adapter: {
           siteType: anyRouter.siteType,
           family: `new-api`,
-          checkinPath: ``,
           quotaPerUnit: 5e5,
         },
       },
@@ -108,10 +119,24 @@ export function siteTemplateForAddress(address, templates) {
   return { hostname, template };
 }
 
+export function clearSiteAdapterCheckin(site) {
+  if (!site.adapter) return site;
+  const adapter = { ...site.adapter };
+  delete adapter.checkinPath;
+  delete adapter.checkin;
+  return { ...site, adapter };
+}
+
 export function newSiteWithDefaults(input, routers) {
   const loginUrl = newSiteLoginUrl(input.loginUrl);
   const match = siteTemplateForAddress(loginUrl, Object.values(routers));
-  return { ...match?.template?.preset, ...input, loginUrl };
+  const site = {
+    checkin: { method: `auto` },
+    ...match?.template?.preset,
+    ...input,
+    loginUrl,
+  };
+  return site.checkinConfigured === true ? clearSiteAdapterCheckin(site) : site;
 }
 
 export function siteLoginPatch(patch) {
@@ -125,13 +150,13 @@ export function importLoginUrls(knownLoginUrls = [], savedSites) {
 }
 
 function migrateAgentRouter(site, preset) {
-  const identitySource = { ...preset.identitySource, ...site.identitySource };
+  const identitySource = { ...(site.identitySource ?? preset.identitySource) };
   if (
-    site.identitySource?.endpoint === `/api/user/self` &&
-    site.identitySource.storageKey === `user` &&
-    site.identitySource.storageType === `localStorage` &&
-    site.identitySource.pagePath === `/console/personal` &&
-    Object.keys(site.identitySource).every((key) =>
+    identitySource.endpoint === `/api/user/self` &&
+    identitySource.storageKey === `user` &&
+    identitySource.storageType === `localStorage` &&
+    identitySource.pagePath === `/console/personal` &&
+    Object.keys(identitySource).every((key) =>
       [`endpoint`, `storageKey`, `storageType`, `pagePath`].includes(key),
     )
   )
@@ -149,7 +174,7 @@ function migrateAgentRouter(site, preset) {
       ...new Set([...agentRouterModalSelectors, ...(site.closeModalSelectors ?? [])]),
     ],
   };
-  if (site.checkin?.method === `relogin`)
+  if (site.checkinConfigured !== true && site.checkin?.method === `relogin`)
     updated.checkin = {
       ...preset.checkin,
       ...site.checkin,
@@ -173,28 +198,6 @@ function usesLegacyCheckinDefaults(checkin) {
   );
 }
 
-export function usesLegacyBuiltinCheckin(builtinId, checkin) {
-  return (
-    (builtinId === `builtin-anyrouter` || builtinId === `builtin-futurehub`) &&
-    usesLegacyCheckinDefaults(checkin)
-  );
-}
-
-export function withTaBiAiButtons(checkin) {
-  const updated = { ...checkin };
-  if (checkin.buttonSelector === `button >> text=立即签到, button >> text=签到`)
-    updated.buttonSelector = `${checkin.buttonSelector}, button >> text=Check in now`;
-  if (checkin.alreadySelector === `button >> text=已签到`)
-    updated.alreadySelector = `${checkin.alreadySelector}, button >> text=Checked in`;
-  if (
-    checkin.alreadyText?.length === 2 &&
-    checkin.alreadyText[0] === `已签到` &&
-    checkin.alreadyText[1] === `今日已签到`
-  )
-    updated.alreadyText = [...checkin.alreadyText, `Checked in`];
-  return updated;
-}
-
 export function migrateLegacyCheckin(site, hostname, routers) {
   if (agentRouter.fingerprints.hostnames.includes(hostname))
     return migrateAgentRouter(site, routers.agentRouter.preset);
@@ -206,40 +209,23 @@ export function migrateLegacyCheckin(site, hostname, routers) {
       ...site,
       loginUrl,
       loginMethod: site.loginMethod || preset.loginMethod,
-      checkin: { ...preset.checkin },
       adapter: {
         ...site.adapter,
         ...preset.adapter,
-        checkin: { pathPatterns: [], titleWords: [] },
         quotaPerUnit: site.adapter?.quotaPerUnit ?? preset.adapter.quotaPerUnit,
       },
     };
   }
-  if (
-    hostname === `tabitoken.com` &&
-    site.checkin?.method === `button` &&
-    site.checkin.url === `/profile`
-  )
-    return { ...site, checkin: withTaBiAiButtons(site.checkin) };
   if (!usesLegacyCheckinDefaults(site.checkin)) return site;
   if (hostname === `api.futureppo.top`)
     return {
       ...site,
       loginUrl: `https://api.futureppo.top/login`,
       loginMethod: site.loginMethod || `auto`,
-      checkin: {
-        method: `button`,
-        url: `/console/personal`,
-        buttonSelector: `button >> text=立即签到`,
-        alreadySelector: `button >> text=今日已签到`,
-        alreadyText: [`今日已签到`],
-      },
       adapter: {
         ...site.adapter,
         siteType: `new-api`,
         family: `new-api`,
-        checkinPath: `/console/personal`,
-        checkin: { pathPatterns: [`/console/personal*`], titleWords: [`每日签到`] },
         quotaPerUnit: 5e5,
       },
     };

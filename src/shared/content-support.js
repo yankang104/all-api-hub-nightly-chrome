@@ -1,5 +1,14 @@
 import { bindContentState } from './content-runtime.js';
 
+export function requestProfileScreenshot(send, runId) {
+  return send({
+    type: 'READ_PROFILE_SCREENSHOT',
+    runId,
+    path: location.pathname + location.hash,
+    devicePixelRatio: window.devicePixelRatio,
+  });
+}
+
 export function createSharedAutoContent(__contentScope) {
   const __contentState = bindContentState(__contentScope, [
     'e',
@@ -542,7 +551,8 @@ export function createSharedAutoContent(__contentScope) {
         await (0, __contentScope.w)(e);
       }
     }
-    ((0, __contentScope.ee)(t.deadline), e.scrollIntoView({ block: `center`, inline: `center` }));
+    (0, __contentScope.ee)(t.deadline);
+    if (!t.targetInView) e.scrollIntoView({ block: `center`, inline: `center` });
     let a = await (0, __contentScope.ne)(e, t.deadline);
     if (((0, __contentScope.ee)(t.deadline), a.width <= 0 || a.height <= 0))
       throw Error(`目标控件当前不可见，无法点击`);
@@ -627,7 +637,7 @@ export function createSharedAutoContent(__contentScope) {
           (e.error.includes(`没有响应 TRUSTED_POINTER_CLICK`) ||
             e.error.includes(`点击结果可能未知`))
         )
-          return `trusted`;
+          return { unconfirmed: e.error };
         throw Error(`浏览器级鼠标点击失败：${e.error}`);
       }
       if (e.feature?.pointer?.mode !== `trusted`) {
@@ -2016,29 +2026,6 @@ export function createSharedFrameContent(__contentScope) {
         order: 7,
         run() {
           __contentState.x = 90;
-        },
-      },
-      {
-        order: 8,
-        run() {
-          [
-            `button`,
-            `a`,
-            `[role="button"]`,
-            `[role="link"]`,
-            `[role="menuitem"]`,
-            `[role="menuitemcheckbox"]`,
-            `[role="menuitemradio"]`,
-            `[role="tab"]`,
-            `[role="option"]`,
-            `[role="checkbox"]`,
-            `[role="radio"]`,
-            `[role="switch"]`,
-            `[role="treeitem"]`,
-            `input[type="submit"]`,
-            `input[type="button"]`,
-            `label`,
-          ].join(`, `);
         },
       },
     ],
