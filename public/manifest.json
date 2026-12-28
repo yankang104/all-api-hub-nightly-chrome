@@ -10,7 +10,7 @@
     "96": "icon/96.png",
     "128": "icon/128.png"
   },
-  "version_name": "20261228-1238-0.2.4",
+  "version_name": "20261228-1403-0.2.4",
   "content_security_policy": {
     "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'"
   },

@@ -130,6 +130,23 @@ Cookie 残留、学习绑定及稳定身份采样等行为。模块行为测试�
 静态检查确认 8 个模块都参与构建，并检查页面、Worker、脚本注入和模块引用。
 真实站点的登录、签到与验证码仍应按各站点配置进行回归验证。
 
+## 推送和发布
+
+日常开发使用 `main`。运行 `npm run verify` 完成验收，检查并提交本次改动，然后执行 `git push origin main`。日常推送只更新源码。
+
+正式发布使用 [GitHub Actions](.github/workflows/release.yml)。发布前让 `package.json`、`package-lock.json` 和 `public/manifest.json` 中的版本号保持一致，更新扩展的 `version_name`，并在 `docs/releases/` 下按版本号编写中文发布说明。
+
+以 `0.2.4` 为例，发布说明为 [0.2.4.md](docs/releases/0.2.4.md)。确认本地 `main` 与已验收的远程提交相同后，创建并推送新标签。
+
+```sh
+git tag v0.2.4
+git push origin refs/tags/v0.2.4
+```
+
+工作流从标签对应的提交构建扩展，运行 `npm run verify`，核对版本和安装包校验值，再将 ZIP、SHA-256 文件和更新说明发布到 [GitHub Releases](https://github.com/yankang104/all-api-hub-nightly-chrome/releases)。在 [Actions 运行记录](https://github.com/yankang104/all-api-hub-nightly-chrome/actions/workflows/release.yml) 查看进度。构建或测试失败时，发布任务不会执行。
+
+如需在本地预览安装包，先构建扩展，再用 Python 3 运行 `python scripts/package-extension.py v0.2.4`。将示例版本换成本次发布版本。文件生成在 `output/release/`，无需提交。
+
 ## 迁移后的代码特点
 
 仓库最初只有压缩发布文件，没有原始 TS/TSX 或 source map。
